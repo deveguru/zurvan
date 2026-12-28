@@ -1,0 +1,36 @@
+// A whole small service: database, JSON API, document search and an AI seller, in one file.
+struct Product { id: i64, name: str, price: i64 }
+struct NewProduct { name: str, price: i64 }
+struct Question { text: str }
+struct Answer { text: str, sources: List<str> }
+
+fn setup() fails needs { Db } {
+    Sql.exec("CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY {if Db.kind() == "mysql" { "AUTO_INCREMENT" } else { "" }}, name TEXT NOT NULL, price BIGINT NOT NULL)", [])?
+    let _ = Docs.add("ارسال", "ارسال به تهران یک روز و به شهرهای دیگر سه روز طول می‌کشد.")?
+    let _ = Docs.add("بازگشت", "کالا تا هفت روز قابل بازگشت است.\n\nهزینهٔ بازگشت با فروشگاه است.")?
+}
+
+/// Lists the products whose name contains the given text, with prices in toman.
+tool fn find_products(name: str) -> List<Product> fails needs { Db } {
+    Sql.all("SELECT id, name, price FROM products WHERE name LIKE ? ORDER BY id", [Text("%{name}%")])?
+}
+
+agent Seller {
+    model: "gpt-5-mini"
+    system: "تو فروشندهٔ یک فروشگاه هستی. کوتاه و فقط بر اساس ابزارها جواب بده."
+    tools: [find_products]
+    budget: 6000
+}
+
+route GET "/" () -> Html { Html { text: "<!doctype html><meta charset=utf-8><title>Zurvan</title><p>Zurvan shop API" } }
+route GET "/products" (name: str?) -> List<Product> fails needs { Db } { find_products(name ?? "")? }
+route GET "/products/{id}" (id: i64) -> Product fails HttpError needs { Db } {
+    let found: Product? = Sql.first("SELECT id, name, price FROM products WHERE id = ?", [Int(id)]) catch e { fail HttpError { status: 500, message: "database" } }
+    found ?? fail HttpError { status: 404, message: "no product {id}" }
+}
+route POST "/search" (body: Question) -> List<DocHit> fails needs { Db } { Docs.search(body.text, 3)? }
+
+fn main() fails {
+    setup()?
+    serve((Env.get("PORT") ?? "8080").to_i64() ?? 8080, app)?
+}

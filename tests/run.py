@@ -35,5 +35,7 @@ with ThreadPoolExecutor(4) as ex:
     fs=[ex.submit(replay,0),ex.submit(examples,0),ex.submit(core,'core'),ex.submit(core,'agents'),ex.submit(core,'lib'),ex.submit(core,'science'),ex.submit(core,'formats'),ex.submit(core,'site'),ex.submit(core,'game'),ex.submit(script,'guide'),ex.submit(fmt,0),ex.submit(dbtest,0),ex.submit(script,'web'),ex.submit(script,'page'),ex.submit(script,'files'),ex.submit(fails,()),ex.submit(fails,('--vm',))]+[ex.submit(mode,w) for w in ('inline','thread','values','hoist','scalar','count','pack','alloc','push','uniq','switch','all')]+[ex.submit(error,l) for l in open(H+'/errors/list.txt',encoding='utf8') if l.strip()]
     R=[f.result() for f in fs]
 for ok,n,o in R:
-    if not ok: print('FAILED',n,'\n',o[:3000])
+    if not ok:
+        print('FAILED',n,'\n',o[:3000])
+        if os.environ.get('GITHUB_ACTIONS'): print(f'::error title={n[:80]}::'+o[:1500].replace('%','%25').replace('\r','').replace('\n','%0A'))
 print(sum(x[0] for x in R),'of',len(R),'checks passed'); sys.exit(not all(x[0] for x in R))

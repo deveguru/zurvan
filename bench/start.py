@@ -8,4 +8,5 @@ C['Python']=[sys.executable,'-c','print("hi")']; R={k:[] for k in C}
 for _ in range(25):
     for k,c in C.items(): t=time.perf_counter(); subprocess.run(c,capture_output=True,check=True); R[k].append((time.perf_counter()-t)*1000)
 print('  '.join(f'{k} {sorted(v)[len(v)//2]:.1f} ms' for k,v in R.items()))
+if os.environ.get('GITHUB_ACTIONS'): print('::notice title=start on '+sys.platform+'::'+'  '.join(f'{k} {sorted(v)[len(v)//2]:.1f} ms' for k,v in R.items()))
 if len(sys.argv)>2 and sorted(R['Zurvan (built)'])[12]>float(sys.argv[2]): sys.exit('too slow')

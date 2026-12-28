@@ -17,8 +17,8 @@ fn english() -> Text {
     Text {
         lang: "en", other: "فارسی", other_url: "/fa", title: "Zurvan, a programming language for agents, the web, data and games", about: "Zurvan checks your program like Rust, reads almost like Python, and turns it into one file that runs on a server, on old shared hosting or in the browser."
         guide: "The language in one page", books: "Libraries"
-        hero: "One language runs through everything you build", lead: "Agents, web services, data, games. Zurvan checks it like Rust, reads almost like Python, and hands you one file to run.", get: "Get Zurvan", read: "Read it in one page", caption: "Zurvan, the old Persian god of endless time. The whole picture is a single line. Touch it, then scroll."
-        time_who: "Zurvan, for time", time: "Nothing to wait for", time_lead: "A finished program is up in 2.2 milliseconds on Linux. No garbage collector ever stops it.", time_note: "Eight small tests, without start-up, next to Rust -O. On average Zurvan needs 0.76 times the time of Rust; where only numbers count it is up to 1.6 times slower.", bars: "Milliseconds, shorter is better. Light: Zurvan. Blue: Rust."
+        hero: "One language runs through everything you build", lead: "Agents, web services, data, games. Zurvan checks it like Rust, reads almost like Python, and hands you one file to run.", get: "Get Zurvan", read: "Read it in one page", caption: "The whole picture is a single line, from the middle outward. Touch it, then scroll."
+        time_who: "Zurvan, the old Persian word for endless time", time: "Nothing to wait for", time_lead: "A finished program is up in 2.2 milliseconds on Linux. No garbage collector ever stops it.", time_note: "Eight small tests, without start-up, next to Rust -O. On average Zurvan needs 0.76 times the time of Rust; where only numbers count it is up to 1.6 times slower.", bars: "Milliseconds, shorter is better. Light: Zurvan. Blue: Rust."
         father_who: "The Father, for creation", father: "What you need is already there", father_lead: "Agents, routes, SQL and tests are words of the language. This is a whole service: a database, a tool, an agent that may use it, and a limit on what it may spend.", father_note: "The signature says what a function touches. In a test you swap any of it."
         zeus_who: "Zeus, for power", zeus: "It forges its own machine code", zeus_lead: "From text to machine code, every step is ours: no LLVM, no linker, nothing to install. The same source becomes:"
         targets: [Target { name: "One file for Linux", words: "also for old shared hosting without a terminal" }, Target { name: "One file for Windows", words: "built from Linux or Windows, the same bytes of code" }, Target { name: "A page in the browser", words: "WebAssembly, with apps, games and three.js" }, Target { name: "Next: phones, Mac, Zurvan OS", words: "on the roadmap, not there yet" }]
@@ -28,15 +28,15 @@ fn english() -> Text {
         shelf: [Shelf { name: "Agents", words: "Tools, budgets, workflows that survive a restart, answers from your own documents with their source. Lemura, OpenAI and Anthropic." }, Shelf { name: "The web", words: "Routes, pages, forms, sessions, uploads, safe headers, languages, SEO, apps that install." }, Shelf { name: "Data", words: "SQLite and MySQL, migrations, a job queue that loses nothing, CSV, JSON, YAML, TOML, XML, Excel, QR codes." }, Shelf { name: "Learning", words: "Neural networks, forests, boosting, clusters, and the marks to judge them." }, Shelf { name: "Science", words: "Matrices, Fourier, roots, integrals, differential equations, hypothesis tests." }, Shelf { name: "Games and space", words: "Physics, path finding, noise, meshes for printers and engines, canvas, three.js." }]
         take: "Begin", take_lead: "It is one program. Put it somewhere, and type:", linux: "For Linux", windows: "For Windows"
         young: "Version 0.5 is young. The language may still change, nobody outside has reviewed its security, and it is too early for a customer's shop."
-        face: ["Zurvan with a lion's head and wings, a serpent wound around him, drawn with one spiral line", "God the Father with a raised hand, drawn with one spiral line", "Zeus, drawn with one spiral line", "Socrates, drawn with one spiral line"], made: "This page is a Zurvan program too."
+        face: ["God the Father with a raised hand, drawn with one spiral line", "Zeus, drawn with one spiral line", "Socrates thinking, his chin on his hand, drawn with one spiral line"], made: "This page is a Zurvan program too."
     }
 }
 fn persian() -> Text {
     Text {
         lang: "fa", other: "English", other_url: "/", title: "زُروان، زبان برنامه‌نویسی برای ایجنت، وب، داده و بازی", about: "زُروان برنامه را مثل Rust بررسی می‌کند، تقریباً مثل Python خوانده می‌شود و یک فایل می‌سازد که روی سرور، هاست اشتراکی قدیمی یا داخل مرورگر اجرا می‌شود."
         guide: "زبان در یک صفحه", books: "کتابخانه‌ها"
-        hero: "یک زبان، برای هر چه می‌سازید", lead: "ایجنت، سرویس وب، داده و بازی. زُروان مثل Rust سخت‌گیر است، تقریباً مثل Python خوانده می‌شود و آخرش فقط یک فایل به شما می‌دهد.", get: "گرفتن زُروان", read: "خواندن زبان در یک صفحه", caption: "زُروان، خدای کهن ایرانیِ زمان بی‌کران. همهٔ این تصویر فقط یک خط است. لمسش کنید و پایین بروید."
-        time_who: "زُروان، نشان زمان", time: "منتظر هیچ چیز نمی‌مانید", time_lead: "برنامهٔ ساخته‌شده روی لینوکس در ۲٫۲ هزارم ثانیه بالا می‌آید. زباله‌روبی هم نیست که وسط کار نگهش دارد.", time_note: "هشت آزمون کوچک، بدون زمان شروع، کنار Rust. زُروان به طور میانگین ۰٫۷۶ برابر زمان Rust لازم دارد. در کار عددی خالص تا ۱٫۶ برابر کندتر است.", bars: "هزارم ثانیه؛ کوتاه‌تر بهتر است. روشن: زُروان. آبی: Rust."
+        hero: "یک زبان، برای هر چه می‌سازید", lead: "ایجنت، سرویس وب، داده و بازی. زُروان مثل Rust سخت‌گیر است، تقریباً مثل Python خوانده می‌شود و آخرش فقط یک فایل به شما می‌دهد.", get: "گرفتن زُروان", read: "خواندن زبان در یک صفحه", caption: "همهٔ این تصویر فقط یک خط است که از مرکز شروع می‌شود. لمسش کنید و پایین بروید."
+        time_who: "زُروان، یعنی زمان بی‌کران", time: "منتظر هیچ چیز نمی‌مانید", time_lead: "برنامهٔ ساخته‌شده روی لینوکس در ۲٫۲ هزارم ثانیه بالا می‌آید. زباله‌روبی هم نیست که وسط کار نگهش دارد.", time_note: "هشت آزمون کوچک، بدون زمان شروع، کنار Rust. زُروان به طور میانگین ۰٫۷۶ برابر زمان Rust لازم دارد. در کار عددی خالص تا ۱٫۶ برابر کندتر است.", bars: "هزارم ثانیه؛ کوتاه‌تر بهتر است. روشن: زُروان. آبی: Rust."
         father_who: "پدر، نشان آفرینش", father: "هر چه لازم دارید از پیش هست", father_lead: "ایجنت، مسیر وب، SQL و آزمون واژه‌های خود زبان‌اند. این یک سرویس کامل است: پایگاه داده، یک ابزار، ایجنتی که اجازهٔ استفاده از آن را دارد و سقفی برای خرجش.", father_note: "امضای تابع می‌گوید به چه چیزی دست می‌زند. در آزمون، هر کدام را می‌شود عوض کرد."
         zeus_who: "زئوس، نشان نیرو", zeus: "کد ماشین را خودش می‌سازد", zeus_lead: "از متن تا کد ماشین، همهٔ راه ساختهٔ خود ما است: بدون LLVM، بدون پیونددهنده، بدون نصب هیچ چیز. از یک متن این‌ها درمی‌آید:"
         targets: [Target { name: "یک فایل برای لینوکس", words: "حتی برای هاست اشتراکی قدیمی بدون ترمینال" }, Target { name: "یک فایل برای ویندوز", words: "ساخته‌شده از هر دو سیستم، با همان بایت‌های کد" }, Target { name: "یک صفحه در مرورگر", words: "با WebAssembly؛ برنامه، بازی و three.js" }, Target { name: "بعدی: گوشی، مک و Zurvan OS", words: "در نقشهٔ راه است، هنوز نیست" }]
@@ -46,7 +46,7 @@ fn persian() -> Text {
         shelf: [Shelf { name: "ایجنت", words: "ابزار، سقف خرج، گراف کاری که بعد از قطعی ادامه می‌دهد، پاسخ از روی سندهای خودتان با منبع. لمورا، OpenAI و Anthropic." }, Shelf { name: "وب", words: "مسیر، صفحه، فرم، نشست، بارگذاری، هدر امنیتی، چندزبانگی، سئو، برنامهٔ قابل نصب." }, Shelf { name: "داده", words: "SQLite و MySQL، مهاجرت، صف کاری که چیزی گم نمی‌کند، CSV، JSON، YAML، TOML، XML، اکسل و QR." }, Shelf { name: "یادگیری", words: "شبکهٔ عصبی، جنگل تصادفی، بوستینگ، خوشه‌بندی و سنجش آن‌ها." }, Shelf { name: "پژوهش", words: "ماتریس، فوریه، ریشه، انتگرال، معادلهٔ دیفرانسیل و آزمون فرض." }, Shelf { name: "بازی و سه‌بعدی", words: "فیزیک، مسیریابی، نویز، سطح برای چاپگر و موتور بازی، بوم و three.js." }]
         take: "شروع کنید", take_lead: "زُروان یک برنامه است. جایی بگذاریدش و بنویسید:", linux: "برای لینوکس", windows: "برای ویندوز"
         young: "نسخهٔ ۰٫۵ جوان است. زبان ممکن است عوض شود، کسی از بیرون امنیتش را بررسی نکرده و برای فروشگاه مشتری زود است."
-        face: ["زُروان با سر شیر و بال، و ماری که دورش پیچیده؛ کشیده‌شده با یک خط مارپیچ", "خدای پدر با دست بالاگرفته؛ کشیده‌شده با یک خط مارپیچ", "زئوس؛ کشیده‌شده با یک خط مارپیچ", "سقراط؛ کشیده‌شده با یک خط مارپیچ"], made: "این صفحه هم برنامه‌ای به زبان زُروان است."
+        face: ["خدای پدر با دست بالاگرفته؛ کشیده‌شده با یک خط مارپیچ", "زئوس؛ کشیده‌شده با یک خط مارپیچ", "سقراط در فکر، دست زیر چانه؛ کشیده‌شده با یک خط مارپیچ"], made: "این صفحه هم برنامه‌ای به زبان زُروان است."
     }
 }
 
@@ -101,13 +101,13 @@ fn home(t: Text) -> Html {
     let doc = |f: str| "{REPO}/blob/main/{f}"
     let file = |f: str| "{REPO}/releases/latest/download/{f}"
     let top = El.of("header").class("top").add(El.of("b").add(El.link(if t.lang == "fa" { "/fa" } else { "/" }, if t.lang == "fa" { "زُروان" } else { "Zurvan" }))).add(El.link(doc("docs/guide.md"), t.guide).class("wide")).add(El.link(doc("docs/libraries.md"), t.books).class("wide")).add(El.link(REPO, "GitHub")).add(El.link(t.other_url, t.other).set("lang", if t.lang == "fa" { "en" } else { "fa" }))
-    let stage = El.of("div").class("stage").add(El.of("canvas").set("role", "img").set("aria-label", t.face[0])).add(El.of("img").set("src", "/static/poster.webp").set("alt", "").set("loading", "lazy"))
+    let stage = El.of("div").class("stage").add(El.of("canvas").set("role", "img").set("aria-label", t.face[1])).add(El.of("img").set("src", "/static/poster.webp").set("alt", "").set("loading", "lazy"))
     let story = El.of("div").class("story").add(stage).all([
-        part("zurvan", t.face[0], [El.of("h1").say(t.hero), lead(t.lead), El.of("div").class("acts").add(El.link("#get", t.get).class("main")).add(El.link(doc("docs/guide.md"), t.read)), note(t.caption)]),
-        part("father", t.face[1], [who(t.father_who), El.of("h2").say(t.father), lead(t.father_lead), paint(SERVICE), note(t.father_note)]),
-        part("zeus", t.face[2], [who(t.zeus_who), El.of("h2").say(t.zeus), lead(t.zeus_lead), El.of("ul").class("targets").all(t.targets.map(|x| El.of("li").say(x.name).add(El.of("span").say(x.words))))]),
-        part("socrates", t.face[3], [who(t.socrates_who), El.of("h2").say(t.socrates), lead(t.socrates_lead), paint(WRONG), El.of("pre").add(El.of("code").class("e").say(SAID)), note(t.socrates_note)]),
-        part("zurvan", t.face[0], [who(t.time_who), El.of("h2").say(t.time), lead(t.time_lead), bars(t), note(t.time_note)])
+        part(FIRST, t.face[1], [El.of("h1").say(t.hero), lead(t.lead), El.of("div").class("acts").add(El.link("#get", t.get).class("main")).add(El.link(doc("docs/guide.md"), t.read)), note(t.caption)]),
+        part("father", t.face[0], [who(t.father_who), El.of("h2").say(t.father), lead(t.father_lead), paint(SERVICE), note(t.father_note)]),
+        part("zeus", t.face[1], [who(t.zeus_who), El.of("h2").say(t.zeus), lead(t.zeus_lead), El.of("ul").class("targets").all(t.targets.map(|x| El.of("li").say(x.name).add(El.of("span").say(x.words))))]),
+        part("socrates", t.face[2], [who(t.socrates_who), El.of("h2").say(t.socrates), lead(t.socrates_lead), paint(WRONG), El.of("pre").add(El.of("code").class("e").say(SAID)), note(t.socrates_note)]),
+        part(FIRST, t.face[1], [who(t.time_who), El.of("h2").say(t.time), lead(t.time_lead), bars(t), note(t.time_note)])
     ])
     let day = El.of("div").class("day").all([
         El.of("div").class("play").add(El.of("div").add(El.of("h2").say(t.play)).add(El.of("p").say(t.play_lead)).add(note(t.play_note))).add(El.of("div").class("box").add(El.of("button").set("type", "button").say(t.start))),
@@ -127,9 +127,11 @@ fn home(t: Text) -> Html {
     ])
     s.page([El.link("#get", t.get).class("skip"), top, El.of("main").add(story).add(day)])
 }
-const VERSION: str = "2"
+/// The face at the beginning and at the end.
+const FIRST: str = "zeus"
+const VERSION: str = "3"
 fn pictures() -> Html {
-    let rows = [["Zurvan", "Lion-headed figure with a serpent, Vatican Museums. Photograph: CC0, Wikimedia Commons."], ["The Father", "Pompeo Batoni, God the Father and the Holy Spirit, 18th century. Public domain."], ["Zeus", "The Zeus of Otricoli, Museo Pio-Clementino. Photograph: public domain, Wikimedia Commons."], ["Socrates", "Museo Pio-Clementino, Vatican, inv. 314. Photograph: public domain, Wikimedia Commons."], ["The line", "The idea of drawing a face with one spiral line is from Claude Mellan, 1649. The drawing here is our own and is made while you look."], ["Letters", "IM Fell, Alegreya Sans, Sometype Mono, Markazi Text and Vazirmatn, all under the SIL Open Font License."]]
+    let rows = [["The Father", "Pompeo Batoni, God the Father and the Holy Spirit, 18th century. Public domain."], ["Zeus", "The Zeus of Otricoli, Museo Pio-Clementino. Photograph: public domain, Wikimedia Commons."], ["Socrates", "Statue by Leonidas Drosis, 1885, Academy of Athens. Photograph: George E. Koronaios, CC BY-SA 4.0, Wikimedia Commons; the version drawn here is under the same licence."], ["The line", "The idea of drawing a face with one spiral line is from Claude Mellan, 1649. The drawing here is our own and is made while you look."], ["Letters", "IM Fell, Alegreya Sans, Sometype Mono, Markazi Text and Vazirmatn, all under the SIL Open Font License."]]
     var s = Site.of("en", "The pictures of zurvan.guru")
     s.head = [El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}")]
     s.page([El.of("main").class("day").add(El.of("div").add(El.of("h2").say("The pictures")).all(rows.map(|r| El.of("p").add(El.of("b").say("{r[0]}. ")).say(r[1]))).add(El.of("p").add(El.link("/", "Back"))))])
@@ -147,7 +149,7 @@ fn main() fails { serve((Env.get("PORT") ?? "8080").to_i64() ?? 8080, app)? }
 test "both pages have every part, in both languages" {
     for t in [english(), persian()] {
         let h = home(t).text
-        assert h.split("data-face=").len() == 6 && h.contains("Guru DragonBlood") && h.contains("hreflang=\"fa\"") && t.face.len() == 4 && t.shelf.len() == 6
+        assert h.split("data-face=").len() == 6 && h.contains("Guru DragonBlood") && h.contains("hreflang=\"fa\"") && t.face.len() == 3 && t.shelf.len() == 6
         assert h.contains("lang=\"{t.lang}\" dir=\"{if t.lang == "fa" { "rtl" } else { "ltr" }}\"")
     }
 }

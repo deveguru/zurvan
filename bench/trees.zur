@@ -1,0 +1,4 @@
+enum Tree { Leaf, Node(Tree, Tree) }
+fn make(d: i64) -> Tree { if d == 0 { Leaf } else { Node(make(d - 1), make(d - 1)) } }
+fn count(t: Tree) -> i64 { match t { Leaf => 1, Node(a, b) => count(a) + count(b) + 1 } }
+fn main() { var n = 0; for _ in 0..60 { n += count(make(16)) }; print(n) }

@@ -1,6 +1,6 @@
 [package]
 name = "zurvan"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 authors = ["Guru DragonBlood"]
 description = "The Zurvan programming language"
@@ -8,9 +8,9 @@ repository = "https://github.com/deveguru/zurvan"
 homepage = "https://zurvan.guru"
 
 [dependencies]
+zurvan-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-indexmap = "2"
 sha2 = "0.11"
 cranelift-codegen = "0.139"
 cranelift-frontend = "0.139"

@@ -2,17 +2,7 @@
 use crate::{ast::Op, diag::Span};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum IK { I8, I16, I32, I64, U8, U16, U32, U64 }
-impl IK {
-    pub const ALL: [(IK, &'static str); 8] = [(IK::I8, "i8"), (IK::I16, "i16"), (IK::I32, "i32"), (IK::I64, "i64"), (IK::U8, "u8"), (IK::U16, "u16"), (IK::U32, "u32"), (IK::U64, "u64")];
-    pub fn name(self) -> &'static str { Self::ALL.iter().find(|x| x.0 == self).unwrap().1 }
-    pub fn range(self) -> (i128, i128) {
-        match self { IK::I8 => (-128, 127), IK::I16 => (-32768, 32767), IK::I32 => (i32::MIN as _, i32::MAX as _), IK::I64 => (i64::MIN as _, i64::MAX as _), IK::U8 => (0, 255), IK::U16 => (0, 65535), IK::U32 => (0, u32::MAX as _), IK::U64 => (0, u64::MAX as _) }
-    }
-    pub fn wide(self, bits: i64) -> i128 { if self == IK::U64 { bits as u64 as i128 } else { bits as i128 } }
-    pub fn fits(self, v: i128) -> bool { let (a, b) = self.range(); a <= v && v <= b }
-}
+pub use zurvan_core::IK;
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Ty { Unit, Never, Bool, Int(IK), F64, Str, List(Box<Ty>), Map(Box<Ty>, Box<Ty>), Adt(u32, Vec<Ty>), Fn(Vec<Ty>, Box<Ty>), Param(u32), Var(u32), Err }
@@ -32,6 +22,8 @@ impl Ty {
         }
     }
     pub fn subst(&self, a: &[Ty]) -> Ty { if a.is_empty() { self.clone() } else { self.map(&mut |t| if let Ty::Param(i) = t { a.get(*i as usize).cloned() } else { None }) } }
+    /// How a list keeps values of this type.
+    pub fn elem(&self) -> u8 { match self { Ty::Bool => zurvan_core::ek::U8, Ty::Int(k) => k.elem(), _ => 0 } }
     /// Lives on the heap (may be a pointer).
     pub fn is_ref(&self) -> bool { matches!(self, Ty::Str | Ty::List(_) | Ty::Map(..) | Ty::Adt(..) | Ty::Fn(..)) }
 }
@@ -44,7 +36,7 @@ pub struct TE { pub k: TK, pub ty: Ty, pub sp: Span }
 #[derive(Clone, Debug)]
 pub struct Place { pub local: usize, pub steps: Vec<Step>, pub ty: Ty }
 #[derive(Clone, Debug)]
-pub enum Step { Field(usize), Idx(TE), Key(TE) }
+pub enum Step { Field(usize), Idx(TE, Ty), Key(TE) }
 #[derive(Clone, Debug)]
 pub enum TArg { Val(TE), Mut(Place) }
 #[derive(Clone, Debug)]
@@ -61,7 +53,7 @@ pub struct Lam { pub ps: Vec<usize>, pub caps: Vec<(usize, usize)>, pub locals: 
 #[derive(Clone, Debug)]
 pub struct TArm { pub pats: Vec<TPat>, pub guard: Option<TE>, pub body: TE }
 #[derive(Clone, Debug)]
-pub enum TPat { Any, Bind(usize), Int(i64), Bool(bool), Str(String), Var(u32, usize, Vec<TPat>) }
+pub enum TPat { Any, Bind(usize), Int(i64), Range(i128, i128), Bool(bool), Str(String), Var(u32, usize, Vec<TPat>) }
 #[derive(Clone, Debug)]
 pub enum TS {
     Let(usize, TE), Set(Place, Option<Op>, TE, Span), Expr(TE), While(TE, TE),

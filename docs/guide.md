@@ -5,7 +5,7 @@ For people and for coding agents. Every block below is checked by `tests/guide.p
 ## Run
 
 `zurvan new shop`, `zurvan run`, `zurvan check --json`, `zurvan test`, `zurvan build -o shop --target linux`.
-All `.zur` files of a folder are one program; there are no imports. A new line ends a statement.
+`zurvan guide lists` shows the parts of this page about a word. All `.zur` files of a folder are one program; there are no imports. A new line ends a statement.
 
 ## Basics
 
@@ -32,6 +32,9 @@ fn main() {
 ```
 
 - Types: `i8 i16 i32 i64 u8 u16 u32 u64 f64 bool str List<T> Map<K, V> T? fn(A) -> B`. Convert with `u8(x)`, `f64(x)`, `str(x)`; a number that does not fit stops the program, it never changes silently.
+- Cases can be ranges, and the compiler knows when every number has a place: `match n { ..0 => "below", 0 => "zero", 1..=9 => "digit", 10.. => "more" }`. Several values: `1 | 5 => ...`.
+- Hashes and codes use `wrap_add wrap_sub wrap_mul bit_and bit_or bit_xor wrap_shift_left wrap_shift_right`: one machine instruction each, and visible in the code.
+- A `List<u8>` takes one byte for each element. `List.filled(1000, 0)` and `list.reserve(1000)` save moving it while it grows.
 - Values are independent: after `let b = a`, changing `a` never changes `b`. No references, no lifetimes, no garbage collector.
 - `let` is fixed, `var` can change. A parameter that the function changes is `mut`, and the caller writes `mut` too: `grow(mut list)`.
 - In text, `{expr}` is filled in; a real brace is `\{`. Raw text: `r"..."`, `r#"..."#`.

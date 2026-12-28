@@ -345,7 +345,13 @@ impl Ps {
     fn pat(&mut self) -> P<Pat> {
         let sp = self.sp();
         let k = match self.cur().clone() {
-            T::Int(_) | T::P("-") => PK::Int(self.int()?),
+            T::Int(_) | T::P("-" | ".." | "..=") => {
+                let a = if self.is("..") || self.is("..=") { None } else { Some(self.int()?) };
+                if a.is_some() && !self.is("..") && !self.is("..=") { PK::Int(a.unwrap()) } else {
+                    let inc = self.is("..="); self.adv(); let b = if inc || matches!(self.cur(), T::Int(_)) || self.is("-") { let b = self.int()?; Some(if inc { b } else { b - 1 }) } else { None };
+                    if a.is_none() && b.is_none() || a.zip(b).is_some_and(|(a, b)| a > b) { return errh("pattern", sp.to(self.prev()), "this range holds no number", "`1..=9`, `10..` or `..0`") } PK::Range(a, b)
+                }
+            }
             T::Str(_) => PK::Str(self.plain("a text")?),
             T::P(".") => { self.adv(); let n = self.upper("a variant name")?; self.pvar(None, n)? }
             T::Id(w) if w == "_" => { self.adv(); PK::Any }

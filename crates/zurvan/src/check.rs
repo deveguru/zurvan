@@ -345,7 +345,7 @@ impl Ck {
             EK::Index(b, i) => {
                 let mut p = self.place(b, what)?;
                 match self.zonk(&p.ty) {
-                    Ty::List(t) => { let i = self.index(i)?; p.steps.push(Step::Idx(i)); p.ty = *t }
+                    Ty::List(t) => { let i = self.index(i)?; p.steps.push(Step::Idx(i, (*t).clone())); p.ty = *t }
                     Ty::Map(k, v) => { let sp = i.sp; let i = self.expr(i, Some(&k))?; p.steps.push(Step::Key(self.fit(i, &k, sp)?)); p.ty = *v }
                     t => { let s = self.show(&t); return err("type", e.sp, format!("`{s}` has no elements to {what}")) }
                 }
@@ -639,6 +639,8 @@ impl Ck {
         let ret = s.ret.subst(&ta);
         // the expected type helps only when the result alone decides it (`let u: User = Json.decode(s)?` is handled by fit)
         if let Some(w) = want { if s.tps.len() == 1 && s.ps.iter().all(|p| p.1 != Ty::Param(0)) && matches!(s.ret, Ty::Param(_)) { self.unify(&ret, w); } }
+        // `let l: List<u8> = List.filled(9, 0)`: here the value must have exactly the expected type
+        if let Some(w @ (Ty::List(_) | Ty::Map(..))) = want { let mut open = false; w.map(&mut |t| { open |= matches!(t, Ty::Var(_) | Ty::Err); None }); if !open && matches!((&s.ret, w), (Ty::List(_), Ty::List(_)) | (Ty::Map(..), Ty::Map(..))) { self.unify(&ret, w); } }
         a.extend(self.args(&s, &ta, recv.is_some() as usize, args, sp)?);
         let roots: Vec<usize> = a.iter().filter_map(|x| if let TArg::Mut(p) = x { Some(p.local) } else { None }).collect();
         if roots.iter().enumerate().any(|(i, r)| roots[..i].contains(r)) { return err("mut", sp, "one value is passed as `mut` twice") }
@@ -691,6 +693,7 @@ impl Ck {
             PK::Any => TPat::Any,
             PK::Bind(n) => TPat::Bind(self.bind(n, t, false)),
             PK::Int(v) => match t { Ty::Int(k) => { let x = self.num(*v, k, p.sp)?; if let TK::Int(b) = x.k { TPat::Int(b) } else { unreachable!() } } _ => return bad(self, "a number") },
+            PK::Range(a, b) => match t { Ty::Int(k) => { let (lo, hi) = k.range(); for v in [a, b].into_iter().flatten() { self.num(*v, k, p.sp)?; } TPat::Range(a.unwrap_or(lo), b.unwrap_or(hi)) } _ => return bad(self, "a number") },
             PK::Bool(v) => if t == Ty::Bool { TPat::Bool(*v) } else { return bad(self, "a bool") },
             PK::Str(v) => if t == Ty::Str { TPat::Str(v.clone()) } else { return bad(self, "a text") },
             PK::Var(en, n, a) => {
@@ -704,6 +707,18 @@ impl Ck {
     /// An example value that `q` matches and no row does (Maranget's usefulness test), or None.
     fn missing(p: &Prog, rows: &[Vec<TPat>], q: &[TPat], tys: &[Ty]) -> Option<Vec<String>> {
         if q.is_empty() { return if rows.is_empty() { Some(vec![]) } else { None } }
+        if let Ty::Int(k) = tys[0] {
+            // numbers: cut the line at every border of a case and look at each piece
+            let span = |x: &TPat| match x { TPat::Int(i) => Some((k.wide(*i), k.wide(*i))), TPat::Range(a, b) => Some((*a, *b)), _ => None }; let (lo, hi) = span(&q[0]).unwrap_or(k.range());
+            let mut cuts = vec![lo]; for r in rows { if let Some((a, b)) = span(&r[0]) { for c in [a, b + 1] { if lo < c && c <= hi { cuts.push(c) } } } } cuts.sort(); cuts.dedup();
+            if cuts.len() > 1 || rows.iter().any(|r| span(&r[0]).is_some()) || span(&q[0]).is_some() {
+                for (i, a) in cuts.iter().enumerate() {
+                    let b = cuts.get(i + 1).map_or(hi, |c| c - 1); let sr: Vec<_> = rows.iter().filter(|r| span(&r[0]).is_none_or(|(x, y)| x <= *a && b <= y)).map(|r| r[1..].to_vec()).collect();
+                    if let Some(m) = Self::missing(p, &sr, &q[1..], &tys[1..]) { let near = 0.clamp(*a, b); let mut o = vec![near.to_string()]; o.extend(m); return Some(o) }
+                }
+                return None
+            }
+        }
         #[derive(Clone, PartialEq)] enum H { V(usize), B(bool), I(i64), S(String) }
         let head = |x: &TPat| match x { TPat::Var(_, i, _) => Some(H::V(*i)), TPat::Bool(b) => Some(H::B(*b)), TPat::Int(i) => Some(H::I(*i)), TPat::Str(s) => Some(H::S(s.clone())), _ => None };
         let kids = |h: &H| -> Vec<Ty> { if let (H::V(i), Ty::Adt(a, ta)) = (h, &tys[0]) { p.adts[*a as usize].vars[*i].1.iter().map(|f| f.1.subst(ta)).collect() } else { vec![] } };
@@ -724,7 +739,7 @@ impl Ck {
 struct Zonk<'a> { c: &'a Ck, bad: Option<Span> }
 impl Zonk<'_> {
     fn t(&mut self, t: &mut Ty, sp: Span) { *t = self.c.zonk(t); let mut b = false; t.map(&mut |x| { b |= matches!(x, Ty::Var(_)); None }); if b && self.bad.is_none() { self.bad = Some(sp) } }
-    fn place(&mut self, p: &mut Place, sp: Span) { self.t(&mut p.ty, sp); for s in &mut p.steps { if let Step::Idx(e) | Step::Key(e) = s { self.te(e) } } }
+    fn place(&mut self, p: &mut Place, sp: Span) { self.t(&mut p.ty, sp); for s in &mut p.steps { match s { Step::Idx(e, t) => { self.te(e); self.t(t, sp) } Step::Key(e) => self.te(e), _ => {} } } }
     fn te(&mut self, e: &mut TE) {
         let sp = e.sp; self.t(&mut e.ty, sp);
         match &mut e.k {

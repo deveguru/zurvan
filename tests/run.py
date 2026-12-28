@@ -4,6 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 H=os.path.dirname(os.path.abspath(__file__)); Z=sys.argv[1] if len(sys.argv)>1 else 'E:/Zurvan/target/win/debug/zurvan.exe'
 r=lambda *a:subprocess.run([Z,*a],capture_output=True,text=True,encoding='utf8')
 def core(f): x=r('test',f'{H}/{f}.zur','--both','--runs','300'); return x.returncode==0,f+' on both engines',x.stdout+x.stderr
+def mode(w): x=subprocess.run([Z,'test',f'{H}/core.zur','--both','--runs','100','--no-cache'],capture_output=True,text=True,encoding='utf8',env=dict(os.environ,ZURVAN_WITHOUT=w)); return x.returncode==0,'core without '+w,x.stdout+x.stderr
+def replay(_): x=subprocess.run([sys.executable,H+'/live.py','replay',Z],capture_output=True,text=True,encoding='utf8'); return x.returncode==0,'recorded talk with Lemura',x.stdout+x.stderr
 def script(n):
     x=subprocess.run([sys.executable,f'{H}/{n}.py',Z],capture_output=True,text=True,encoding='utf8'); return x.returncode==0,n+': '+x.stdout.strip().split('\n')[-1],x.stdout+x.stderr
 def fmt(_):
@@ -28,7 +30,7 @@ def error(l):
     except Exception: return False,'error: '+n,x.stdout+x.stderr
     return bool(e) and e[0]['code']==code,'error: '+n,json.dumps(e,ensure_ascii=False)
 with ThreadPoolExecutor(4) as ex:
-    fs=[ex.submit(core,'core'),ex.submit(core,'agents'),ex.submit(core,'lib'),ex.submit(script,'guide'),ex.submit(fmt,0),ex.submit(dbtest,0),ex.submit(script,'web'),ex.submit(fails,()),ex.submit(fails,('--vm',))]+[ex.submit(error,l) for l in open(H+'/errors/list.txt',encoding='utf8') if l.strip()]
+    fs=[ex.submit(replay,0),ex.submit(core,'core'),ex.submit(core,'agents'),ex.submit(core,'lib'),ex.submit(script,'guide'),ex.submit(fmt,0),ex.submit(dbtest,0),ex.submit(script,'web'),ex.submit(fails,()),ex.submit(fails,('--vm',))]+[ex.submit(mode,w) for w in ('alloc','push','uniq','switch','all')]+[ex.submit(error,l) for l in open(H+'/errors/list.txt',encoding='utf8') if l.strip()]
     R=[f.result() for f in fs]
 for ok,n,o in R:
     if not ok: print('FAILED',n,'\n',o[:3000])

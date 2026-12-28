@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/zurvan"]
+members = ["crates/core", "crates/zurvan"]
 exclude = ["tools"]
 resolver = "3"
 

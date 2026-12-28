@@ -1,0 +1,6 @@
+fn main() {
+    let data: List<u8> = (0).until(1000000).map(|i| u8(i * 7 % 251))
+    var h: u32 = 2166136261
+    for _ in 0..60 { for b in data { h = wrap_mul(bit_xor(h, u32(b)), 16777619) } }
+    print(h)
+}

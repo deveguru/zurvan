@@ -13,6 +13,7 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
   zurvan deploy [PATH] --to NAME   put it on a cPanel host (~/.zurvan/hosts.json)
   zurvan fmt [PATH]            tidy the code (--check: only look)
   zurvan update                get the newest version (--check: only look)
+  zurvan guide [WORD]          the language in one page, or the part about a word
   zurvan version
 
   --json    messages for tools and agents     --vm    use the reference engine
@@ -74,6 +75,10 @@ fn main() {
         }
         "update" => match zurvan::update::update(flag("--check", false).is_some()) { Ok(m) => println!("{m}"), Err(e) => die(e) },
         "new" => { let Some(n) = a.first() else { die("a name is needed: zurvan new hello".into()) }; let d = Path::new(n); if d.exists() { die(format!("{n} already exists")) } std::fs::create_dir_all(d).and_then(|_| std::fs::write(d.join("main.zur"), "fn greet(name: str) -> str { \"Hello, {name}!\" }\n\nfn main() { print(greet(\"Zurvan\")) }\n\ntest \"greets by name\" {\n    assert greet(\"Guru\") == \"Hello, Guru!\"\n}\n")).unwrap_or_else(|e| die(e.to_string())); println!("{n}/main.zur is ready: cd {n}, then `zurvan run` and `zurvan test`") }
+        "guide" => { // the same page that is in the repository; a word shows only the parts that have it
+            let g = include_str!("../../../docs/guide.md"); let Some(w) = a.first() else { println!("{g}"); return }; let w = w.to_lowercase(); let parts: Vec<&str> = g.split("\n## ").skip(1).collect(); let hit: Vec<&&str> = parts.iter().filter(|p| p.lines().next().unwrap_or("").to_lowercase().contains(&w)).collect();
+            let hit = if hit.is_empty() { parts.iter().filter(|p| p.to_lowercase().contains(&w)).collect() } else { hit }; if hit.is_empty() { die(format!("nothing about `{w}`; the parts are: {}", parts.iter().map(|p| p.lines().next().unwrap_or("")).collect::<Vec<_>>().join(", "))) } for p in hit { println!("## {}\n", p.trim_end()) }
+        }
         "version" | "--version" => println!("zurvan {}", env!("CARGO_PKG_VERSION")), "help" | "--help" => println!("{HELP}"), c => die(format!("unknown command `{c}`, see `zurvan help`")),
     }
 }

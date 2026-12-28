@@ -31,11 +31,11 @@ pub fn compile(src: Vec<(String, String)>) -> Result<IProg, (Files, Vec<Diag>)> 
     errs.sort_by_key(|d| (d.sp.f, d.sp.s)); errs.dedup_by_key(|d| (d.sp.f, d.sp.s, d.code)); Err((files, errs))
 }
 /// Program plus compiled code; can be shared by many threads, each with its own memory.
-pub struct Loaded { pub prog: IProg, pub jit: Option<jit::Jit> }
+pub struct Loaded { pub prog: IProg, pub strs: zurvan_core::Fixed, pub jit: Option<jit::Jit> }
 unsafe impl Sync for Loaded {} unsafe impl Send for Loaded {}
 impl Loaded {
-    pub fn new(prog: IProg, e: Engine) -> Result<Loaded, String> { let jit = if e == Engine::Jit { Some(jit::compile(&prog)?) } else { None }; Ok(Loaded { prog, jit }) }
-    pub fn ctx(&self) -> Box<Ctx> { let me = self as *const Loaded as *const (); match &self.jit { Some(j) => { let mut c = Ctx::new(&self.prog, jit::call, me); c.table = j.table.as_ptr(); c } None => Ctx::new(&self.prog, vm::call, me) } }
+    pub fn new(prog: IProg, e: Engine) -> Result<Loaded, String> { let strs = zurvan_core::Fixed::new(prog.strs.iter().map(|s| s.as_str())); let jit = if e == Engine::Jit { Some(jit::compile(&prog, &strs.all)?) } else { None }; Ok(Loaded { prog, strs, jit }) }
+    pub fn ctx(&self) -> Box<Ctx> { let me = self as *const Loaded as *const (); match &self.jit { Some(j) => { let mut c = Ctx::new(&self.prog, self.strs.all.as_ptr(), jit::call, me); c.table = j.table.as_ptr(); c } None => Ctx::new(&self.prog, self.strs.all.as_ptr(), vm::call, me) } }
 }
 /// Deep programs need a deep stack; small machines and shared hosts may only allow a small one, so ask for less until it works.
 pub fn big_stack<R: Send>(f: impl FnOnce(usize) -> R + Send) -> R {

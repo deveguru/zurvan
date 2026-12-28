@@ -5,16 +5,8 @@ use std::{collections::{HashMap, VecDeque}, sync::{Arc, Condvar, LazyLock, Mutex
 const STACK: usize = 8 << 20;
 static NEXT: AtomicI64 = AtomicI64::new(1);
 
-/// A value outside of any memory.
-pub enum P { Raw(u64), Rec(u32, u64, Vec<P>), List(bool, Vec<P>), Str(Vec<u8>), Map(bool, bool, Vec<(K, P)>) }
-pub fn pack(c: &Ctx, v: u64) -> P {
-    if !heap(v) || c.low() { return P::Raw(if heap(v) { 0 } else { v }) } let o = unsafe { &*(v as *const Obj) };
-    let one = |x: &u64, r: bool| if r { pack(c, *x) } else { P::Raw(*x) };
-    match o.kind { REC => P::Rec(o.tag, o.mask, fields(v).iter().enumerate().map(|(i, x)| one(x, o.mask >> i & 1 == 1)).collect()), LIST => P::List(o.mask != 0, items(v).iter().map(|x| one(x, o.mask != 0)).collect()), STR => P::Str(raw(v).to_vec()), _ => P::Map(o.tag != 0, o.mask != 0, map(v).iter().map(|(k, x)| (k.clone(), one(x, o.mask != 0))).collect()) }
-}
-pub fn unpack(c: &mut Ctx, p: &P) -> u64 {
-    match p { P::Raw(v) => *v, P::Rec(t, m, f) => { let f: Vec<u64> = f.iter().map(|x| unpack(c, x)).collect(); c.rec(*t, *m, &f) } P::List(r, l) => { let l = l.iter().map(|x| unpack(c, x)).collect(); c.list(*r, l) } P::Str(s) => c.bytes(s.clone()), P::Map(s, r, m) => { let m = m.iter().map(|(k, x)| (k.clone(), unpack(c, x))).collect(); c.map(*s, *r, m) } }
-}
+fn pack(c: &Ctx, v: u64) -> P { c.pack(v) }
+fn unpack(c: &mut Ctx, p: &P) -> u64 { c.h.unpack(p) }
 type Prov = Vec<(usize, P)>;
 fn provided(c: &Ctx) -> Prov { let mut at: HashMap<usize, usize> = HashMap::new(); c.prov_stack.iter().map(|o| { let i = at.entry(*o).or_default(); *i += 1; (*o, pack(c, c.prov[*o][*i - 1])) }).collect() }
 fn child(l: &Loaded, capture: bool, prov: &Prov, cancel: Arc<AtomicBool>) -> Box<Ctx> { let mut c = l.ctx(); c.set_cancel(cancel); if capture { c.capture = Some(String::new()) } for (o, p) in prov { let v = unpack(&mut c, p); c.prov[*o].push(v); c.prov_stack.push(*o) } c }
@@ -44,16 +36,16 @@ fn pull(g: &mut HashMap<i64, Chan>, id: i64) -> Option<Option<P>> { let Some(h) 
 
 pub const TABLE: &[(&str, F)] = &[
     ("List.par_map", |c, a| {
-        let n = items(a[0]).len(); let cores = std::thread::available_parallelism().map_or(4, |x| x.get()); let w = if (a[1] as i64) < 1 { cores } else { a[1] as usize }.min(n);
+        let n = len(a[0]); let cores = std::thread::available_parallelism().map_or(4, |x| x.get()); let w = if (a[1] as i64) < 1 { cores } else { a[1] as usize }.min(n);
         let (il, plain) = (c.ty(a[3]).is_ref(), !is_ref(c, a[4])); let (f, prov, l, cap) = (pack(c, a[2]), provided(c), loaded(c), c.capture.is_some()); let (next, stop) = (AtomicUsize::new(0), c.cancel_flag()); let bad = Mutex::new(None::<String>); let failed = AtomicBool::new(false);
-        let xs: Vec<P> = items(a[0]).iter().map(|x| if il { pack(c, *x) } else { P::Raw(*x) }).collect(); let mut out: Vec<Option<P>> = (0..n).map(|_| None).collect(); let mut text = vec![String::new(); n];
+        let xs: Vec<P> = elems(a[0]).map(|x| if il { pack(c, x) } else { P::Raw(x) }).collect(); let mut out: Vec<Option<P>> = (0..n).map(|_| None).collect(); let mut text = vec![String::new(); n];
         std::thread::scope(|s| {
             let hs: Vec<_> = (0..w).filter_map(|_| std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, || { let mut c = child(l, cap, &prov, stop.clone()); c.stack(STACK - (64 << 10)); c.plain = plain; let f = unpack(&mut c, &f); let mut got = vec![];
                 loop { let i = next.fetch_add(1, SeqCst); if i >= n || failed.load(Relaxed) { break } let x = unpack(&mut c, &xs[i]); match run(&mut c, f, &[x]) { Ok(p) => got.push((i, p, c.capture.as_mut().map(std::mem::take).unwrap_or_default())), Err(m) => { failed.store(true, Relaxed); bad.lock().unwrap().get_or_insert(m); break } } if il { c.release(x) } } c.flush(); got }).ok()).collect();
             if hs.is_empty() && n > 0 { *bad.lock().unwrap() = Some("this system does not allow another thread".into()) }
             for h in hs { for (i, p, t) in h.join().unwrap_or_default() { out[i] = Some(p); text[i] = t } }
         });
-        for t in text { printed(c, t) } if let Some(m) = bad.into_inner().unwrap() { return c.fail(m) } let l = out.into_iter().map(|p| unpack(c, &p.unwrap_or(P::Raw(0)))).collect(); c.list(!plain, l)
+        for t in text { printed(c, t) } if let Some(m) = bad.into_inner().unwrap() { return c.fail(m) } let l: Vec<u64> = out.into_iter().map(|p| unpack(c, &p.unwrap_or(P::Raw(0)))).collect(); c.typed(a[4], &l)
     }),
     ("spawn", |c, a| { let (tx, rx) = mpsc::channel(); let plain = !is_ref(c, a[1]); let cancel = start(c, a[0], plain, tx); let id = NEXT.fetch_add(1, Relaxed); TASKS.lock().unwrap().insert(id, Arc::new(Task { rx: Mutex::new(Some(rx)), cancel })); c.rec(0, 0, &[id as u64]) }),
     ("Task.wait", |c, a| { let id = fields(a[0])[0] as i64; let t = TASKS.lock().unwrap().remove(&id); let Some(rx) = t.as_ref().and_then(|t| t.rx.lock().unwrap().take()) else { return c.bad("this task was already waited for".into()) };

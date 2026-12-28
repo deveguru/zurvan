@@ -1,0 +1,25 @@
+// With a real model. Costs a little: run it with `python tests/live.py`, which reads the key from a file and never prints it.
+// `python tests/live.py replay` answers from the recording for free.
+const MODEL: str = "gpt-6-luna"
+
+/// The price of one product of the shop in toman.
+tool fn price_of(name: str) -> i64 fails { if name.lower().contains("tea") { 120000 } else if name.lower().contains("honey") { 450000 } else { fail "there is no product called {name}" } }
+/// Adds whole numbers exactly.
+tool fn add(numbers: List<i64>) -> i64 { numbers.sum() }
+agent Seller { model: MODEL, system: "You sell in a small shop. Use the tools for every price and every sum. Answer in one short sentence with plain digits.", tools: [price_of, add], budget: 4000 }
+
+fn main() fails {
+    print("ask: {Ai.ask(MODEL, "Answer with one word: what is the capital of Iran?")?}")
+    print("persian: {Ai.ask(MODEL, "فقط با یک کلمه جواب بده: پایتخت ایران کجاست؟")?}")
+    let r = Seller.run("I want one tea and one honey. How much is that together?")?
+    print("agent: {r.replace(",", "")}")
+    Docs.add("rules.txt", "A customer may return goods within nine days. The parcel must be closed.\n\nWe are open from 8 to 17.")?
+    let a = Rag.ask(MODEL, "How many days for return of goods?")?
+    print("documents: {a.text} | {a.sources.map(|s| s.source)}")
+    if Env.get("ZURVAN_REPLAY") == None {
+        let v = OpenAi.lemura()?.embed("bge-m3", ["a small cat", "یک گربهٔ کوچک", "the price of steel"])?
+        print("meaning: {v.len()} vectors of {v[0].len()}, same {Vector.cosine(v[0], v[1]) > 0.7}, other {Vector.cosine(v[0], v[2]) < Vector.cosine(v[0], v[1])}")
+    }
+    let bad = Ai.ask("no-such-model", "hello") catch e { "refused: {e}" }
+    if Env.get("ZURVAN_REPLAY") == None { print(bad) }
+}

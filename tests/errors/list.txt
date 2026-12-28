@@ -24,3 +24,8 @@ missing field|missing_field|struct P { x: i64, y: i64 } fn main() { print(P { x:
 zero division|division_by_zero|fn main() { print(5 / 0) }
 twice mut|mut|fn f(mut a: i64, mut b: i64) { a = b } fn main() { var x = 1; f(mut x, mut x) }
 function named like a type|naming|fn f64(a: i64) -> i64 { a } fn main() { }
+range pattern leaves a hole|missing_case|fn f(n: u8) -> i64 { match n { 0..=99 => 1, 101.. => 2 } }
+range pattern covered before|unreachable|fn f(n: i64) -> i64 { match n { 0..=99 => 1, 5..=7 => 2, _ => 3 } }
+range pattern covered by two|unreachable|fn f(n: i64) -> i64 { match n { 0..=5 => 1, 6..=9 => 2, 3..=8 => 3, _ => 4 } }
+empty range pattern|pattern|fn f(n: i64) -> i64 { match n { 9..=1 => 1, _ => 2 } }
+range pattern too large|number_range|fn f(n: u8) -> i64 { match n { 0..=300 => 1, _ => 2 } }

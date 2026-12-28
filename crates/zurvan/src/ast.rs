@@ -31,7 +31,7 @@ pub struct Arm { pub pats: Vec<Pat>, pub guard: Option<Expr>, pub body: Expr }
 #[derive(Clone, Debug)]
 pub struct Pat { pub k: PK, pub sp: Span }
 #[derive(Clone, Debug)]
-pub enum PK { Any, Bind(String), Int(i128), Bool(bool), Str(String), Var(Option<String>, String, Vec<Pat>) }
+pub enum PK { Any, Bind(String), Int(i128), Range(Option<i128>, Option<i128>), Bool(bool), Str(String), Var(Option<String>, String, Vec<Pat>) }
 #[derive(Clone, Debug)]
 pub struct Block { pub st: Vec<Stmt>, pub last: Option<Box<Expr>>, pub end: Span }
 #[derive(Clone, Debug)]

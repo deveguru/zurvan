@@ -19,3 +19,5 @@ test "n => smallest input that fails: ([-1])" (xs: List<i64>) { if !xs.is_empty(
 test "o => smallest input that fails: (1)" (rows: i64 in 0..100000) { assert rows / 25 * 25 >= rows }
 test "p => the value is nested too deeply" { var t: Chain = End; for i in 0..3000000 { t = Link(t) }; assert Json.encode(t).len() == 0 }
 enum Chain { End, Link(Chain) }
+test "q => the result does not fit in u64" { let a = u64_(18446744073709551615); print(a * a) }
+fn u64_(n: u64) -> u64 { n }

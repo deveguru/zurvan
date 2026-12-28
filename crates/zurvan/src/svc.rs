@@ -14,9 +14,9 @@ fn send(method: &str, url: &str, headers: Pairs, body: String) -> Result<(u16, P
     RT.block_on(async { let mut r = WEB.request(m, url).body(body); for (k, v) in headers { r = r.header(k, v) } let r = r.send().await.map_err(|e| format!("{shown}: {}", if e.is_timeout() { "no answer in time" } else if e.is_connect() { "cannot connect" } else { "the request failed" }))?;
         let s = r.status().as_u16(); let h = r.headers().iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(); Ok((s, h, r.text().await.map_err(|_| format!("{shown}: the answer broke off"))?)) })
 }
-fn pairs(v: u64) -> Pairs { map(v).iter().map(|(k, x)| (match k { K::S(s) => s.to_string(), K::I(i) => i.to_string() }, text(*x).to_string())).collect() }
-fn str_map(c: &mut Ctx, p: impl IntoIterator<Item = (String, String)>) -> u64 { let mut m = M::new(); for (k, v) in p { let s = c.string(v); if let Some(o) = m.insert(K::S(k.into()), s) { c.release(o) } } c.map(true, true, m) }
-fn response(c: &mut Ctx, (s, h, b): (u16, Pairs, String)) -> u64 { let h = str_map(c, h); let b = c.string(b); c.rec(0, 0b110, &[s as u64, h, b]) }
+fn text_pairs(v: u64) -> Pairs { pairs(v).map(|(k, x)| (text(k).to_string(), text(x).to_string())).collect() }
+fn str_map(c: &mut Ctx, p: impl IntoIterator<Item = (String, String)>) -> u64 { let m = c.h.map(true, true, 0); for (k, v) in p { let s = c.str(&v); if let Some(o) = c.h.map_put_with(m, Key::S(k.as_bytes()), s, |h| h.str(&k)) { c.release(o) } } m }
+fn response(c: &mut Ctx, (s, h, b): (u16, Pairs, String)) -> u64 { let h = str_map(c, h); let b = c.str(&b); c.rec(0, 0b110, &[s as u64, h, b]) }
 
 /// Lemura is the default AI. ZURVAN_RECORD=file keeps every call; ZURVAN_REPLAY=file answers from it without any cost.
 fn chat(req: &str) -> Result<String, String> {
@@ -86,10 +86,10 @@ pub fn decode(s: &str, plus: bool) -> String { let b = s.as_bytes(); let (mut o,
 /// One request on its own memory: a mistake in it ends only this request.
 fn answer(l: &Loaded, f: u32, r: Req) -> (u16, Pairs, String) {
     let mut c = l.ctx(); c.stack(if cgi::is_cgi() { 1 << 20 } else { WEB_STACK - (64 << 10) }); let q: Pairs = r.query.split('&').filter(|x| !x.is_empty()).map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (decode(k, true), decode(v, true)) }).collect();
-    let line = format!("{} {}", r.method, r.path); let (m, p) = (c.string(r.method), c.string(r.path)); let q = str_map(&mut c, q); let h = str_map(&mut c, r.headers); let b = c.string(r.body); let req = c.rec(0, 0b11111, &[m, p, q, h, b]);
+    let line = format!("{} {}", r.method, r.path); let (m, p) = (c.str(&r.method), c.str(&r.path)); let q = str_map(&mut c, q); let h = str_map(&mut c, r.headers); let b = c.str(&r.body); let req = c.rec(0, 0b11111, &[m, p, q, h, b]);
     let o = (c.call)(&mut c, f, &[0, req]); c.flush();
     if c.trap != 0 { cgi::log(&format!("{line}: stopped at {}: {}", c.place(), c.msg)); return (500, vec![("content-type".into(), "application/json".into())], "{\"error\":\"internal error\"}".into()) }
-    let v = fields(o); let s = v[0] as i64; (if (100..1000).contains(&s) { s as u16 } else { 500 }, pairs(v[1]), text(v[2]).to_string())
+    let v = fields(o); let s = v[0] as i64; (if (100..1000).contains(&s) { s as u16 } else { 500 }, text_pairs(v[1]), text(v[2]).to_string())
 }
 fn serve(c: &mut Ctx, port: i64, h: u64) -> Result<(), String> {
     if !fields(h).is_empty() || !c.prov_stack.is_empty() { return Err("serve: the handler must be a plain function, outside of `provide`; every request runs on its own memory".into()) }
@@ -118,9 +118,9 @@ fn serve(c: &mut Ctx, port: i64, h: u64) -> Result<(), String> {
 }
 
 pub const TABLE: &[(&str, F)] = &[
-    ("Http.send", |c, a| { let r = send(text(a[0]), text(a[1]), pairs(a[2]), text(a[3]).into()); c.res(r, |c, r| (response(c, r), true)) }),
-    ("Ai.chat", |c, a| { let r = chat(text(a[0])); c.res(r, |c, s| (c.string(s), true)) }),
-    ("Db.run", |c, a| { let r = db(text(a[0]), db_args(a[1])); c.res(r, |c, s| (c.string(s.0), true)) }),
+    ("Http.send", |c, a| { let r = send(text(a[0]), text(a[1]), text_pairs(a[2]), text(a[3]).into()); c.res(r, |c, r| (response(c, r), true)) }),
+    ("Ai.chat", |c, a| { let r = chat(text(a[0])); c.res(r, |c, s| (c.str(&s), true)) }),
+    ("Db.run", |c, a| { let r = db(text(a[0]), db_args(a[1])); c.res(r, |c, s| (c.str(&s.0), true)) }),
     ("Db.change", |c, a| { let r = db(text(a[0]), db_args(a[1])); c.res(r, |c, s| (c.rec(0, 0, &[s.1, s.2]), true)) }),
     ("Db.kind", |c, _| c.str(if db_name().starts_with("mysql://") { "mysql" } else { "sqlite" })),
     ("serve", |c, a| { c.flush(); let r = serve(c, a[0] as i64, a[1]); c.res(r, |_, _| (0, false)) }),

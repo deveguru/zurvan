@@ -14,6 +14,13 @@ extern fn bit_or<T: Int>(a: T, b: T) -> T
 extern fn bit_xor<T: Int>(a: T, b: T) -> T
 extern fn shift_left<T: Int>(a: T, by: i64) -> T
 extern fn shift_right<T: Int>(a: T, by: i64) -> T
+/// Arithmetic that wraps around instead of stopping, for hashes and codes. Ordinary `+` never does that.
+extern fn wrap_add<T: Int>(a: T, b: T) -> T
+extern fn wrap_sub<T: Int>(a: T, b: T) -> T
+extern fn wrap_mul<T: Int>(a: T, b: T) -> T
+/// Shifts by `by` modulo the size of the number; bits that leave are lost.
+extern fn wrap_shift_left<T: Int>(a: T, by: i64) -> T
+extern fn wrap_shift_right<T: Int>(a: T, by: i64) -> T
 fn min<T: Ord>(a: T, b: T) -> T { if b < a { b } else { a } }
 fn max<T: Ord>(a: T, b: T) -> T { if b > a { b } else { a } }
 fn clamp<T: Ord>(x: T, low: T, high: T) -> T { max(low, min(x, high)) }
@@ -65,6 +72,12 @@ extern fn List.slice<T>(self, from: i64, to: i64) -> List<T>
 extern fn List.concat<T>(self, other: List<T>) -> List<T>
 extern fn List.contains<T>(self, value: T) -> bool
 extern fn List.sort<T: Ord>(mut self)
+/// Adds all elements of `other` at the end.
+extern fn List.append<T>(mut self, other: List<T>)
+/// Makes room for `count` elements in all, so that growing does not have to move them.
+extern fn List.reserve<T>(mut self, count: i64)
+/// A list of `count` times the same value.
+extern fn List.filled<T>(count: i64, value: T) -> List<T>
 extern fn List.reverse<T>(mut self)
 fn List.is_empty<T>(self) -> bool { self.len() == 0 }
 fn List.first<T>(self) -> T? { self.get(0) }

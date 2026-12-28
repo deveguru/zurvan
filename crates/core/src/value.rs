@@ -1,0 +1,65 @@
+//! What the types of a program look like while it runs, and what every value can do: be shown, compared and ordered.
+use crate::{heap::*, map::*, obj::*};
+use alloc::{string::String, vec::Vec};
+use core::{cell::Cell, cmp::Ordering, fmt::Write as _, str};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum IK { I8, I16, I32, I64, U8, U16, U32, U64 }
+impl IK {
+    pub const ALL: [(IK, &'static str); 8] = [(IK::I8, "i8"), (IK::I16, "i16"), (IK::I32, "i32"), (IK::I64, "i64"), (IK::U8, "u8"), (IK::U16, "u16"), (IK::U32, "u32"), (IK::U64, "u64")];
+    pub fn name(self) -> &'static str { Self::ALL.iter().find(|x| x.0 == self).unwrap().1 }
+    pub fn range(self) -> (i128, i128) {
+        match self { IK::I8 => (-128, 127), IK::I16 => (-32768, 32767), IK::I32 => (i32::MIN as _, i32::MAX as _), IK::I64 => (i64::MIN as _, i64::MAX as _), IK::U8 => (0, 255), IK::U16 => (0, 65535), IK::U32 => (0, u32::MAX as _), IK::U64 => (0, u64::MAX as _) }
+    }
+    pub fn wide(self, bits: i64) -> i128 { if self == IK::U64 { bits as u64 as i128 } else { bits as i128 } }
+    pub fn fits(self, v: i128) -> bool { let (a, b) = self.range(); a <= v && v <= b }
+    pub fn bits(self) -> u32 { match self { IK::I8 | IK::U8 => 8, IK::I16 | IK::U16 => 16, IK::I32 | IK::U32 => 32, _ => 64 } }
+    pub fn signed(self) -> bool { matches!(self, IK::I8 | IK::I16 | IK::I32 | IK::I64) }
+    /// Keeps the low bits, as the machine does.
+    pub fn wrap(self, v: u64) -> u64 { match self { IK::I8 => v as i8 as i64 as u64, IK::I16 => v as i16 as i64 as u64, IK::I32 => v as i32 as i64 as u64, IK::U8 => v as u8 as u64, IK::U16 => v as u16 as u64, IK::U32 => v as u32 as u64, _ => v } }
+    /// How a list keeps it.
+    pub fn elem(self) -> u8 { match self { IK::I8 => ek::I8, IK::I16 => ek::I16, IK::I32 => ek::I32, IK::U8 => ek::U8, IK::U16 => ek::U16, IK::U32 => ek::U32, _ => ek::W8 } }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RT { Unit, Bool, Int(IK), F64, Str, List(u32), Map(u32, u32), Adt { name: String, st: bool, vars: Vec<(String, Vec<(String, u32)>)> }, Fn }
+impl RT {
+    pub fn is_ref(&self) -> bool { matches!(self, RT::Str | RT::List(_) | RT::Map(..) | RT::Adt { .. } | RT::Fn) }
+    pub fn elem(&self) -> u8 { match self { RT::Bool => ek::U8, RT::Int(k) => k.elem(), _ => ek::W8 } }
+}
+
+/// Roughly where the stack of this thread is now.
+#[inline(never)] pub fn here() -> u64 { let x = 0u8; core::hint::black_box(&x) as *const u8 as u64 }
+/// Looks at values: the types of the program and how much stack may be used.
+pub struct View<'a> { pub types: &'a [RT], pub heap: &'a Heap, pub limit: u64, pub deep: &'a Cell<bool> }
+impl View<'_> {
+    fn low(&self) -> bool { let l = here() < self.limit; if l { self.deep.set(true) } l }
+    pub fn show(&self, s: &mut String, v: u64, t: u32, top: bool) {
+        if self.low() { return }
+        match &self.types[t as usize] {
+            RT::Unit => s.push_str("()"), RT::Bool => s.push_str(if v != 0 { "true" } else { "false" }), RT::Int(IK::U64) => { let _ = write!(s, "{v}"); } RT::Int(_) => digits(s, v as i64), RT::F64 => { let _ = write!(s, "{:?}", f64::from_bits(v)); }
+            RT::Str => if top { s.push_str(text(v)) } else { let _ = write!(s, "{:?}", text(v)); }, RT::Fn => s.push_str("fn"),
+            RT::List(e) => { s.push('['); for (i, x) in elems(v).enumerate() { if i > 0 { s.push_str(", ") } self.show(s, x, *e, false) } s.push(']') }
+            RT::Map(k, e) => { s.push('['); if map_len(v) == 0 { s.push(':') } for (i, (n, x)) in pairs(v).enumerate() { if i > 0 { s.push_str(", ") } if matches!(self.types[*k as usize], RT::Str) { let _ = write!(s, "{:?}", text(n)); } else { digits(s, n as i64) } s.push_str(": "); self.show(s, x, *e, false) } s.push(']') }
+            RT::Adt { name, st, vars } => {
+                if name == "Bytes" { let _ = write!(s, "Bytes({})", raw(fields(v)[0]).len()); return }
+                if top && name == "Error" { return self.show(s, fields(v)[0], vars[0].1[0].1, true) }
+                let (n, fs) = &vars[tag(v) as usize]; s.push_str(if *st { name } else { n }); if fs.is_empty() { if *st { s.push_str(" {}") } return }
+                s.push_str(if *st { " { " } else { "(" }); for (i, (f, t)) in fs.iter().enumerate() { if i > 0 { s.push_str(", ") } if *st { let _ = write!(s, "{f}: "); } self.show(s, fields(v)[i], *t, false) } s.push_str(if *st { " }" } else { ")" })
+            }
+        }
+    }
+    pub fn eq(&self, a: u64, b: u64, t: u32) -> bool {
+        if self.low() { return false }
+        match &self.types[t as usize] {
+            RT::F64 => f64::from_bits(a) == f64::from_bits(b), RT::Str => a == b || raw(a) == raw(b),
+            RT::List(e) => match self.types[*e as usize] { RT::Bool | RT::Int(_) => raw(a) == raw(b), _ => len(a) == len(b) && items(a).iter().zip(items(b)).all(|(x, y)| self.eq(*x, *y, *e)) },
+            RT::Map(_, e) => map_len(a) == map_len(b) && pairs(a).all(|(k, x)| self.heap.map_get(b, key(b, k)).is_some_and(|y| self.eq(x, y, *e))),
+            RT::Adt { vars, .. } => tag(a) == tag(b) && vars[tag(a) as usize].1.iter().enumerate().all(|(i, (_, t))| self.eq(fields(a)[i], fields(b)[i], *t)),
+            _ => a == b,
+        }
+    }
+    pub fn order(&self, a: u64, b: u64, t: u32) -> Ordering { match &self.types[t as usize] { RT::Str => text(a).cmp(text(b)), RT::F64 => f64::from_bits(a).total_cmp(&f64::from_bits(b)), RT::Int(k) => k.wide(a as i64).cmp(&k.wide(b as i64)), _ => a.cmp(&b) } }
+}
+/// Whole numbers as text without the general formatting machinery.
+pub fn digits(s: &mut String, v: i64) { let mut b = [0u8; 20]; let mut i = 20; let mut n = v.unsigned_abs(); loop { i -= 1; b[i] = b'0' + (n % 10) as u8; n /= 10; if n == 0 { break } } if v < 0 { s.push('-') } s.push_str(str::from_utf8(&b[i..]).unwrap()) }

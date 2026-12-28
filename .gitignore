@@ -1,0 +1,12 @@
+/target
+/dist
+/tools/*
+!/tools/scripts
+!/tools/env.sh
+*.db
+*.db-*
+*.env
+*.local.md
+hosts.json
+**/secrets/
+__pycache__/

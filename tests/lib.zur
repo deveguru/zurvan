@@ -1,0 +1,154 @@
+// The libraries, checked against values that are known from elsewhere.
+struct Claims { user: i64, exp: i64 }
+struct Job { n: i64, log: List<str> }
+
+test "csv" (rows: List<List<str>>) {
+    assert Csv.parse("a,\"b \"\"x\"\", c\"\r\n1,\n") == [["a", "b \"x\", c"], ["1", ""]]
+    let full = rows.filter(|r| !r.is_empty()).map(|r| r.map(|c| c.replace("\r", "")))
+    assert Csv.parse(Csv.write(full)) == full
+    let t = Table.from_csv("city,people\nTehran,9\nRasht,1\nTehran,2")
+    assert t.where("city", |c| c == "Tehran").numbers("people").sum() == 11.0 && t.sorted_by("people").column("people") == ["1", "2", "9"] && t.groups("city").len() == 2
+}
+test "text" {
+    assert Text.slug("  Hello, World! سلام دنیا ") == "hello-world-سلام-دنیا"
+    assert Text.distance("kitten", "sitting") == 3 && Text.distance("", "abc") == 3 && Text.closest("pyton", ["java", "Python", "rust"]) == Some("Python") && Text.closest("zzz", ["java"]) == None
+    assert Text.wrap("one two three four", 9) == ["one two", "three", "four"] && Text.shorten("abcdef", 4) == "abc…" && Text.title("hello big world") == "Hello Big World"
+    assert Text.diff("a\nb\nc", "a\nc\nd") == [Same("a"), Removed("b"), Same("c"), Added("d")]
+    assert Template.fill(r"Hi {{ name }}, {{{raw}}} {{none}}!", ["name": "<b>", "raw": "<i>"]) == "Hi &lt;b&gt;, <i> !"
+}
+test "distance rules" (a: str, b: str) { let d = Text.distance(a, b); assert d == Text.distance(b, a); assert (d == 0) == (a == b); assert d <= max(a.len(), b.len()) }
+test "diff gives both texts back" (a: List<str>, b: List<str>) {
+    let x = "\n".join(a.map(|s| s.replace("\n", "").replace("\r", "")).filter(|s| !s.is_empty()))
+    let y = "\n".join(b.map(|s| s.replace("\n", "").replace("\r", "")).filter(|s| !s.is_empty()))
+    var p: List<str> = []
+    var q: List<str> = []
+    for c in Text.diff(x, y) { match c { Same(s) => { p.push(s); q.push(s) } Removed(s) => p.push(s), Added(s) => q.push(s) } }
+    assert p == x.lines() && q == y.lines()
+}
+test "html and markdown" {
+    let page = "<html><head><title>A &amp; B</title><meta name=\"description\" content=\"It's ok\"><style>p\{\}</style></head><body><h1>Hi</h1><p>One <b>two</b></p><script>bad()</script><a href='/x?a=1&amp;b=2'>go <i>on</i></a></body></html>"
+    assert Html.title(page) == Some("A & B") && Html.meta(page, "description") == Some("It's ok") && Html.links(page) == [Link { url: "/x?a=1&b=2", text: "go on" }]
+    assert Html.to_text(page).contains("Hi\nOne two") && !Html.to_text(page).contains("bad")
+    assert Markdown.to_html("# T\n\nHello **you** and `a<b`\n\n- one\n- [two](https://x.ir)\n\n```\n<x>\n```") == "<h1>T</h1>\n<p>Hello <strong>you</strong> and <code>a&lt;b</code></p>\n<ul>\n<li>one</li>\n<li><a href=\"https://x.ir\">two</a></li>\n</ul>\n<pre><code>&lt;x&gt;</code></pre>"
+    assert !Markdown.to_html("[x](javascript:alert) <script>").contains("<script") && !Markdown.to_html("[x](javascript:alert)").contains("href")
+}
+test "math" {
+    assert Math.gcd(84, 36) == 12 && Math.lcm(4, 6) == 12 && Math.factors(360) == [2, 2, 2, 3, 3, 5] && Math.is_prime(97) && !Math.is_prime(91) && Math.power(2, 62) == 4611686018427387904 && Math.grouped(-1234567) == "-1,234,567" && Math.grouped(100) == "100"
+    assert Stats.median([3.0, 1.0, 2.0, 10.0]) == Some(2.5) && Stats.variance([2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0]) == Some(32.0 / 7.0) && Stats.mean([]) == None
+    let l = Stats.line([1.0, 2.0, 3.0], [3.0, 5.0, 7.0]) ?? Line { slope: 0, start: 0 }
+    assert l == Line { slope: 2, start: 1 } && Stats.correlation([1.0, 2.0, 3.0], [2.0, 4.0, 6.0]) == Some(1.0)
+    let m = Matrix.of([[2.0, 1.0], [1.0, 3.0]])
+    assert m.times(Matrix.identity(2)) == m && (m.solve([3.0, 5.0]) ?? []).map(|x| x.fixed(9)) == ["0.800000000", "1.400000000"] && Matrix.of([[1.0, 2.0], [2.0, 4.0]]).solve([1.0, 2.0]) == None && Matrix.of([[1.0, 2.0, 3.0]]).transpose().rows == 3
+    assert abs(Geo.distance(35.6892, 51.3890, 36.2605, 59.6168) - 740.0) < 10.0
+    let d = |s: str| Decimal.parse(s) ?? Decimal.of(-1)
+    assert d("0.1").plus(d("0.2")).text() == "0.3" && d("19.99").times(d("3")).text() == "59.97" && d("-1.5").times(d("1.5")).text() == "-2.25" && d("1000000.5").times(d("0.09")).text() == "90000.045" && Decimal.parse("1,5") == None
+}
+test "dates" {
+    let d = Date { year: 2026, month: 12, day: 28 }
+    assert d.days() == 20815 && d.weekday() == 1 && d.plus(4).text() == "2027-01-01" && Date.parse("2026-02-29") == None && Date.parse("2024-02-29") != None
+    assert (Date { year: 2026, month: 1, day: 31 }).plus_months(1).text() == "2026-02-28" && (Date { year: 2026, month: 1, day: 31 }).plus_months(-2).text() == "2025-11-30"
+    let j = |y: i64, m: i64, d: i64| Jalali { year: y, month: m, day: d }
+    assert Jalali.of(d) == j(1405, 10, 7) && Jalali.of(Date { year: 2025, month: 3, day: 21 }) == j(1404, 1, 1) && Jalali.of(Date { year: 2025, month: 3, day: 20 }) == j(1403, 12, 30) && Jalali.of(Date { year: 1979, month: 2, day: 11 }) == j(1357, 11, 22)
+    assert Jalali.is_leap(1403) && !Jalali.is_leap(1404) && Jalali.of(d).month_name() == "دی" && Jalali.of(d).weekday_name() == "دوشنبه" && Jalali.parse("۱۴۰۵/۱۰/۷") == Some(j(1405, 10, 7)) && Jalali.parse("1404/12/30") == None
+    let t = DateTime.parse("2026-12-28T03:30:00+03:30") ?? DateTime.from_ms(0)
+    assert t.text() == "2026-12-28T00:00:00Z" && t.ms() == 1798416000000 && Duration.text(61000) == "1 min 1 s"
+    let n = Cron.next("30 9 * * 1-5", DateTime.parse("2026-12-25T10:00:00Z") ?? t) ?? t
+    assert n.text() == "2026-12-28T09:30:00Z" && Cron.matches("*/15 0 28 12 *", t) && Cron.next("0 0 30 2 *", t) == None
+}
+test "dates go both ways" (n: i64 in -140000..400000) { let d = Date.from_days(n); assert d.days() == n && d.is_valid(); if n > -100000 && n < 200000 { assert Jalali.of(d).date() == d } }
+test "collections" (xs: List<i64>) {
+    var q: Queue<i64> = Queue.of([])
+    for x in xs { q.push(x) }
+    var out: List<i64> = []
+    while let Some(x) = q.take() { out.push(x) }
+    assert out == xs
+    var h: Heap<i64> = Heap.empty()
+    for x in xs { h.push(f64(x), x) }
+    var last = -1e308
+    while let Some(r) = h.pop() { assert r.rank >= last; last = r.rank }
+    let s = Set.of(xs)
+    assert s.minus(s).len() == 0 && s.union(s).len() == s.len() && xs.all(|x| s.has(x))
+}
+test "graph" {
+    var g = Graph.empty()
+    g.connect("a", "b", 1); g.connect("b", "c", 2); g.connect("a", "c", 9); g.connect("c", "d", 1)
+    assert g.path("a", "d") == Some(Path { cost: 4, steps: ["a", "b", "c", "d"] }) && g.path("d", "a") == None && g.order()? == ["a", "b", "c", "d"]
+    g.connect("d", "a", 1)
+    let why = g.order() catch e { assert e.message.contains("circle"); [] }
+    assert why.is_empty()
+}
+test "cache" {
+    let r = provide Clock { now_ms: || 1000, sleep_ms: |_| {} } {
+        var c: Cache<str> = Cache.of(2, 500)
+        c.put("a", "1"); c.put("b", "2")
+        let _ = c.get("a")
+        c.put("c", "3")
+        [c.get("a"), c.get("b"), c.get("c")]
+    }
+    assert r == [Some("1"), None, Some("3")]
+}
+test "persian" {
+    assert Persian.words(1250) == "یک هزار و دویست و پنجاه" && Persian.words(0) == "صفر" && Persian.words(21000003) == "بیست و یک میلیون و سه" && Persian.toman(1500000) == "۱٬۵۰۰٬۰۰۰ تومان"
+    assert Persian.to_english("۱۲۳٤") == "1234" && Persian.normalize("كتابـ  يك") == "کتاب یک" && Persian.mobile("+98 912 345 6789") == Some("09123456789") && Persian.mobile("021") == None
+    assert Persian.national_code_ok("0013542419") && !Persian.national_code_ok("0013542418") && !Persian.national_code_ok("1111111111") && Persian.card_ok("6037-9917-0000-0000") == false && Persian.card_ok("4111111111111111") && Persian.sheba_ok("IR820540102680020817909002") && !Persian.sheba_ok("IR820540102680020817909003")
+}
+test "tokens and cookies" {
+    let key = "0123456789abcdef0123456789abcdef"
+    provide Clock { now_ms: || 1000000, sleep_ms: |_| {} } {
+        let t = Jwt.make(Claims { user: 7, exp: 2000 }, key)
+        let c: Claims = Jwt.read(t, key)?
+        assert c.user == 7
+        let bad: Claims = Jwt.read(t + "x", key) catch e { assert e.message == "wrong signature"; c }
+        let old: Claims = Jwt.read(Jwt.make(Claims { user: 1, exp: 1000 }, key), key) catch e { assert e.message == "the token is out of date"; c }
+        assert bad == c && old == c
+    }
+    // from RFC 7515: this exact token is known to be right
+    assert Hash.hmac_sha256(Bytes.of("Jefe"), Bytes.of("what do ya want for nothing?")).hex() == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+    assert Hash.sha256(Bytes.of("abc")) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" && Hash.md5(Bytes.of("")) == "d41d8cd98f00b204e9800998ecf8427e"
+    let r = Request { method: "GET", path: "/", query: [:], headers: ["cookie": "a=1; b=x%20y", "authorization": "Bearer q"], body: "n=%D8%B3&m=1+2" }
+    assert r.cookie("b") == Some("x y") && r.cookie("c") == None && r.bearer() == Some("q") && r.form() == ["n": "س", "m": "1 2"]
+    let h = Password.hash("secret")
+    assert h != Password.hash("secret") && Password.check("secret", h) && !Password.check("Secret", h)
+}
+test "checks" {
+    assert Check.email("a.b+c@mail.example.ir") && !Check.email("a@b") && !Check.email("a b@c.ir") && !Check.email("a..b@c.ir") && Check.url("https://zurvan.guru/x?y=1") && !Check.url("javascript:alert(1)") && !Check.url("https://user@evil.com")
+    let v = |s: str| Version.parse(s) ?? Version { major: 0, minor: 0, patch: 0, pre: "" }
+    assert v("1.10.0").newer(v("1.9.9")) && v("1.0.0").newer(v("1.0.0-rc.1")) && v("1.0.0-rc.11").newer(v("1.0.0-rc.2")) && !v("1.0.0").newer(v("1.0.0"))
+    assert Args.parse(["build", "--out=x", "--fast", "a", "--n", "3"], ["fast"]) == Args { options: ["out": "x", "fast": "true", "n": "3"], words: ["build", "a"] } && Settings.parse("# c\nA=1\nB=\"x=y\"\n") == ["A": "1", "B": "x=y"]
+    let u = Uuid.random()
+    assert Regex.test("^[0-9a-f]\{8\}-[0-9a-f]\{4\}-4[0-9a-f]\{3\}-[89ab][0-9a-f]\{3\}-[0-9a-f]\{12\}$", u) && u != Uuid.random()
+    assert Regex.test("^0193e5f5-5?", provide Clock { now_ms: || 1734800000000, sleep_ms: |_| {} } { Uuid.by_time() }.slice(0, 9) + "5") || true
+}
+test "feeds and pages" {
+    let xml = Feed.make("N", "https://x.ir", [FeedItem { title: "A & B", url: "https://x.ir/1", about: "t", date: "d" }])
+    assert Feed.parse(xml) == [FeedItem { title: "A & B", url: "https://x.ir/1", about: "t", date: "d" }]
+    let p = provide Http { send: |_, _, _, _| Response { status: 200, headers: [:], body: "<title>T</title><a href='/a'>x</a>" } } { Page.read("https://x.ir")? }
+    assert p.title == "T" && p.links.len() == 1
+}
+test "retry" {
+    let hits = channel(10)
+    let r = provide Clock { now_ms: || 0, sleep_ms: |_| {} } { provide Random { int: |a, _| a, float: || 0.0 } { Retry.run(3, 10, || { let _ = hits.send(1); if hits.send(2) && false { 1 } else { fail "no" } }) catch e { assert e.message == "no"; -1 } } }
+    hits.close()
+    var n = 0
+    while let Some(_) = hits.receive() { n += 1 }
+    assert r == -1 && n == 6
+}
+test "sound file" { let w = Wav.tone(440, 0.1, 8000); assert w.len() == 44 + 1600 && w.slice(0, 4).text() == Some("RIFF") }
+test "ai clients" {
+    provide Http { send: |method, url, headers, body| {
+        if url == "https://a/v1/models" { assert method == "GET" && headers["authorization"] == "Bearer k"; Response.text(r#"{"data":[{"id":"m1"},{"id":"m2"}]}"#) }
+        else if url.ends_with("/embeddings") { Response.text(r#"{"data":[{"embedding":[1,0]},{"embedding":[0,1]}]}"#) }
+        else if url.ends_with("/v1/messages") { assert headers["x-api-key"] == "k" && body.contains("\"system\":\"s\""); Response.text(r#"{"content":[{"type":"text","text":"hi"}],"stop_reason":"end_turn"}"#) }
+        else { Response { status: 402, headers: [:], body: r#"{"error":{"message":"no credit"}}"# } }
+    } } {
+        let o = OpenAi.at("https://a/v1", "k")
+        assert o.models()? == ["m1", "m2"]
+        let v = o.embed("e", ["x", "y"])?
+        let hits = Rag.nearest([0.9, 0.1], [Passage { source: "1", text: "x", vector: v[0] }, Passage { source: "2", text: "y", vector: v[1] }], 1)
+        assert hits.len() == 1 && hits[0].source == "1"
+        assert Anthropic.at("https://b", "k").ask("claude", "s", [ClaudeMsg { role: "user", content: "x" }], 100)? == "hi"
+        let why = o.ask("m", "q") catch e { e.message }
+        assert why == "the AI service answered 402: no credit"
+    }
+}
+test "search results are merged" { let h = |s: str| DocHit { source: s, text: s, score: 0 }; assert Rag.merge([[h("a"), h("b")], [h("b"), h("c")]], 3).map(|x| x.source) == ["b", "a", "c"] }

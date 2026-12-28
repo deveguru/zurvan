@@ -1,0 +1,13 @@
+[workspace]
+members = ["crates/zurvan"]
+exclude = ["tools"]
+resolver = "3"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

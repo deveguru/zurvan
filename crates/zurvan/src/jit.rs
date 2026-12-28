@@ -1,0 +1,114 @@
+//! The fast engine: register code to machine code (Cranelift).
+use crate::{ast::Op, ir::*, rt::{self, *}, types::IK, vm};
+use cranelift_codegen::{ir::{self, AbiParam, InstBuilder, MemFlagsData as MF, StackSlotData, StackSlotKind, condcodes::*, types::*, Value}, settings::{self, Configurable}};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Variable};
+use cranelift_jit::{JITBuilder, JITModule};
+use cranelift_module::{FuncId, Linkage, Module, default_libcall_names};
+
+pub struct Jit { pub table: Vec<*const u8>, _m: JITModule }
+extern "C" fn h_rt(c: *mut Ctx, f: u64, a: *const u64, n: u64, s: u64) -> u64 { let c = unsafe { &mut *c }; c.site = s as u32; let a = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(a, n as usize) } }; let r = rt::TABLE[f as usize].1(c, a); c.after(); r }
+extern "C" fn h_new(c: *mut Ctx, tag: u64, mask: u64, a: *const u64, n: u64) -> u64 { let a = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(a, n as usize) } }; unsafe { &mut *c }.rec(tag as u32, mask, a) }
+extern "C" fn h_drop(c: *mut Ctx, v: u64) { unsafe { &mut *c }.release(v) }
+extern "C" fn h_uniq(c: *mut Ctx, v: u64) -> u64 { unsafe { &mut *c }.uniq(v) }
+/// why: 0 range of a list, 1 arithmetic, 2 conversion, 3 stack used up
+extern "C" fn h_trap(c: *mut Ctx, why: u64, x: u64, y: u64, k: u64, s: u64) {
+    let c = unsafe { &mut *c }; if why != 3 { c.site = s as u32 } let nk = |k: u64| if k == 8 { NK::F } else { NK::I(IK::ALL[k as usize].0) };
+    match why { 0 => { vm::out_of_range(c, x, y as usize); } 1 => { let ops = [Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Rem]; let m = vm::arith(ops[(k >> 8) as usize], nk(k & 255), x, y).err().unwrap_or("arithmetic error".into()); c.fail(m); } 2 => { let m = vm::conv(nk(k >> 8), nk(k & 255), x).err().unwrap_or("conversion error".into()); c.fail(m); } _ => { c.fail(TOO_DEEP); } }
+}
+fn kn(k: NK) -> i64 { match k { NK::F => 8, NK::I(k) => IK::ALL.iter().position(|x| x.0 == k).unwrap() as i64 } }
+
+pub fn compile(p: &IProg) -> Result<Jit, String> {
+    let mut fl = settings::builder(); for (k, v) in [("opt_level", "speed"), ("is_pic", "false"), ("enable_verifier", if cfg!(debug_assertions) { "true" } else { "false" })] { fl.set(k, v).map_err(|e| e.to_string())? }
+    let isa = cranelift_native::builder().map_err(|e| e.to_string())?.finish(settings::Flags::new(fl)).map_err(|e| e.to_string())?;
+    let mut jb = JITBuilder::with_isa(isa, default_libcall_names());
+    for (n, a) in [("h_rt", h_rt as *const u8), ("h_new", h_new as *const u8), ("h_drop", h_drop as *const u8), ("h_uniq", h_uniq as *const u8), ("h_trap", h_trap as *const u8)] { jb.symbol(n, a); }
+    let mut m = JITModule::new(jb); let sig = |m: &JITModule, n: usize, r: bool| { let mut s = m.make_signature(); s.params = vec![AbiParam::new(I64); n]; if r { s.returns.push(AbiParam::new(I64)) } s };
+    let mut h = vec![]; for (n, a, r) in [("h_rt", 5, true), ("h_new", 5, true), ("h_drop", 2, false), ("h_uniq", 2, true), ("h_trap", 6, false)] { let s = sig(&m, a, r); h.push(m.declare_function(n, Linkage::Import, &s).map_err(|e| e.to_string())?) }
+    let mut ids: Vec<FuncId> = vec![]; for (i, f) in p.fns.iter().enumerate() { let s = sig(&m, f.params as usize + 1, true); ids.push(m.declare_function(&format!("f{i}"), Linkage::Local, &s).map_err(|e| e.to_string())?) }
+    let mut fc = FunctionBuilderContext::new(); let mut cx = m.make_context();
+    for (i, f) in p.fns.iter().enumerate() { cx.func.signature = sig(&m, f.params as usize + 1, true); build(&mut m, &mut cx.func, &mut fc, f, &ids, &h, p); m.define_function(ids[i], &mut cx).map_err(|e| format!("{}: {e:?}", f.name))?; m.clear_context(&mut cx) }
+    m.finalize_definitions().map_err(|e| e.to_string())?;
+    Ok(Jit { table: ids.iter().map(|i| m.get_finalized_function(*i)).collect(), _m: m })
+}
+pub fn call(c: &mut Ctx, f: u32, a: &[u64]) -> u64 {
+    let p = unsafe { *c.table.add(f as usize) }; let c: *mut Ctx = c;
+    macro_rules! go { ($($i:literal)*) => { unsafe { std::mem::transmute::<*const u8, extern "C" fn(*mut Ctx $(, go!(@ $i))*) -> u64>(p)(c $(, a[$i])*) } }; (@ $i:literal) => { u64 } }
+    match a.len() { 0 => go!(), 1 => go!(0), 2 => go!(0 1), 3 => go!(0 1 2), 4 => go!(0 1 2 3), 5 => go!(0 1 2 3 4), 6 => go!(0 1 2 3 4 5), 7 => go!(0 1 2 3 4 5 6), 8 => go!(0 1 2 3 4 5 6 7), n => unsafe { (*c).fail(format!("{n} parameters are too many here")) } }
+}
+
+fn build(m: &mut JITModule, func: &mut ir::Function, fc: &mut FunctionBuilderContext, f: &IFn, ids: &[FuncId], h: &[FuncId], p: &IProg) {
+    let mut b = FunctionBuilder::new(func, fc); let entry = b.create_block(); b.append_block_params_for_function_params(entry); b.switch_to_block(entry);
+    let ps = b.block_params(entry).to_vec(); let ctx = ps[0]; let vars: Vec<Variable> = (0..f.regs).map(|_| b.declare_var(I64)).collect(); let zero = b.ins().iconst(I64, 0);
+    for (i, v) in vars.iter().enumerate() { let x = if i < f.params as usize { ps[i + 1] } else { zero }; b.def_var(*v, x) }
+    let blocks: Vec<ir::Block> = f.blocks.iter().map(|_| b.create_block()).collect(); let out = b.create_block(); let hr: Vec<_> = h.iter().map(|x| m.declare_func_in_func(*x, b.func)).collect();
+    // one shared buffer for the arguments of built-in functions
+    let most = f.blocks.iter().flatten().map(|i| match i { I::Rt(_, _, a, _) | I::New(_, _, _, a) => a.len(), I::Arith(Op::Rem, NK::F, ..) => 2, _ => 0 }).max().unwrap_or(0); let slot = b.create_sized_stack_slot(StackSlotData::new(StackSlotKind::ExplicitSlot, 8 * most.max(1) as u32, 3));
+    let mf = MF::trusted(); let lim = b.ins().load(I64, mf, ctx, C_LIMIT); let sp = b.ins().get_stack_pointer(I64); let (deep, go) = (b.create_block(), b.create_block()); b.set_cold_block(deep); let c = b.ins().icmp(IntCC::UnsignedLessThan, sp, lim); b.ins().brif(c, deep, &[], go, &[]);
+    b.switch_to_block(deep); let w = b.ins().iconst(I64, 3); b.ins().call(hr[4], &[ctx, w, zero, zero, zero, zero]); b.ins().jump(out, &[]); b.switch_to_block(go); b.ins().jump(blocks[0], &[]);
+    let _ = p;
+    for (bi, code) in f.blocks.iter().enumerate() {
+        b.switch_to_block(blocks[bi]);
+        for i in code {
+            macro_rules! g { ($x:expr) => { b.use_var(vars[*$x as usize]) } }
+            macro_rules! s { ($d:expr, $v:expr) => { { let v = $v; b.def_var(vars[*$d as usize], v) } } }
+            macro_rules! k { ($v:expr) => { b.ins().iconst(I64, $v as i64) } }
+            // stops the function when `$c` holds
+            macro_rules! trap { ($c:expr, $why:expr, $x:expr, $y:expr, $k:expr, $s:expr) => { { let (t, n) = (b.create_block(), b.create_block()); b.set_cold_block(t); b.ins().brif($c, t, &[], n, &[]); b.switch_to_block(t); let (w, kk, st) = (k!($why), k!($k), k!(*$s)); b.ins().call(hr[4], &[ctx, w, $x, $y, kk, st]); b.ins().jump(out, &[]); b.switch_to_block(n); } } }
+            macro_rules! check { () => { { let t = b.ins().load(I64, mf, ctx, C_TRAP); let n = b.create_block(); b.ins().brif(t, out, &[], n, &[]); b.switch_to_block(n); } } }
+            macro_rules! args { ($a:expr) => { { for (i, x) in $a.iter().enumerate() { let v = g!(x); b.ins().stack_store(I64, v, slot, 8 * i as i32); } b.ins().stack_addr(I64, slot, 0) } } }
+            let fl = |b: &mut FunctionBuilder, v: Value| b.ins().bitcast(F64, MF::new(), v); let un = |b: &mut FunctionBuilder, v: Value| b.ins().bitcast(I64, MF::new(), v);
+            match i {
+                I::Const(d, v) => s!(d, k!(*v)), I::Mov(d, x) => s!(d, g!(x)),
+                I::Str(d, x) => { let t = b.ins().load(I64, mf, ctx, C_STRS); let v = b.ins().load(I64, mf, t, 8 * *x as i32); let r = b.ins().load(I64, mf, v, 0); let r = b.ins().iadd_imm_s(r, 1); b.ins().store(mf, r, v, 0); s!(d, v) }
+                I::Dup(x) | I::Drop(x) => {
+                    // pointers are even and not zero; small variants are odd
+                    let v = g!(x); let (y, n) = (b.create_block(), b.create_block()); let o = b.ins().band_imm_s(v, 1); let z = b.ins().icmp_imm_s(IntCC::Equal, v, 0); let z = b.ins().uextend(I64, z); let c = b.ins().bor(o, z); b.ins().brif(c, n, &[], y, &[]); b.switch_to_block(y);
+                    let r = b.ins().load(I64, mf, v, 0);
+                    if matches!(i, I::Dup(_)) { let r = b.ins().iadd_imm_s(r, 1); b.ins().store(mf, r, v, 0); b.ins().jump(n, &[]); }
+                    else { let (l, q) = (b.create_block(), b.create_block()); let c = b.ins().icmp_imm_s(IntCC::Equal, r, 1); b.ins().brif(c, l, &[], q, &[]); b.switch_to_block(l); b.ins().call(hr[2], &[ctx, v]); b.ins().jump(n, &[]); b.switch_to_block(q); let r = b.ins().iadd_imm_s(r, -1); b.ins().store(mf, r, v, 0); b.ins().jump(n, &[]); }
+                    b.switch_to_block(n)
+                }
+                I::Arith(op, NK::F, d, x, y, _) => { let (x, y) = (g!(x), g!(y)); if *op == Op::Rem { b.ins().stack_store(I64, x, slot, 0); b.ins().stack_store(I64, y, slot, 8); } let (p, q) = (fl(&mut b, x), fl(&mut b, y)); let r = match op { Op::Add => b.ins().fadd(p, q), Op::Sub => b.ins().fsub(p, q), Op::Mul => b.ins().fmul(p, q), Op::Div => b.ins().fdiv(p, q), _ => { let a = b.ins().stack_addr(I64, slot, 0); let (fi, two, z) = (k!(rt::id("%frem")), k!(2), k!(0)); let c = b.ins().call(hr[0], &[ctx, fi, a, two, z]); let v = b.inst_results(c)[0]; fl(&mut b, v) } }; s!(d, un(&mut b, r)) }
+                I::Arith(op, NK::I(k), d, x, y, st) => {
+                    let (x, y) = (g!(x), g!(y)); let code = (*op as i64) << 8 | kn(NK::I(*k)); let (lo, hi) = k.range();
+                    let small = |b: &mut FunctionBuilder, r: Value| { let a = b.ins().icmp_imm_s(IntCC::SignedLessThan, r, lo as i64); let c = b.ins().icmp_imm_s(IntCC::SignedGreaterThan, r, hi as i64); b.ins().bor(a, c) };
+                    if matches!(op, Op::Div | Op::Rem) {
+                        let z = b.ins().icmp_imm_s(IntCC::Equal, y, 0); trap!(z, 1, x, y, code, st);
+                        if *k == IK::U64 { let r = if *op == Op::Div { b.ins().udiv(x, y) } else { b.ins().urem(x, y) }; s!(d, r) }
+                        else if *op == Op::Rem { // MIN % -1 is 0, the machine instruction would stop the program
+                            let m = b.ins().icmp_imm_s(IntCC::Equal, y, -1); let one = k!(1); let y2 = b.ins().select(m, one, y); let r = b.ins().srem(x, y2); s!(d, r) }
+                        else { if *k == IK::I64 { let p = b.ins().icmp_imm_s(IntCC::Equal, x, i64::MIN); let q = b.ins().icmp_imm_s(IntCC::Equal, y, -1); let c = b.ins().band(p, q); trap!(c, 1, x, y, code, st) } let r = b.ins().sdiv(x, y); if !matches!(k, IK::I64) { let c = small(&mut b, r); trap!(c, 1, x, y, code, st) } s!(d, r) }
+                    } else {
+                        let (r, c) = match (k, op) { (IK::I64, Op::Add) => b.ins().sadd_overflow(x, y), (IK::I64, Op::Sub) => b.ins().ssub_overflow(x, y), (IK::I64, _) => b.ins().smul_overflow(x, y), (IK::U64, Op::Add) => b.ins().uadd_overflow(x, y), (IK::U64, Op::Sub) => b.ins().usub_overflow(x, y), (IK::U64, _) => b.ins().umul_overflow(x, y),
+                            // smaller numbers never leave 64 bits, except u32 * u32, which stays below 2^64 and is caught as negative
+                            (_, op) => { let r = match op { Op::Add => b.ins().iadd(x, y), Op::Sub => b.ins().isub(x, y), _ => b.ins().imul(x, y) }; let c = small(&mut b, r); (r, c) } };
+                        trap!(c, 1, x, y, code, st); s!(d, r)
+                    }
+                }
+                I::Cmp(op, nk, d, x, y) => { let (x, y) = (g!(x), g!(y)); let u = *nk == NK::I(IK::U64); let r = if *nk == NK::F { let (p, q) = (fl(&mut b, x), fl(&mut b, y)); b.ins().fcmp(match op { Op::Eq => FloatCC::Equal, Op::Ne => FloatCC::NotEqual, Op::Lt => FloatCC::LessThan, Op::Le => FloatCC::LessThanOrEqual, Op::Gt => FloatCC::GreaterThan, _ => FloatCC::GreaterThanOrEqual }, p, q) } else { b.ins().icmp(match (op, u) { (Op::Eq, _) => IntCC::Equal, (Op::Ne, _) => IntCC::NotEqual, (Op::Lt, false) => IntCC::SignedLessThan, (Op::Le, false) => IntCC::SignedLessThanOrEqual, (Op::Gt, false) => IntCC::SignedGreaterThan, (_, false) => IntCC::SignedGreaterThanOrEqual, (Op::Lt, _) => IntCC::UnsignedLessThan, (Op::Le, _) => IntCC::UnsignedLessThanOrEqual, (Op::Gt, _) => IntCC::UnsignedGreaterThan, _ => IntCC::UnsignedGreaterThanOrEqual }, x, y) }; s!(d, b.ins().uextend(I64, r)) }
+                I::Neg(NK::F, d, x, _) => { let v = g!(x); let v = fl(&mut b, v); let r = b.ins().fneg(v); s!(d, un(&mut b, r)) }
+                I::Neg(NK::I(k), d, x, st) => { let v = g!(x); let c = if matches!(k, IK::U8 | IK::U16 | IK::U32 | IK::U64) { b.ins().icmp_imm_s(IntCC::NotEqual, v, 0) } else { b.ins().icmp_imm_s(IntCC::Equal, v, k.range().0 as i64) }; trap!(c, 1, zero, v, 1 << 8 | kn(NK::I(*k)), st); s!(d, b.ins().ineg(v)) }
+                I::Not(d, x) => { let v = g!(x); let r = b.ins().icmp_imm_s(IntCC::Equal, v, 0); s!(d, b.ins().uextend(I64, r)) }
+                I::Conv(a, t, d, x, st) => { let v = g!(x); let code = kn(*a) << 8 | kn(*t); match (a, t) {
+                    (NK::F, NK::F) => s!(d, v), (NK::I(k), NK::F) => { let r = if *k == IK::U64 { b.ins().fcvt_from_uint(F64, v) } else { b.ins().fcvt_from_sint(F64, v) }; s!(d, un(&mut b, r)) }
+                    (NK::I(k), NK::I(t)) => { let c = match (k, t) { (a, b2) if a == b2 => None, (IK::U64, IK::I64) | (_, IK::U64) => Some(b.ins().icmp_imm_s(IntCC::SignedLessThan, v, 0)), (IK::U64, t) => Some(b.ins().icmp_imm_s(IntCC::UnsignedGreaterThan, v, t.range().1 as i64)), (_, IK::I64) => None, (_, t) => { let (lo, hi) = t.range(); let a = b.ins().icmp_imm_s(IntCC::SignedLessThan, v, lo as i64); let c = b.ins().icmp_imm_s(IntCC::SignedGreaterThan, v, hi as i64); Some(b.ins().bor(a, c)) } }; if let Some(c) = c { trap!(c, 2, v, zero, code, st) } s!(d, v) }
+                    (NK::F, NK::I(t)) => { let w = fl(&mut b, v); let w = b.ins().trunc(w); let (lo, hi) = t.range(); let (l, h) = (b.ins().f64const(lo as f64), b.ins().f64const((hi + 1) as f64)); let p = b.ins().fcmp(FloatCC::GreaterThanOrEqual, w, l); let q = b.ins().fcmp(FloatCC::LessThan, w, h); let ok = b.ins().band(p, q); let c = b.ins().icmp_imm_s(IntCC::Equal, ok, 0); trap!(c, 2, v, zero, code, st); let r = if *t == IK::U64 { b.ins().fcvt_to_uint_sat(I64, w) } else { b.ins().fcvt_to_sint_sat(I64, w) }; s!(d, r) }
+                } }
+                I::Call(d, f, a) => { let fr = m.declare_func_in_func(ids[*f as usize], b.func); let mut v = vec![ctx]; for x in a { v.push(g!(x)) } let c = b.ins().call(fr, &v); let r = b.inst_results(c)[0]; check!(); s!(d, r) }
+                I::CallV(d, f, a) => { let c = g!(f); let mut v = vec![ctx, c]; for x in a { v.push(g!(x)) } let mut sg = m.make_signature(); sg.params = vec![AbiParam::new(I64); v.len()]; sg.returns.push(AbiParam::new(I64)); let sr = b.import_signature(sg); let t = b.ins().load(I32, mf, c, O_TAG); let t = b.ins().uextend(I64, t); let t = b.ins().ishl_imm_s(t, 3); let tb = b.ins().load(I64, mf, ctx, C_TABLE); let at = b.ins().iadd(tb, t); let p = b.ins().load(I64, mf, at, 0); let c = b.ins().call_indirect(sr, p, &v); let r = b.inst_results(c)[0]; check!(); s!(d, r) }
+                I::Rt(d, f, a, st) => { let p = args!(a); let (f, n, st) = (k!(*f), k!(a.len()), k!(*st)); let c = b.ins().call(hr[0], &[ctx, f, p, n, st]); let r = b.inst_results(c)[0]; check!(); s!(d, r) }
+                I::New(d, t, mk, a) => { let p = args!(a); let (t, mk, n) = (k!(*t), k!(*mk), k!(a.len())); let c = b.ins().call(hr[1], &[ctx, t, mk, p, n]); let r = b.inst_results(c)[0]; s!(d, r) }
+                I::Get(d, x, i) => { let v = g!(x); s!(d, b.ins().load(I64, mf, v, O_B + 8 * *i as i32)) } I::Put(x, i, v) => { let (x, v) = (g!(x), g!(v)); b.ins().store(mf, v, x, O_B + 8 * *i as i32); }
+                I::Tag(d, x) => { let v = g!(x); let (im, hp, j) = (b.create_block(), b.create_block(), b.create_block()); b.append_block_param(j, I64); let o = b.ins().band_imm_s(v, 1); b.ins().brif(o, im, &[], hp, &[]); b.switch_to_block(im); let t = b.ins().ushr_imm_s(v, 1); b.ins().jump(j, &[t.into()]); b.switch_to_block(hp); let t = b.ins().load(I32, mf, v, O_TAG); let t = b.ins().uextend(I64, t); b.ins().jump(j, &[t.into()]); b.switch_to_block(j); let r = b.block_params(j)[0]; s!(d, r) }
+                I::Uniq(x) => { let v = g!(x); let c = b.ins().call(hr[3], &[ctx, v]); let r = b.inst_results(c)[0]; s!(x, r) }
+                I::Len(d, x) => { let v = g!(x); s!(d, b.ins().load(I64, mf, v, O_B)) }
+                I::At(d, x, i, st) => { let (v, i) = (g!(x), g!(i)); let n = b.ins().load(I64, mf, v, O_B); let c = b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, n); trap!(c, 0, i, n, 0, st); let p = b.ins().load(I64, mf, v, O_A); let o = b.ins().ishl_imm_s(i, 3); let a = b.ins().iadd(p, o); s!(d, b.ins().load(I64, mf, a, 0)) }
+                I::AtPut(x, i, v) => { let (x, i, v) = (g!(x), g!(i), g!(v)); let p = b.ins().load(I64, mf, x, O_A); let o = b.ins().ishl_imm_s(i, 3); let a = b.ins().iadd(p, o); b.ins().store(mf, v, a, 0); }
+                I::Out(i, v) => { let v = g!(v); b.ins().store(mf, v, ctx, C_OUT + 8 * *i as i32); } I::In(d, i) => s!(d, b.ins().load(I64, mf, ctx, C_OUT + 8 * *i as i32)),
+                I::Jmp(t) => { b.ins().jump(blocks[*t as usize], &[]); } I::Br(x, y, n) => { let v = g!(x); b.ins().brif(v, blocks[*y as usize], &[], blocks[*n as usize], &[]); }
+                I::Ret(v) => { let v = g!(v); b.ins().return_(&[v]); }
+            }
+        }
+    }
+    b.switch_to_block(out); b.ins().return_(&[zero]); b.seal_all_blocks(); b.finalize(m.target_config());
+}

@@ -1,0 +1,26 @@
+literal does not fit|number_range|fn main() { let x: u8 = 255 + 1; print(x) }
+literal does not fit 2|number_range|fn main() { let ms: u32 = 1000 * 60 * 60 * 24 * 365; print(ms) }
+rust assert|syntax|test "a" { assert!(1 == 1) }
+write to a second name|immutable|struct C { n: i64 } fn main() { let a = C { n: 0 }; let c = a; c.n = 1; print(a.n) }
+closure copy|immutable|fn main() { var n = 0; [1].map(|x| { n += x; x }); print(n) }
+ignored error|unhandled_error|fn f() -> i64 fails { fail "x" } fn main() { f() }
+hidden file use|needs|fn size() -> str { Fs.read("a") ?? "" } fn main() { print(size()) }
+test uses the real disk|needs|test "a" { assert !Fs.exists("a") }
+missing case|missing_case|enum E { A, B(bool) } fn f(e: E) -> i64 { match e { A => 1, B(true) => 2 } } fn main() { print(f(A)) }
+case never used|unreachable|fn main() { let s = match 1 { _ => "a", 1 => "b" }; print(s) }
+null|syntax|fn main() { let x = null }
+python and|syntax|fn main() { if true and false { } }
+unknown name|unknown_name|fn main() { let count = 1; print(cuont) }
+wrong type|type|fn main() { let x: i64 = "a"; print(x) }
+missing value|type|fn main() { let x: i64 = [1].first(); print(x) }
+mut not said|mut|fn f(mut a: i64) { a += 1 } fn main() { var x = 1; f(x) }
+function leaves provide|escape|service S { fn a() -> i64 } fn main() { let f = provide S { a: || 1 } { || S.a() }; print(f()) }
+nobody provides|not_provided|service S { fn a() -> i64 } fn main() { print(S.a()) }
+useless comparison|unused|fn main() { var x = 1; x == 2 }
+chained compare|syntax|fn main() { let x = 1; if 0 < x < 5 { } }
+unknown type of list|unknown_type|fn main() { let x = []; print(x.len()) }
+order of any type|bound|fn f<T>(a: T, b: T) -> bool { a < b } fn main() { print(f(1, 2)) }
+missing field|missing_field|struct P { x: i64, y: i64 } fn main() { print(P { x: 1 }) }
+zero division|division_by_zero|fn main() { print(5 / 0) }
+twice mut|mut|fn f(mut a: i64, mut b: i64) { a = b } fn main() { var x = 1; f(mut x, mut x) }
+function named like a type|naming|fn f64(a: i64) -> i64 { a } fn main() { }

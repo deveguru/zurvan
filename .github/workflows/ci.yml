@@ -1,0 +1,16 @@
+name: check
+on: { push: { branches: [main] }, pull_request: {} }
+permissions: { contents: read }
+jobs:
+  check:
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-latest, target: x86_64-unknown-linux-musl, exe: zurvan }, { os: windows-latest, target: x86_64-pc-windows-msvc, exe: zurvan.exe }] } }
+    runs-on: ${{ matrix.os }}
+    env: { RUSTFLAGS: -C target-feature=+crt-static, PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0 && rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: python tests/run.py ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }}
+      - run: python tests/fuzz.py ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }} 200 ${{ github.run_number }}

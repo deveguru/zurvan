@@ -1,0 +1,33 @@
+[package]
+name = "zurvan"
+version = "0.2.0"
+edition = "2024"
+authors = ["Guru DragonBlood"]
+description = "The Zurvan programming language"
+repository = "https://github.com/deveguru/zurvan"
+homepage = "https://zurvan.guru"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+indexmap = "2"
+sha2 = "0.11"
+cranelift-codegen = "0.139"
+cranelift-frontend = "0.139"
+cranelift-module = "0.139"
+cranelift-jit = "0.139"
+cranelift-native = "0.139"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
+mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
+mimalloc = { version = "0.1", default-features = false }
+regex = "1"
+argon2 = "0.6"
+hmac = "0.13"
+flate2 = "1"
+md-5 = "0.11"
+base64 = "0.23"
+getrandom = "0.4"

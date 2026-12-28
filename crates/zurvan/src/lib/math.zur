@@ -1,0 +1,100 @@
+// Stats, Matrix, Vector, Math, Decimal, Geo
+const PI: f64 = 3.141592653589793
+fn Math.gcd(a: i64, b: i64) -> i64 { var x = abs(a); var y = abs(b); while y != 0 { let t = x % y; x = y; y = t }; x }
+fn Math.lcm(a: i64, b: i64) -> i64 { if a == 0 || b == 0 { 0 } else { abs(a / Math.gcd(a, b) * b) } }
+fn Math.power(base: i64, by: i64) -> i64 { if by < 0 { panic("Math.power: the exponent is negative") }; var r = 1; for _ in 0..by { r *= base }; r }
+fn Math.is_prime(n: i64) -> bool { if n < 2 { return false }; var i = 2; while i * i <= n { if n % i == 0 { return false }; i += if i == 2 { 1 } else { 2 } }; true }
+fn Math.factors(n: i64) -> List<i64> { var m = n; var out: List<i64> = []; var i = 2; while i * i <= m { while m % i == 0 { out.push(i); m /= i }; i += 1 }; if m > 1 { out.push(m) }; out }
+fn Math.factorial(n: i64) -> i64 { var r = 1; for i in 2..=n { r *= i }; r }
+
+fn Stats.mean(xs: List<f64>) -> f64? { if xs.is_empty() { None } else { Some(xs.sum() / f64(xs.len())) } }
+/// `p` from 0 to 100; between two values it is weighted.
+fn Stats.percentile(xs: List<f64>, p: f64) -> f64? {
+    if xs.is_empty() { return None }
+    let s = xs.sorted()
+    let at = clamp(p, 0.0, 100.0) / 100.0 * f64(s.len() - 1)
+    let i = i64(at)
+    Some(s[i] + (s[min(i + 1, s.len() - 1)] - s[i]) * (at - f64(i)))
+}
+fn Stats.median(xs: List<f64>) -> f64? { Stats.percentile(xs, 50.0) }
+/// Of a sample (divides by n - 1).
+fn Stats.variance(xs: List<f64>) -> f64? { if xs.len() < 2 { return None }; let m = Stats.mean(xs)?; Some(xs.map(|x| (x - m) * (x - m)).sum() / f64(xs.len() - 1)) }
+fn Stats.deviation(xs: List<f64>) -> f64? { Some(Stats.variance(xs)?.sqrt()) }
+fn Stats.correlation(a: List<f64>, b: List<f64>) -> f64? {
+    if a.len() != b.len() || a.len() < 2 { return None }
+    let x = Stats.mean(a)?
+    let y = Stats.mean(b)?
+    var top = 0.0
+    var p = 0.0
+    var q = 0.0
+    for i in 0..a.len() { top += (a[i] - x) * (b[i] - y); p += (a[i] - x) * (a[i] - x); q += (b[i] - y) * (b[i] - y) }
+    if p == 0.0 || q == 0.0 { None } else { Some(top / (p * q).sqrt()) }
+}
+struct Line { slope: f64, start: f64 }
+/// The straight line that fits best.
+fn Stats.line(x: List<f64>, y: List<f64>) -> Line? {
+    if x.len() != y.len() || x.len() < 2 { return None }
+    let mx = Stats.mean(x)?
+    let my = Stats.mean(y)?
+    var top = 0.0
+    var low = 0.0
+    for i in 0..x.len() { top += (x[i] - mx) * (y[i] - my); low += (x[i] - mx) * (x[i] - mx) }
+    if low == 0.0 { None } else { Some(Line { slope: top / low, start: my - top / low * mx }) }
+}
+fn Stats.moving_average(xs: List<f64>, size: i64) -> List<f64> { if size < 1 || xs.len() < size { return [] }; (0).until(xs.len() - size + 1).map(|i| xs.slice(i, i + size).sum() / f64(size)) }
+
+fn Vector.dot(a: List<f64>, b: List<f64>) -> f64 { if a.len() != b.len() { panic("Vector.dot: the lengths differ: {a.len()} and {b.len()}") }; var s = 0.0; for i in 0..a.len() { s += a[i] * b[i] }; s }
+fn Vector.length(a: List<f64>) -> f64 { Vector.dot(a, a).sqrt() }
+/// 1.0 = the same direction. Zero vectors are like nothing.
+fn Vector.cosine(a: List<f64>, b: List<f64>) -> f64 { let n = Vector.length(a) * Vector.length(b); if n == 0.0 { 0.0 } else { Vector.dot(a, b) / n } }
+
+struct Matrix { rows: i64, columns: i64, cells: List<f64> }
+fn Matrix.of(rows: List<List<f64>>) -> Matrix { let c = if rows.is_empty() { 0 } else { rows[0].len() }; var cells: List<f64> = []; for r in rows { if r.len() != c { panic("Matrix.of: the rows have different lengths") }; for x in r { cells.push(x) } }; Matrix { rows: rows.len(), columns: c, cells } }
+fn Matrix.identity(n: i64) -> Matrix { Matrix { rows: n, columns: n, cells: (0).until(n * n).map(|i| if i / n == i % n { 1.0 } else { 0.0 }) } }
+fn Matrix.at(self, row: i64, column: i64) -> f64 { self.cells[row * self.columns + column] }
+fn Matrix.transpose(self) -> Matrix { let m = self; Matrix { rows: m.columns, columns: m.rows, cells: (0).until(m.cells.len()).map(|i| m.at(i % m.rows, i / m.rows)) } }
+fn Matrix.times(self, b: Matrix) -> Matrix {
+    if self.columns != b.rows { panic("Matrix.times: {self.rows}x{self.columns} and {b.rows}x{b.columns} do not fit") }
+    var cells = (0).until(self.rows * b.columns).map(|_| 0.0)
+    for i in 0..self.rows { for k in 0..self.columns { let x = self.cells[i * self.columns + k]; for j in 0..b.columns { cells[i * b.columns + j] += x * b.cells[k * b.columns + j] } } }
+    Matrix { rows: self.rows, columns: b.columns, cells }
+}
+/// Solves `self * x = b`; `None` when there is no single answer.
+fn Matrix.solve(self, b: List<f64>) -> List<f64>? {
+    let n = self.rows
+    if self.columns != n || b.len() != n { panic("Matrix.solve: needs a square matrix and as many values") }
+    var a = self.cells
+    var x = b
+    for c in 0..n {
+        var best = c
+        for r in c..n { if abs(a[r * n + c]) > abs(a[best * n + c]) { best = r } }
+        if abs(a[best * n + c]) < 1e-12 { return None }
+        if best != c { for k in 0..n { let t = a[c * n + k]; a[c * n + k] = a[best * n + k]; a[best * n + k] = t }; let t = x[c]; x[c] = x[best]; x[best] = t }
+        for r in 0..n { if r != c { let f = a[r * n + c] / a[c * n + c]; for k in c..n { a[r * n + k] -= f * a[c * n + k] }; x[r] -= f * x[c] } }
+    }
+    Some((0).until(n).map(|i| x[i] / a[i * n + i]))
+}
+
+/// Exact money and decimal numbers: 0.1 + 0.2 is 0.3. Four places after the point.
+struct Decimal { units_: i64 }
+fn Decimal.of(whole: i64) -> Decimal { Decimal { units_: whole * 10000 } }
+fn Decimal.parse(text: str) -> Decimal? {
+    let m = Regex.first(r"^([+-]?)(\d{1,14})(?:\.(\d{1,4}))?$", text.trim())?
+    let v = (m.groups[1].to_i64()?) * 10000 + ((m.groups[2] + "0".repeat(4 - m.groups[2].len())).to_i64()?)
+    Some(Decimal { units_: if m.groups[0] == "-" { -v } else { v } })
+}
+fn Decimal.plus(self, b: Decimal) -> Decimal { Decimal { units_: self.units_ + b.units_ } }
+fn Decimal.minus(self, b: Decimal) -> Decimal { Decimal { units_: self.units_ - b.units_ } }
+/// Rounds half away from zero.
+fn Decimal.times(self, b: Decimal) -> Decimal { let whole = b.units_ / 10000; let part = self.units_ % 10000 * (b.units_ % 10000); let mid = self.units_ / 10000 * (b.units_ % 10000); Decimal { units_: self.units_ * whole + mid + (part + if part < 0 { -5000 } else { 5000 }) / 10000 } }
+fn Decimal.less(self, b: Decimal) -> bool { self.units_ < b.units_ }
+fn Decimal.text(self) -> str { let v = abs(self.units_); let f = Regex.replace("0+$", Text.pad_left("{v % 10000}", 4, "0"), ""); let s = "{v / 10000}{if f.is_empty() { "" } else { ".{f}" }}"; if self.units_ < 0 { "-{s}" } else { s } }
+/// 1234567 becomes "1,234,567".
+fn Math.grouped(n: i64) -> str { let d = "{n}".replace("-", ""); var out = ""; let c = d.chars(); for i in 0..c.len() { if i > 0 && (c.len() - i) % 3 == 0 { out += "," }; out += c[i] }; if n < 0 { "-{out}" } else { out } }
+
+/// Distance on the earth in kilometres.
+fn Geo.distance(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let r = PI / 180.0
+    let a = ((lat2 - lat1) * r / 2.0).sin().pow(2.0) + (lat1 * r).cos() * (lat2 * r).cos() * ((lon2 - lon1) * r / 2.0).sin().pow(2.0)
+    12742.0 * a.sqrt().atan2((1.0 - a).sqrt())
+}

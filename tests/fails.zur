@@ -1,0 +1,21 @@
+// Every test here must fail, with exactly the message after `=>` in its name.
+fn find_max(xs: List<i64>) -> i64 { var m = 0; for x in xs { if x > m { m = x } } m }
+fn endless(n: i64) -> i64 { endless(n + 1) + 1 }
+fn id(x: i64) -> i64 { x }
+test "a => assert failed: 21 == 22" { assert id(535) / 25 == 22 }
+test "b => the result does not fit in u8" { var x: u8 = 250; for _ in 0..10 { x += 1 } }
+test "c => division by zero" { assert 1 / id(0) == 1 }
+test "d => position 3 is outside the list, it has 3 element(s)" { let xs = [1, 2, 3]; assert xs[id(3)] == 0 }
+test "e => the map has no key \"b\"" { let m = ["a": 1]; assert m["b"] == 1 }
+test "f => too many nested calls" { assert endless(0) == 1 }
+test "g => -4 does not fit in u64" { let n = u64(id(-4)); assert n > 0 }
+test "h => the test failed with an error: broken" { fail "broken" }
+test "i => `Fs.write` was used, but this `provide` does not define it" { provide Fs { read: |_| "" } { Fs.write("a", "b") catch e { print(e.message) } } }
+test "j => the result does not fit in i64" { var x = 9223372036854775807; x += id(1) }
+test "k => the result does not fit in i32" { var x: i32 = 100000; x *= x }
+test "l => NaN does not fit in i64" { let z = 0.0; assert i64(z / z) == 0 }
+test "m => smallest input that fails: (535)" (rows: i64 in 500..1000) { assert rows / 25 * 25 >= rows || rows < 535 }
+test "n => smallest input that fails: ([-1])" (xs: List<i64>) { if !xs.is_empty() { assert xs.contains(find_max(xs)) } }
+test "o => smallest input that fails: (1)" (rows: i64 in 0..100000) { assert rows / 25 * 25 >= rows }
+test "p => the value is nested too deeply" { var t: Chain = End; for i in 0..3000000 { t = Link(t) }; assert Json.encode(t).len() == 0 }
+enum Chain { End, Link(Chain) }

@@ -1,0 +1,81 @@
+// Jwt, Cookie, Session, Limit, Check, Feed, Sitemap, Page, Uuid, Color
+struct JwtHead_ { alg: str }
+struct JwtTime_ { exp: i64? }
+/// A signed token (HS256). Put `exp: i64` (seconds) into `claims`.
+fn Jwt.make<T>(claims: T, secret: str) -> str {
+    if secret.bytes() < 32 { panic("Jwt: the secret needs at least 32 characters") }
+    let body = "{Bytes.of(r#"{"alg":"HS256","typ":"JWT"}"#).base64_url()}.{Bytes.of(Json.encode(claims)).base64_url()}"
+    "{body}.{Hash.hmac_sha256(Bytes.of(secret), Bytes.of(body)).base64_url()}"
+}
+/// The claims, only when the signature is right and the time is not over.
+fn Jwt.read<T>(token: str, secret: str) -> T fails needs { Clock } {
+    let p = token.split(".")
+    if p.len() != 3 || secret.bytes() < 32 { fail "not a token" }
+    if !Hash.same(Hash.hmac_sha256(Bytes.of(secret), Bytes.of("{p[0]}.{p[1]}")).base64_url(), p[2]) { fail "wrong signature" }
+    let head: JwtHead_ = Json.decode((Bytes.from_base64(p[0]) ?? Bytes.of("")).text() ?? "")?
+    if head.alg != "HS256" { fail "wrong signature" }
+    let body = (Bytes.from_base64(p[1]) ?? Bytes.of("")).text() ?? ""
+    let time: JwtTime_ = Json.decode(body)?
+    if let Some(e) = time.exp { if e * 1000 <= Clock.now_ms() { fail "the token is out of date" } }
+    Json.decode(body)?
+}
+
+fn Request.cookie(self, name: str) -> str? { for c in (self.headers.get("cookie") ?? "").split(";") { let p = c.trim().split("="); if p[0] == name && p.len() > 1 { return Some(Url.decode("=".join(p.slice(1, p.len())))) } }; None }
+/// Not readable for scripts, only sent over https, not sent from other sites.
+fn Response.set_cookie(mut self, name: str, value: str, seconds: i64) { self.headers["set-cookie"] = "{name}={Url.encode(value)}; Max-Age={seconds}; Path=/; HttpOnly; Secure; SameSite=Lax" }
+fn Response.redirect(to: str) -> Response { Response { status: 303, headers: ["location": to], body: "" } }
+fn Request.bearer(self) -> str? { let a = self.headers.get("authorization") ?? ""; if a.lower().starts_with("bearer ") { Some(a.slice(7, a.len()).trim()) } else { None } }
+fn Request.form(self) -> Map<str, str> { var m: Map<str, str> = [:]; for p in self.body.split("&") { let k = p.split("="); if !k[0].is_empty() { m[Url.decode(k[0])] = Url.decode("=".join(k.slice(1, k.len()))) } }; m }
+
+struct SessionRow_ { data: str }
+/// Sessions in the database. The visitor only holds a random key; the database only holds its hash.
+fn Session.setup_() fails needs { Db } { Sql.exec("CREATE TABLE IF NOT EXISTS sessions_(id VARCHAR(64) PRIMARY KEY, data TEXT NOT NULL, until BIGINT NOT NULL)", [])? }
+fn Session.start<T>(value: T, seconds: i64) -> str fails needs { Db, Clock } {
+    Session.setup_()?
+    let key = Bytes.random(32).hex()
+    Sql.exec("DELETE FROM sessions_ WHERE until < ?", [Int(Clock.now_ms())])?
+    Sql.exec("INSERT INTO sessions_(id, data, until) VALUES(?, ?, ?)", [Text(Hash.sha256(Bytes.of(key))), Text(Json.encode(value)), Int(Clock.now_ms() + seconds * 1000)])?
+    key
+}
+fn Session.get<T>(key: str) -> T? fails needs { Db, Clock } {
+    Session.setup_()?
+    let r: SessionRow_? = Sql.first("SELECT data FROM sessions_ WHERE id = ? AND until > ?", [Text(Hash.sha256(Bytes.of(key))), Int(Clock.now_ms())])?
+    match r { Some(x) => Some(Json.decode(x.data)?), None => None }
+}
+fn Session.end(key: str) fails needs { Db } { Session.setup_()?; Sql.exec("DELETE FROM sessions_ WHERE id = ?", [Text(Hash.sha256(Bytes.of(key)))])? }
+
+struct LimitRow_ { used: i64 }
+/// At most `count` uses of `key` in every `seconds`; true = allowed. Works across all copies of the program.
+fn Limit.allow(key: str, count: i64, seconds: i64) -> bool fails needs { Db, Clock } {
+    Sql.exec("CREATE TABLE IF NOT EXISTS limits_(id VARCHAR(255) PRIMARY KEY, used BIGINT NOT NULL, until BIGINT NOT NULL)", [])?
+    let now = Clock.now_ms() / 1000
+    let id = "{Hash.sha256(Bytes.of(key))}:{now / seconds}"
+    Sql.exec("DELETE FROM limits_ WHERE until < ?", [Int(now)])?
+    if Db.kind() == "mysql" { Sql.exec("INSERT INTO limits_(id, used, until) VALUES(?, 1, ?) ON DUPLICATE KEY UPDATE used = used + 1", [Text(id), Int(now + seconds)])? } else { Sql.exec("INSERT INTO limits_(id, used, until) VALUES(?, 1, ?) ON CONFLICT(id) DO UPDATE SET used = used + 1", [Text(id), Int(now + seconds)])? }
+    let r: LimitRow_? = Sql.first("SELECT used FROM limits_ WHERE id = ?", [Text(id)])?
+    match r { Some(x) => x.used <= count, None => true }
+}
+
+fn Check.email(s: str) -> bool { s.len() <= 254 && Regex.test(r"^[^\s@<>()\[\],;:]+@([\p{L}\p{N}]([\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+[\p{L}]{2,}$", s) && !s.contains("..") }
+fn Check.url(s: str) -> bool { Regex.test(r"^https?://[^\s/?#@]+(:\d{1,5})?([/?#]\S*)?$", s) }
+
+struct FeedItem { title: str, url: str, about: str, date: str }
+/// Reads RSS and Atom.
+fn Feed.parse(xml: str) -> List<FeedItem> {
+    let clean = |s: str| Html.to_text(Html.decode(Regex.replace(r"(?s)<!\[CDATA\[(.*?)\]\]>", s, "$1")))
+    Regex.all(r"(?s)<(?:item|entry)\b.*?</(?:item|entry)>", xml).map(|m| {
+        let get = |names: str| match Regex.first("(?s)<(?:{names})\\b[^>]*>(.*?)</(?:{names})>", m.text) { Some(x) => clean(x.groups[0]), None => "" }
+        let link = get("link")
+        FeedItem { title: get("title"), url: if link.is_empty() { match Regex.first(r#"<link\b[^>]*\bhref="([^"]+)""#, m.text) { Some(x) => Html.decode(x.groups[0]), None => "" } } else { link }, about: get("description|summary|content"), date: get("pubDate|published|updated") }
+    })
+}
+fn Feed.make(title: str, url: str, items: List<FeedItem>) -> str { "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"><channel><title>{title.escape()}</title><link>{url.escape()}</link><description>{title.escape()}</description>{"".join(items.map(|i| "<item><title>{i.title.escape()}</title><link>{i.url.escape()}</link><guid>{i.url.escape()}</guid><description>{i.about.escape()}</description><pubDate>{i.date.escape()}</pubDate></item>"))}</channel></rss>" }
+fn Sitemap.make(urls: List<str>) -> str { "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">{"".join(urls.map(|u| "<url><loc>{u.escape()}</loc></url>"))}</urlset>" }
+
+struct Page { url: str, title: str, about: str, text: str, links: List<Link> }
+/// Reads a page: title, description, readable text and links.
+fn Page.read(url: str) -> Page fails needs { Http } { let h = Http.get(url)?; Page { url, title: Html.title(h) ?? "", about: Html.meta(h, "description") ?? "", text: Html.to_text(h), links: Html.links(h) } }
+
+fn Uuid.random() -> str { var b = Bytes.random(16).list(); b[6] = b[6] % 16 + 64; b[8] = b[8] % 64 + 128; let h = Bytes.from_list(b).hex(); "{h.slice(0, 8)}-{h.slice(8, 12)}-{h.slice(12, 16)}-{h.slice(16, 20)}-{h.slice(20, 32)}" }
+/// Sorted by time: a good key for databases (UUID version 7).
+fn Uuid.by_time() -> str needs { Clock } { let u = Uuid.random(); var t = Clock.now_ms(); var h = ""; for _ in 0..12 { h = "0123456789abcdef".slice(t % 16, t % 16 + 1) + h; t /= 16 }; "{h.slice(0, 8)}-{h.slice(8, 12)}-7{u.slice(15, 36)}" }

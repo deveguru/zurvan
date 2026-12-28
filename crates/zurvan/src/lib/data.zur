@@ -1,0 +1,109 @@
+// Set, Queue, Heap, Graph, Cache, Table
+struct Set<T> { has_: Map<T, bool> }
+fn Set.of<T>(items: List<T>) -> Set<T> { var m: Map<T, bool> = [:]; for x in items { m[x] = true }; Set { has_: m } }
+fn Set.add<T>(mut self, x: T) { self.has_[x] = true }
+fn Set.remove<T>(mut self, x: T) { let _ = self.has_.remove(x) }
+fn Set.has<T>(self, x: T) -> bool { self.has_.has(x) }
+fn Set.len<T>(self) -> i64 { self.has_.len() }
+fn Set.list<T>(self) -> List<T> { self.has_.keys() }
+fn Set.union<T>(self, b: Set<T>) -> Set<T> { Set.of(self.list().concat(b.list())) }
+fn Set.common<T>(self, b: Set<T>) -> Set<T> { Set.of(self.list().filter(|x| b.has(x))) }
+fn Set.minus<T>(self, b: Set<T>) -> Set<T> { Set.of(self.list().filter(|x| !b.has(x))) }
+
+/// Adds and takes at both ends quickly.
+struct Queue<T> { front_: List<T>, back_: List<T> }
+fn Queue.of<T>(items: List<T>) -> Queue<T> { Queue { front_: [], back_: items } }
+fn Queue.len<T>(self) -> i64 { self.front_.len() + self.back_.len() }
+fn Queue.push<T>(mut self, x: T) { self.back_.push(x) }
+fn Queue.push_front<T>(mut self, x: T) { self.front_.push(x) }
+fn Queue.take<T>(mut self) -> T? { if self.front_.is_empty() { let half = div_ceil(self.back_.len(), 2); self.front_ = self.back_.slice(0, half).reversed(); self.back_ = self.back_.slice(half, self.back_.len()) }; self.front_.pop() }
+fn Queue.take_back<T>(mut self) -> T? { if self.back_.is_empty() { let half = div_ceil(self.front_.len(), 2); self.back_ = self.front_.slice(0, half).reversed(); self.front_ = self.front_.slice(half, self.front_.len()) }; self.back_.pop() }
+
+struct Ranked<T> { rank: f64, value: T }
+/// Always gives the item with the smallest rank first.
+struct Heap<T> { items_: List<Ranked<T>> }
+fn Heap.empty<T>() -> Heap<T> { Heap { items_: [] } }
+fn Heap.len<T>(self) -> i64 { self.items_.len() }
+fn Heap.push<T>(mut self, rank: f64, value: T) {
+    self.items_.push(Ranked { rank, value })
+    var i = self.items_.len() - 1
+    while i > 0 && self.items_[i].rank < self.items_[(i - 1) / 2].rank { let up = (i - 1) / 2; let t = self.items_[i]; self.items_[i] = self.items_[up]; self.items_[up] = t; i = up }
+}
+fn Heap.pop<T>(mut self) -> Ranked<T>? {
+    let last = self.items_.pop()?
+    if self.items_.is_empty() { return Some(last) }
+    let top = self.items_[0]
+    self.items_[0] = last
+    var i = 0
+    while true {
+        var best = i
+        for k in 2 * i + 1..2 * i + 3 { if k < self.items_.len() && self.items_[k].rank < self.items_[best].rank { best = k } }
+        if best == i { break }
+        let t = self.items_[i]
+        self.items_[i] = self.items_[best]
+        self.items_[best] = t
+        i = best
+    }
+    Some(top)
+}
+
+struct Edge { to: str, cost: f64 }
+struct Path { cost: f64, steps: List<str> }
+struct Graph { edges_: Map<str, List<Edge>> }
+fn Graph.empty() -> Graph { Graph { edges_: [:] } }
+fn Graph.connect(mut self, from: str, to: str, cost: f64) { if cost < 0.0 { panic("Graph: a cost cannot be negative") }; for n in [from, to] { if !self.edges_.has(n) { self.edges_[n] = [] } }; self.edges_[from].push(Edge { to, cost }) }
+fn Graph.nodes(self) -> List<str> { self.edges_.keys() }
+fn Graph.next(self, node: str) -> List<Edge> { self.edges_.get(node) ?? [] }
+/// The cheapest way.
+fn Graph.path(self, from: str, to: str) -> Path? {
+    var best: Map<str, f64> = [from: 0.0]
+    var came: Map<str, str> = [:]
+    var open: Heap<str> = Heap.empty()
+    open.push(0.0, from)
+    while let Some(x) = open.pop() {
+        if x.value == to { var steps = [to]; while let Some(p) = came.get(steps[steps.len() - 1]) { steps.push(p) }; return Some(Path { cost: x.rank, steps: steps.reversed() }) }
+        if x.rank > best[x.value] { continue }
+        for e in self.next(x.value) { let c = x.rank + e.cost; if c < (best.get(e.to) ?? 1e308) { best[e.to] = c; came[e.to] = x.value; open.push(c, e.to) } }
+    }
+    None
+}
+/// An order in which everything comes after what it depends on; fails on a circle.
+fn Graph.order(self) -> List<str> fails {
+    var left: Map<str, i64> = [:]
+    for n in self.nodes() { left[n] = left.get(n) ?? 0; for e in self.next(n) { left[e.to] = (left.get(e.to) ?? 0) + 1 } }
+    var ready = Queue.of(self.nodes().filter(|n| left[n] == 0))
+    var out: List<str> = []
+    while let Some(n) = ready.take() { out.push(n); for e in self.next(n) { left[e.to] -= 1; if left[e.to] == 0 { ready.push(e.to) } } }
+    if out.len() < left.len() { fail "the graph has a circle: {", ".join(left.keys().filter(|n| left[n] > 0))}" }
+    out
+}
+
+struct Kept_<T> { value: T, until: i64, used: i64 }
+/// Remembers values for a time; the one unused for longest leaves when it is full.
+struct Cache<T> { room_: i64, ms_: i64, tick_: i64, items_: Map<str, Kept_<T>> }
+fn Cache.of<T>(room: i64, ms: i64) -> Cache<T> { Cache { room_: max(room, 1), ms_: ms, tick_: 0, items_: [:] } }
+fn Cache.get<T>(mut self, key: str) -> T? needs { Clock } {
+    let k = self.items_.get(key)?
+    if k.until <= Clock.now_ms() { let _ = self.items_.remove(key); return None }
+    self.tick_ += 1
+    self.items_[key].used = self.tick_
+    Some(k.value)
+}
+fn Cache.put<T>(mut self, key: str, value: T) needs { Clock } {
+    self.tick_ += 1
+    if !self.items_.has(key) && self.items_.len() >= self.room_ { let m = self.items_; if let Some(old) = m.keys().sort_by(|k| m[k].used).first() { let _ = self.items_.remove(old) } }
+    self.items_[key] = Kept_ { value, until: Clock.now_ms() + self.ms_, used: self.tick_ }
+}
+
+/// A table with named columns, like a small spreadsheet.
+struct Table { columns: List<str>, rows: List<List<str>> }
+fn Table.from_csv(text: str) -> Table { let r = Csv.parse(text); if r.is_empty() { Table { columns: [], rows: [] } } else { Table { columns: r[0], rows: r.slice(1, r.len()) } } }
+fn Table.to_csv(self) -> str { Csv.write([self.columns].concat(self.rows)) }
+fn Table.at_(self, name: str) -> i64 { self.columns.index_of(name) ?? { panic("the table has no column `{name}`; it has: {", ".join(self.columns)}"); 0 } }
+fn Table.column(self, name: str) -> List<str> { let i = self.at_(name); self.rows.map(|r| r.get(i) ?? "") }
+fn Table.numbers(self, name: str) -> List<f64> { var out: List<f64> = []; for x in self.column(name) { if let Some(n) = x.to_f64() { out.push(n) } }; out }
+fn Table.where(self, name: str, keep: fn(str) -> bool) -> Table { let i = self.at_(name); Table { rows: self.rows.filter(|r| keep(r.get(i) ?? "")), ..self } }
+fn Table.select(self, names: List<str>) -> Table { let ix = names.map(|n| self.at_(n)); Table { columns: names, rows: self.rows.map(|r| ix.map(|i| r.get(i) ?? "")) } }
+fn Table.sorted_by(self, name: str) -> Table { let i = self.at_(name); let ns = self.numbers(name).len() == self.rows.len(); Table { rows: if ns { self.rows.sort_by(|r| r[i].to_f64() ?? 0.0) } else { self.rows.sort_by(|r| r.get(i) ?? "") }, ..self } }
+/// Rows that belong together, by the value of a column.
+fn Table.groups(self, name: str) -> Map<str, Table> { let i = self.at_(name); var m: Map<str, Table> = [:]; for r in self.rows { let k = r.get(i) ?? ""; if !m.has(k) { m[k] = Table { columns: self.columns, rows: [] } }; m[k].rows.push(r) }; m }

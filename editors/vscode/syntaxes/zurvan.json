@@ -1,0 +1,11 @@
+{ "scopeName": "source.zurvan", "patterns": [{ "include": "#all" }], "repository": {
+  "all": { "patterns": [
+    { "match": "//.*$", "name": "comment.line.zurvan" },
+    { "begin": "r(#*)\"", "end": "\"\\1", "name": "string.quoted.raw.zurvan" },
+    { "begin": "\"", "end": "\"", "name": "string.quoted.double.zurvan", "patterns": [{ "match": "\\\\(u\\{[0-9a-fA-F]+\\}|.)", "name": "constant.character.escape.zurvan" }, { "begin": "\\{", "end": "\\}", "name": "meta.embedded.zurvan", "patterns": [{ "include": "#all" }] }] },
+    { "match": "\\b(if|else|match|while|for|in|return|break|continue|fail|catch|provide|assert)\\b", "name": "keyword.control.zurvan" },
+    { "match": "\\b(fn|let|var|mut|struct|enum|const|test|service|route|agent|tool|needs|fails|self)\\b", "name": "storage.type.zurvan" },
+    { "match": "\\b(true|false|None)\\b", "name": "constant.language.zurvan" },
+    { "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|f64|bool|str|[A-Z][A-Za-z0-9_]*)\\b", "name": "entity.name.type.zurvan" },
+    { "match": "\\b(0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*(\\.[0-9_]+)?([eE][-+]?[0-9]+)?)\\b", "name": "constant.numeric.zurvan" },
+    { "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()", "name": "entity.name.function.zurvan" } ] } } }

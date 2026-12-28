@@ -1,0 +1,63 @@
+// Agents, tools, routes and services, all with a made-up model: nothing here costs money or needs a network.
+struct Item { id: i64, name: str, price: i64 }
+struct NewItem { name: str, price: i64 }
+
+/// Finds a product by its name and returns its price in toman.
+tool fn price_of(name: str) -> i64 fails { if name == "tea" { 120000 } else { fail "no product called {name}" } }
+
+/// Adds two whole numbers.
+tool fn add(a: i64, b: i64) -> i64 { a + b }
+
+agent Seller { model: "test-model", system: "You sell tea.", tools: [price_of, add], budget: 1000, steps: 4 }
+
+fn say(text: str) -> str { r#"{"choices":[{"message":{"role":"assistant","content":"#.concat_(Json.encode(text)).concat_(r#"}}],"usage":{"total_tokens":100}}"#) }
+fn use_tool(name: str, args: str) -> str { r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"c1","type":"function","function":{"name":"#.concat_(Json.encode(name)).concat_(r#","arguments":"#).concat_(Json.encode(args)).concat_(r#"}}]}}],"usage":{"total_tokens":400}}"#) }
+fn str.concat_(self, b: str) -> str { self + b }
+
+test "an agent uses a tool and answers" {
+    let r = provide Ai { chat: |q| if q.contains("tool_call_id") { assert q.contains("120000"); say("Tea is 120000 toman") } else { assert q.contains("Finds a product by its name") && q.contains(r#""required":["name"]"#); use_tool("price_of", r#"{"name":"tea"}"#) } } {
+        Seller.talk([AiMsg.user("How much is tea?")])?
+    }
+    assert r.text == "Tea is 120000 toman"
+    assert r.tokens == 500 && r.steps == 2 && r.history.len() == 5
+}
+test "a wrong tool call reaches the model as an error" {
+    let r = provide Ai { chat: |q| if q.contains("tool_call_id") { assert q.contains("no product called gold"); say("not sold") } else { use_tool("price_of", r#"{"name":"gold"}"#) } } { Seller.run("gold?")? }
+    assert r == "not sold"
+    let r = provide Ai { chat: |q| if q.contains("tool_call_id") { assert q.contains("a: expected a whole number, found text"); say("ok") } else { use_tool("add", r#"{"a":"x","b":1}"#) } } { Seller.run("?")? }
+    assert r == "ok"
+}
+test "the budget stops an agent that never ends" {
+    let why = provide Ai { chat: |_| use_tool("add", r#"{"a":1,"b":2}"#) } { Seller.run("loop") catch e { e.message } }
+    assert why == "agent Seller: the budget of 1000 tokens is used up"
+}
+test "the model is down" { let why = provide Ai { chat: |_| fail "cannot connect" } { Seller.run("hi") catch e { e.message } }; assert why == "cannot connect" }
+
+route GET "/" () -> Html { Html { text: "<h1>{"<b>".escape()}</h1>" } }
+route GET "/items/{id}" (id: i64) -> Item fails HttpError { if id == 1 { Item { id, name: "tea", price: 5 } } else { fail HttpError { status: 404, message: "no item {id}" } } }
+route GET "/items/new" () -> str { "form" }
+route GET "/search" (q: str, page: str?) -> str { "{q} {page ?? "1"}" }
+route POST "/items" (body: NewItem) -> Item { Item { id: 9, name: body.name, price: body.price } }
+route GET "/broken" () -> str fails { fail "secret detail" }
+fn call(method: str, path: str, body: str) -> Response { app(Request { method, path, query: ["q": "tea"], headers: [:], body }) }
+
+test "routes" {
+    let home = call("GET", "/", "")
+    assert home.body == "<h1>&lt;b&gt;</h1>" && home.headers["content-type"] == "text/html; charset=utf-8"
+    let one: Item = Json.decode(call("GET", "/items/1", "").body)?
+    assert one.name == "tea"
+    assert call("GET", "/items/7", "").status == 404 && call("GET", "/items/x", "").status == 400
+    assert call("GET", "/items/new", "").body == "form" && call("GET", "/nothing", "").status == 404 && call("DELETE", "/", "").status == 404
+    assert call("GET", "/search", "").body == "tea 1"
+    let made: Item = Json.decode(call("POST", "/items", r#"{"name":"cup","price":3}"#).body)?
+    assert made == Item { id: 9, name: "cup", price: 3 }
+    let bad = call("POST", "/items", r#"{"name":"cup"}"#)
+    assert bad.status == 400 && bad.body == r#"{"error":"price: missing"}"#
+    let broken = call("GET", "/broken", "")
+    assert broken.status == 500 && !broken.body.contains("secret")
+}
+test "splitting keeps all text" (words: List<str>) {
+    let t = "\n\n".join(words.map(|w| w.trim()).filter(|w| !w.is_empty()))
+    let joined = "".join(split_text(t, 10))
+    assert "".join(joined.split("\n\n")) == "".join(t.split("\n\n"))
+}

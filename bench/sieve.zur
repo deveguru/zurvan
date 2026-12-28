@@ -1,0 +1,8 @@
+fn main() {
+    let n = 5000000
+    var s: List<bool> = []
+    for _ in 0..=n { s.push(true) }
+    var count = 0
+    for i in 2..=n { if s[i] { count += 1; var j = i * i; while j <= n { s[j] = false; j += i } } }
+    print(count)
+}

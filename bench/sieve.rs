@@ -1,0 +1,1 @@
+fn main() { let n = 5000000usize; let mut s = vec![]; for _ in 0..=n { s.push(1i64) } let mut c = 0; for i in 2..=n { if s[i] == 1 { c += 1; let mut j = i * i; while j <= n { s[j] = 0; j += i } } } println!("{c}") }

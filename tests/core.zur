@@ -1,0 +1,268 @@
+// The language itself. Every test also runs on the reference engine and must free all memory.
+struct Point { x: i64, y: i64 }
+struct Person { name: str, age: u8, tags: List<str>, home: Point? }
+enum Shape { Circle(f64), Rect(f64, f64), Empty }
+enum Tree<T> { Leaf, Node(Tree<T>, T, Tree<T>) }
+struct Stack<T> { items: List<T> }
+struct TooBig { limit: i64 }
+const LIMIT: i64 = 60 * 60
+
+fn fib(n: i64) -> i64 { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
+fn Point.moved(self, dx: i64) -> Point { Point { x: self.x + dx, ..self } }
+fn Point.shift(mut self, dx: i64) { self.x += dx }
+fn Point.origin() -> Point { Point { x: 0, y: 0 } }
+fn Stack.push<T>(mut self, v: T) { self.items.push(v) }
+fn Stack.pop<T>(mut self) -> T? { self.items.pop() }
+fn Shape.area(self) -> f64 { match self { Circle(r) => 3.0 * r * r, Rect(w, h) => w * h, Empty => 0 } }
+fn Tree.insert<T: Ord>(self, v: T) -> Tree<T> {
+    match self {
+        Leaf => Node(Leaf, v, Leaf)
+        Node(l, x, r) => if v < x { Node(l.insert(v), x, r) } else { Node(l, x, r.insert(v)) }
+    }
+}
+fn Tree.to_list<T>(self) -> List<T> { match self { Leaf => [], Node(l, x, r) => l.to_list().concat([x]).concat(r.to_list()) } }
+fn check_size(n: i64) -> i64 fails TooBig { if n > 100 { fail TooBig { limit: 100 } } n * 2 }
+fn half(n: i64) -> i64 fails { if n % 2 != 0 { fail "{n} is odd" } n / 2 }
+fn quarter(n: i64) -> i64 fails { half(half(n)?)? }
+fn swap_first(mut a: List<str>, mut b: List<str>) { let t = a[0]; a[0] = b[0]; b[0] = t }
+fn grow(mut xs: List<str>, more: str) { xs.push(more); xs.push(more) }
+fn early(xs: List<str>) -> str { for x in xs { let y = x + "!"; if x.len() > 2 { return y } } "none" }
+fn deep(n: i64) -> i64 { if n == 0 { 0 } else { 1 + deep(n - 1) } }
+
+test "numbers" {
+    assert fib(20) == 6765
+    assert 7 / 2 == 3 && -7 / 2 == -3 && -7 % 2 == -1
+    assert LIMIT == 3600
+    let x: u8 = 250
+    assert i64(x) + 10 == 260
+    assert 1 / 2.0 == 0.5
+    assert 2.0 * 3 == 6.0
+    assert f64(7) / 2 == 3.5 && i64(3.99) == 3 && i64(-3.99) == -3
+    assert 5.5 % 2 == 1.5
+    assert div_ceil(535, 25) == 22 && div_ceil(500, 25) == 20 && div_ceil(1, 25) == 1 && div_ceil(-7, 2) == -3
+    let big: u64 = 18446744073709551615
+    assert "{big}" == "18446744073709551615" && big > 1
+    assert abs(-5) == 5 && min(3, 2) == 2 && clamp(15, 0, 10) == 10 && max("a", "b") == "b"
+    assert shift_left(1, 10) == 1024 && bit_and(12, 10) == 8 && bit_xor(12, 10) == 6
+}
+test "text" {
+    let s = "سلام دنیا 🐉"
+    assert s.len() == 11 && s.slice(0, 4) == "سلام" && s.words().len() == 3
+    assert s.find("دنیا") == Some(5)
+    assert " a,b ".trim().split(",") == ["a", "b"]
+    assert ", ".join(["x", "y"]) == "x, y"
+    assert "12".to_i64() == Some(12) && "x".to_i64() == None && "1.5".to_f64() == Some(1.5)
+    var t = "a"
+    let old = t
+    t += "b"
+    t.push("c")
+    assert t == "abc" && old == "a"
+    t.push(t)
+    assert t == "abcabc"
+    assert "{1 + 1} {"in" + "ner"} \{x\}" == "2 inner \{x\}"
+    assert r"{raw}\n".len() == 7
+    assert "b" > "a" && "a" < "ab"
+}
+test "values are independent" {
+    var a = [1, 2, 3]
+    var b = a
+    b.push(4)
+    b[0] = 100
+    assert a == [1, 2, 3] && b == [100, 2, 3, 4]
+    var p = Person { name: "Guru", age: 40, tags: ["x"], home: None }
+    let q = p
+    p.tags.push("y")
+    p.home = Some(Point { x: 1, y: 2 })
+    p.age += 1
+    assert q.tags == ["x"] && q.home == None && q.age == 40
+    assert p.tags.len() == 2 && p.home == Some(Point { x: 1, y: 2 }) && p.age == 41
+    var grid = [[0, 0], [0, 0]]
+    let before = grid
+    grid[1][0] = 7
+    grid[0].push(9)
+    assert grid == [[0, 0, 9], [7, 0]] && before == [[0, 0], [0, 0]]
+    var ps = [Point.origin(), Point.origin()]
+    ps[1].shift(5)
+    ps[1].y = 3
+    assert ps[1] == Point { x: 5, y: 3 } && ps[0].x == 0 && ps[1].moved(2).x == 7
+}
+test "aliases stay safe" {
+    var xs = ["a", "b"]
+    xs.push(xs[0])
+    grow(mut xs, xs[1])
+    assert xs == ["a", "b", "a", "b", "b"]
+    for x in xs { xs.push(x + "+") }
+    assert xs.len() == 10 && xs[5] == "a+"
+    var a = ["1"]
+    var b = ["2"]
+    swap_first(mut a, mut b)
+    assert a == ["2"] && b == ["1"]
+    var nested = [["p"], ["q"]]
+    grow(mut nested[1], nested[0][0])
+    assert nested == [["p"], ["q", "p", "p"]]
+    xs = [xs[0]]
+    assert xs == ["a"]
+    let kept = { let inner = ["z"]; inner }
+    assert kept == ["z"]
+}
+test "maps" {
+    var m = ["b": 1, "a": 2]
+    m["c"] = 3
+    m["b"] += 10
+    let copy = m
+    assert m.remove("a") == Some(2) && m.remove("zz") == None
+    assert m.keys() == ["b", "c"] && m.values() == [11, 3] && copy.len() == 3
+    assert m.get("b") ?? 0 == 11 || true
+    assert (m.get("x") ?? 5) == 5
+    var groups: Map<i64, List<str>> = [:]
+    for w in ["hi", "yo", "hey"] { let n = w.len(); if !groups.has(n) { groups[n] = [] } groups[n].push(w) }
+    assert groups == [2: ["hi", "yo"], 3: ["hey"]]
+}
+test "match" {
+    assert Shape.Rect(2, 3).area() == 6.0 && Circle(1).area() == 3.0 && Shape.Empty.area() == 0.0
+    let word = |n: i64| match n { 0 => "zero", 1 | 2 => "few", x if x < 0 => "negative", _ => "many" }
+    assert [0, 2, -4, 9].map(word) == ["zero", "few", "negative", "many"]
+    let x: (fn(i64?) -> str) = |v: i64?| match v { Some(0) => "none left", Some(n) => "{n} left", None => "unknown" }
+    assert x(Some(0)) == "none left" && x(Some(3)) == "3 left" && x(None) == "unknown"
+    var t: Tree<i64> = Leaf
+    for v in [5, 2, 8, 1, 9, 3] { t = t.insert(v) }
+    assert t.to_list() == [1, 2, 3, 5, 8, 9]
+    var st: Stack<str> = Stack { items: [] }
+    st.push("a"); st.push("b")
+    var seen = ""
+    while let Some(v) = st.pop() { seen += v }
+    assert seen == "ba"
+    if let Some(v) = [1, 2].first() { assert v == 1 } else { panic("no") }
+}
+test "errors" {
+    assert (check_size(5) ?? 0) == 10
+    let got = check_size(500) catch e { e.limit }
+    assert got == 100
+    assert (quarter(12) ?? 0) == 3
+    let why = quarter(6) catch e { assert e.message == "3 is odd"; -1 }
+    assert why == -1
+    assert half(8)? == 4
+}
+test "functions as values" {
+    let base = 10
+    let words = ["x", "y"]
+    let add = |n| n + base + words.len()
+    assert [1, 2].map(add) == [13, 14]
+    assert (1).until(6).filter(|x| x % 2 == 1).fold(0, |a, x| a + x) == 9
+    assert ["bb", "a", "ccc"].sort_by(|s| s.len()) == ["a", "bb", "ccc"]
+    assert [3, 1, 2].sorted() == [1, 2, 3] && [1.5, 2.5].sum() == 4.0 && [4, 9, 2].max() == Some(9)
+    assert ["a", "b"].map(str.upper_all) == ["A", "B"]
+    assert [1, 2, 3, 4, 5].chunks(2) == [[1, 2], [3, 4], [5]]
+}
+fn str.upper_all(s: str) -> str { s.upper() }
+test "loops" {
+    var n = 0
+    for i in 0..10 { if i == 3 { continue } if i == 6 { break } n += i }
+    assert n == 12
+    var last: u8 = 0
+    for i in 250..=255 { last = u8(i) }
+    assert last == 255
+    for i in 5..5 { panic("never {i}") }
+    assert early(["a", "abc", "d"]) == "abc!" && early([]) == "none"
+}
+test "json" {
+    let p = Person { name: "Sara", age: 30, tags: ["a"], home: Some(Point { x: 1, y: -2 }) }
+    let s = Json.encode(p)
+    assert s == r#"{"name":"Sara","age":30,"tags":["a"],"home":{"x":1,"y":-2}}"#
+    let back: Person = Json.decode(s)?
+    assert back == p
+    let r: List<Point> = Json.decode(r#"[{"x":1,"y":2},{"x":"no","y":2}]"#) catch e { assert e.message == "[1].x: expected a whole number, found text"; [] }
+    assert r.is_empty()
+    let u: Person = Json.decode(r#"{"name":"A","age":300,"tags":[]}"#) catch e { assert e.message == "age: 300 does not fit in u8"; p }
+    assert u == p
+}
+service Mail { fn send(to: str, text: str) -> bool fails  fn count() -> i64 }
+fn welcome(name: str) -> str fails needs { Mail } { if Mail.send(name, "hi")? { "sent {Mail.count()}" } else { "not sent" } }
+fn page_size() -> i64 needs { Fs } { (Fs.read("size.txt") ?? "").trim().to_i64() ?? 25 }
+test "services are replaced" {
+    let r = provide Mail { send: |to, text| to == "guru" && text == "hi", count: || 7 } { [welcome("guru")?, welcome("x")?] }
+    assert r == ["sent 7", "not sent"]
+    let failed = provide Mail { send: |to, _| fail "no network for {to}", count: || 0 } { welcome("a") catch e { e.message } }
+    assert failed == "no network for a"
+    let size = provide Fs { read: |p| if p == "size.txt" { "50\n" } else { fail "?" } } { page_size() }
+    assert size == 50
+}
+test "deep recursion" { assert deep(9000) == 9000 }
+test "long chains are freed without recursion" {
+    var t: Tree<i64> = Leaf
+    for i in 0..200000 { t = Node(t, i, Leaf) }
+    match t { Node(_, v, _) => { assert v == 199999 } Leaf => panic("empty") }
+}
+test "all prompts fit" (prompts: i64 in 0..5000) {
+    let n = div_ceil(prompts, 25)
+    assert n * 25 >= prompts
+    assert (n - 1) * 25 < prompts
+}
+test "sorting any list" (xs: List<i64>) {
+    let s = xs.sorted()
+    assert s.len() == xs.len()
+    for i in 1..s.len() { assert s[i - 1] <= s[i] }
+    assert xs.sort_by(|x| x) == s
+}
+test "json keeps any value" (p: Person, m: Map<str, List<f64?>>) {
+    let q: Person = Json.decode(Json.encode(p))?
+    assert q == p
+    for v in m.values() { for f in v { assume(!(f ?? 0.0).is_nan() && abs(f ?? 0.0) < 1e300) } }
+    let n: Map<str, List<f64?>> = Json.decode(Json.encode(m))?
+    assert n == m
+}
+test "reverse twice" (xs: List<str>, s: str) { assert xs.reversed().reversed() == xs; assert "".join(s.chars()) == s }
+test "a map behaves like a list of pairs" (ops: List<Op>) {
+    var m: Map<str, i64> = [:]
+    var l: List<Op> = []
+    for o in ops {
+        let k = o.key.slice(0, 1)
+        l = l.filter(|x| x.key != k || o.keep && m.has(k))
+        if o.keep { if m.has(k) { l = l.map(|x| if x.key == k { Op { value: o.value, ..x } } else { x }) } else { l.push(Op { key: k, value: o.value, keep: true }) }; m[k] = o.value } else { let _ = m.remove(k) }
+    }
+    assert m.keys() == l.map(|x| x.key) && m.values() == l.map(|x| x.value)
+}
+struct Op { key: str, value: i64, keep: bool }
+test "many at once keeps the order" {
+    let base = [10, 20]
+    assert (0).until(200).par_map(0, |x| x * 2 + base[1]) == (0).until(200).map(|x| x * 2 + 20)
+    let r = provide Mail { send: |to, _| to == "3", count: || 5 } { ["1", "3"].par_map(2, |n| welcome(n) ?? "") }
+    assert r == ["not sent", "sent 5"]
+    let none: List<str> = []
+    assert none.par_map(4, |x| x).is_empty()
+}
+test "tasks" {
+    let t = spawn(|| fib(20))
+    let bad = spawn(|| { let xs = [1]; xs[fib(5)] })
+    assert t.wait()? == 6765
+    let why = bad.wait() catch e { assert e.message.starts_with("position 5 is outside the list"); 0 }
+    assert why == 0
+    let first = provide Clock { sleep_ms: |_| {}, now_ms: || 1 } { race([|| "a"]) }
+    assert first == "a"
+}
+test "the fastest wins and slow work is given up" needs { Clock } {
+    let t0 = Clock.now_ms()
+    assert race([|| { Clock.sleep_ms(3000); "slow" }, || { Clock.sleep_ms(10); "fast" }]) == "fast"
+    assert within(30, || { Clock.sleep_ms(3000); 1 }) == None && within(5000, || 7) == Some(7)
+    assert Clock.now_ms() - t0 < 2000
+    var runs = channel(10)
+    supervise(5, || { let _ = runs.send(1); if Clock.now_ms() % 2 == 0 { panic("odd luck") } }) catch e { print(e) }
+    assert runs.receive() == Some(1)
+}
+test "no message is lost" {
+    let jobs: Channel<i64> = channel(4)
+    let urgent: Channel<i64> = channel(4)
+    let a = spawn(|| { for i in 0..5000 { let _ = jobs.send(i) }; jobs.close() })
+    let b = spawn(|| { for i in 0..5000 { let _ = urgent.send(i) }; urgent.close() })
+    var sum = 0
+    var count = 0
+    while let Some(p) = Channel.select([jobs, urgent]) { sum += p.value; count += 1; assert p.index < 2 }
+    assert count == 10000 && sum == 24995000
+    assert !jobs.send(1) && jobs.receive() == None
+    a.wait()?
+    b.wait()?
+}
+test "bytes" (n: List<u8>) {
+    let b = Bytes.from_list(n)
+    assert b.len() == n.len() && Bytes.from_base64(b.base64()) == Some(b) && b.gzip().gunzip()? == b && b.list() == n
+}

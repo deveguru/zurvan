@@ -1,0 +1,79 @@
+use std::{io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}, process::exit};
+use zurvan::{ir::IProg, run::{self, Engine, Loaded}};
+
+const HELP: &str = "Zurvan - the programming language for agents and the modern web. By Guru DragonBlood, https://zurvan.guru
+
+  zurvan new NAME              start a project
+  zurvan run [PATH] [ARGS]     run a file or project
+  zurvan check [PATH]          find mistakes without running
+  zurvan test [PATH]           run the tests; unchanged tests are skipped
+      --only TEXT  --runs N  --seed N  --no-cache  --both (compare both engines)
+  zurvan build [PATH] -o FILE  make one program file that needs nothing else
+      --target linux|windows   also from the other system
+  zurvan deploy [PATH] --to NAME   put it on a cPanel host (~/.zurvan/hosts.json)
+  zurvan fmt [PATH]            tidy the code (--check: only look)
+  zurvan update                get the newest version (--check: only look)
+  zurvan version
+
+  --json    messages for tools and agents     --vm    use the reference engine
+  PATH is a .zur file or a folder; without it, the current folder.";
+const MARK: &[u8; 16] = b"ZURVAN-PROGRAM-1";
+
+/// A built program is this same file with the compiled code at its end.
+fn payload(p: &Path) -> Option<IProg> {
+    let mut f = std::fs::File::open(p).ok()?; let n = f.metadata().ok()?.len(); if n < 24 { return None } f.seek(SeekFrom::Start(n - 24)).ok()?; let mut t = [0; 24]; f.read_exact(&mut t).ok()?;
+    if &t[8..] != MARK { return None } let len = u64::from_le_bytes(t[..8].try_into().unwrap()); f.seek(SeekFrom::Start(n - 24 - len)).ok()?; let mut b = vec![0; len as usize]; f.read_exact(&mut b).ok()?; serde_json::from_slice(&b).ok()
+}
+/// The program file for `target`: the matching runtime with the code at its end.
+fn pack(p: IProg, target: &str) -> Vec<u8> {
+    let me = std::env::current_exe().unwrap(); let own = if cfg!(windows) { "windows" } else { "linux" }; let base = if target == own { me.clone() } else { match target { "linux" => me.with_file_name("zurvan-linux-x64"), "windows" => me.with_file_name("zurvan-windows-x64.exe"), _ => die(format!("unknown target `{target}`: linux or windows")) } };
+    let mut b = std::fs::read(&base).unwrap_or_else(|_| die(format!("{} is missing; it comes with the full download", base.display()))); let d = serde_json::to_vec(&IProg { tests: vec![], ..p }).unwrap(); b.extend(&d); b.extend((d.len() as u64).to_le_bytes()); b.extend(MARK); b
+}
+fn engine_or_vm(p: IProg) -> Loaded { match Loaded::new(p.clone(), Engine::Jit) { Ok(l) => l, Err(_) => Loaded::new(p, Engine::Vm).unwrap() } }
+fn die(m: String) -> ! { eprintln!("error: {m}"); exit(2) }
+
+#[global_allocator] static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+fn main() {
+    if let Err(e) = zurvan::cgi::load_env() { eprintln!("error: {e}"); if zurvan::cgi::is_cgi() { zurvan::cgi::write(500, &[], b"internal error") } exit(2) }
+    if zurvan::cgi::is_cgi() { match zurvan::cgi::read() { Ok(r) => { if zurvan::cgi::forward(&r).is_some() { return } *zurvan::svc::PENDING.lock().unwrap() = Some(r) } Err(_) => { zurvan::cgi::write(413, &[], b"too large"); return } } }
+    if let Some(p) = std::env::current_exe().ok().and_then(|p| payload(&p)) { exit(run::main(&engine_or_vm(p), std::env::args().skip(1).collect())) }
+    let mut a: Vec<String> = std::env::args().skip(1).collect(); let cmd = if a.is_empty() { "help".into() } else { a.remove(0) };
+    let mut flag = |n: &str, val: bool| -> Option<String> { let end = if cmd == "run" { a.iter().position(|x| !x.starts_with("--")).unwrap_or(a.len()) } else { a.len() }; let i = a[..end].iter().position(|x| x == n)?; a.remove(i); if val { if i >= a.len() { die(format!("{n} needs a value")) } Some(a.remove(i)) } else { Some(String::new()) } };
+    let json = flag("--json", false).is_some(); let vm = flag("--vm", false).is_some(); let engine = if vm { Engine::Vm } else { Engine::Jit };
+    let load = |p: &str| -> IProg {
+        let src = run::sources(Path::new(p)).unwrap_or_else(|e| die(e));
+        run::compile(src).unwrap_or_else(|(f, e)| { if json { println!("{}", serde_json::json!({"ok": false, "errors": e.iter().map(|d| f.json(d)).collect::<Vec<_>>()})) } else { for d in &e { eprintln!("{}\n", f.show(d)) } eprintln!("{} mistake(s) found", e.len()) } exit(1) })
+    };
+    match cmd.as_str() {
+        "run" => { let p = if a.is_empty() { ".".into() } else { a.remove(0) }; let l = Loaded::new(load(&p), engine).unwrap_or_else(|e| die(e)); exit(run::main(&l, a)) }
+        "check" => { let p = load(a.first().map_or(".", |s| s)); if json { println!("{}", serde_json::json!({"ok": true, "errors": []})) } else { println!("no mistakes, {} function(s)", p.fns.len()) } }
+        "test" => {
+            let (only, runs, seed, nc, both) = (flag("--only", true), flag("--runs", true).map_or(100, |v| v.parse().unwrap_or_else(|_| die("--runs needs a number".into()))), flag("--seed", true).map_or(0, |v| v.parse().unwrap_or_else(|_| die("--seed needs a number".into()))), flag("--no-cache", false).is_some(), flag("--both", false).is_some());
+            let p = load(a.first().map_or(".", |s| s)); let l = Loaded::new(p.clone(), engine).unwrap_or_else(|e| die(e)); let t0 = std::time::Instant::now(); let mut r = run::tests(&l, only.as_deref(), runs, seed, !nc && !both && !vm);
+            if both { let v = run::tests(&Loaded::new(p, Engine::Vm).unwrap(), only.as_deref(), runs, seed, false); for (x, y) in r.iter_mut().zip(v) { if x.ok != y.ok || x.msg != y.msg || x.output != y.output { x.ok = false; x.msg = format!("the engines disagree\n    fast: {} {}\n    reference: {} {}", x.msg, x.output, y.msg, y.output) } } }
+            let bad = r.iter().filter(|t| !t.ok).count();
+            if json { println!("{}", serde_json::json!({"ok": bad == 0, "tests": r.iter().map(|t| serde_json::json!({"name": t.name, "at": t.at, "ok": t.ok, "message": t.msg, "output": t.output, "cached": t.cached})).collect::<Vec<_>>()})) }
+            else { for t in &r { if !t.ok { println!("FAILED  {}  ({})\n    {}", t.name, t.at, t.msg); if !t.output.is_empty() { println!("    printed: {}", t.output.trim_end().replace('\n', "\n             ")) } } } println!("{} passed, {bad} failed, {} unchanged, {:.0?}", r.iter().filter(|t| t.ok && !t.cached).count(), r.iter().filter(|t| t.cached).count(), t0.elapsed()) }
+            exit((bad > 0) as i32)
+        }
+        "build" => {
+            let out = flag("-o", true); let target = flag("--target", true).unwrap_or(if cfg!(windows) { "windows".into() } else { "linux".into() }); let src = a.first().map_or(".".to_string(), |s| s.clone()); let p = load(&src); if p.main.is_none() { die("there is no `fn main()`".into()) }
+            let b = pack(p, &target);
+            let mut o = PathBuf::from(out.unwrap_or_else(|| Path::new(&src).file_stem().map_or("app".into(), |s| s.to_string_lossy().into_owned()))); if target == "windows" && o.extension().is_none() { o.set_extension("exe"); }
+            std::fs::File::create(&o).and_then(|mut f| f.write_all(&b)).unwrap_or_else(|e| die(format!("{}: {e}", o.display()))); #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&o, std::fs::Permissions::from_mode(0o755)); }
+            println!("{} ({:.1} MB, {target})", o.display(), b.len() as f64 / 1e6)
+        }
+        "deploy" => {
+            let to = flag("--to", true).unwrap_or_else(|| die("where to? `zurvan deploy --to NAME`".into())); let p = load(a.first().map_or(".", |s| s)); if p.main.is_none() { die("there is no `fn main()`".into()) }
+            match zurvan::deploy::deploy(pack(p, "linux"), &to, &|m| println!("  {m}")) { Ok(m) => println!("{m}"), Err(e) => die(e) }
+        }
+        "fmt" => {
+            let look = flag("--check", false).is_some(); let mut n = 0; let src = run::sources(Path::new(a.first().map_or(".", |s| s))).unwrap_or_else(|e| die(e)); let mut bad = 0;
+            for (f, s) in src { match zurvan::fmt::format(&s) { Ok(o) if o == s => {} Ok(o) => { n += 1; println!("{f}"); if !look { std::fs::write(&f, o).unwrap_or_else(|e| die(format!("{f}: {e}"))) } } Err(d) => { bad += 1; eprintln!("{}\n", zurvan::diag::Files::new(vec![(f, s)]).show(&d)) } } }
+            println!("{n} file(s) {}", if look { "are not tidy" } else { "changed" }); exit((bad > 0 || look && n > 0) as i32)
+        }
+        "update" => match zurvan::update::update(flag("--check", false).is_some()) { Ok(m) => println!("{m}"), Err(e) => die(e) },
+        "new" => { let Some(n) = a.first() else { die("a name is needed: zurvan new hello".into()) }; let d = Path::new(n); if d.exists() { die(format!("{n} already exists")) } std::fs::create_dir_all(d).and_then(|_| std::fs::write(d.join("main.zur"), "fn greet(name: str) -> str { \"Hello, {name}!\" }\n\nfn main() { print(greet(\"Zurvan\")) }\n\ntest \"greets by name\" {\n    assert greet(\"Guru\") == \"Hello, Guru!\"\n}\n")).unwrap_or_else(|e| die(e.to_string())); println!("{n}/main.zur is ready: cd {n}, then `zurvan run` and `zurvan test`") }
+        "version" | "--version" => println!("zurvan {}", env!("CARGO_PKG_VERSION")), "help" | "--help" => println!("{HELP}"), c => die(format!("unknown command `{c}`, see `zurvan help`")),
+    }
+}

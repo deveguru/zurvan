@@ -1,0 +1,59 @@
+// Everything that lives in the database. Runs on SQLite here and on MySQL on a real host.
+struct Row { id: i64, name: str, price: f64, ok: bool, note: str? }
+struct Visit { user: str }
+struct Trip { city: str, days: i64 }
+
+fn fresh() fails needs { Db } {
+    for t in ["things_", "sessions_", "limits_", "flows_", "docs_"] { Sql.exec("DROP TABLE IF EXISTS {t}", [])? }
+    Sql.exec("CREATE TABLE things_(id INTEGER PRIMARY KEY {if Db.kind() == "mysql" { "AUTO_INCREMENT" } else { "" }}, name VARCHAR(200) NOT NULL, price DOUBLE NOT NULL, ok BOOLEAN NOT NULL, note TEXT)", [])?
+}
+fn all_checks() -> str fails needs { Db, Clock } {
+    fresh()?
+    let made = Sql.change("INSERT INTO things_(name, price, ok, note) VALUES(?, ?, ?, ?)", [Text("چای 🐉 'x'"), Num(1.5), Flag(true), Null])?
+    assert made == Changed { rows: 1, id: 1 }
+    let r: List<Row> = Sql.all("SELECT * FROM things_", [])?
+    assert r == [Row { id: 1, name: "چای 🐉 'x'", price: 1.5, ok: true, note: None }]
+    let n = Sql.transaction(|| { Sql.exec("UPDATE things_ SET price = 9", [])?; fail "stop" }) catch e { assert e.message == "stop"; 0 }
+    let after: Row? = Sql.first("SELECT * FROM things_ WHERE id = ?", [Int(1)])?
+    assert n == 0
+    assert after == Some(r[0])
+    let done = Sql.transaction(|| { Sql.exec("UPDATE things_ SET price = 9", [])?; Sql.exec("INSERT INTO things_(name, price, ok) VALUES('b', 2, 0)", [])?; 2 })?
+    let two: List<Row> = Sql.all("SELECT * FROM things_ ORDER BY id", [])?
+    assert done == 2 && two.len() == 2 && two[0].price == 9.0 && !two[1].ok
+    let wrong: List<Row> = Sql.all("SELECT nothing FROM things_", []) catch e { assert e.message.contains("nothing"); [] }
+    assert wrong.is_empty()
+
+    let key = Session.start(Visit { user: "guru" }, 60)?
+    let v: Visit? = Session.get(key)?
+    let none: Visit? = Session.get("other")?
+    assert v == Some(Visit { user: "guru" }) && none == None
+    Session.end(key)?
+    let gone: Visit? = Session.get(key)?
+    assert gone == None
+
+    let used = (0).until(5).map(|_| Limit.allow("ip", 3, 1000000) ?? false)
+    assert used == [true, true, true, false, false] && Limit.allow("other", 3, 1000000)?
+
+    var f: Flow<Trip> = Flow.of("ask", 10)
+    f.node("ask", |t| FlowStep { state: Trip { city: "Rasht", ..t }, next: Go("plan") })
+    var broken = f
+    broken.node("plan", |t| fail "no network")
+    let first = broken.run("t1", Trip { city: "", days: 0 }) catch e { assert e.message == "no network"; Trip { city: "", days: -1 } }
+    f.node("ask", |t| { panic("a finished step must not run again"); FlowStep { state: t, next: Done } })
+    f.node("plan", |t| if t.days < 3 { FlowStep { state: Trip { days: t.days + 1, ..t }, next: Go("plan") } } else { FlowStep { state: t, next: Done } })
+    assert first.days == -1 && f.run("t1", Trip { city: "x", days: 99 })? == Trip { city: "Rasht", days: 3 }
+
+    let _ = Docs.add("ارسال", "ارسال به تهران یک روز و به شهرهای دیگر سه روز طول می‌کشد.")?
+    let _ = Docs.add("بازگشت", "هر کالا تا هفت روز قابل بازگشت است.")?
+    let hits = Docs.search("بازگشت کالا چند روز", 2)?
+    assert !hits.is_empty() && hits[0].source == "بازگشت"
+    let a = provide Ai { chat: |q| { assert q.contains("هفت روز"); r#"{"choices":[{"message":{"role":"assistant","content":"تا هفت روز [1]"}}]}"# } } { Rag.ask("m", "بازگشت کالا چند روز")? }
+    assert a.sources.len() == 1 && a.sources[0].source == "بازگشت"
+    let unknown = provide Ai { chat: |_| { panic("nothing may be spent here"); "" } } { Rag.ask("m", "xyzzy")? }
+    assert unknown.sources.is_empty()
+    fresh()?
+    "all database checks passed on {Db.kind()}"
+}
+test "database" needs { Db, Clock } { assert all_checks()? == "all database checks passed on {Db.kind()}" }
+route GET "/" () -> str needs { Db, Clock } { all_checks() catch e { "FAILED: {e}" } }
+fn main() fails { serve((Env.get("PORT") ?? "8080").to_i64() ?? 8080, app)? }

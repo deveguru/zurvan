@@ -1,0 +1,68 @@
+// Args, Settings, Log, Retry, Version, Media, Wav
+/// `--name value`, `--flag` and plain words of the command line.
+struct Args { options: Map<str, str>, words: List<str> }
+fn Args.parse(list: List<str>, flags: List<str>) -> Args {
+    var a = Args { options: [:], words: [] }
+    var i = 0
+    while i < list.len() {
+        let x = list[i]
+        if x.starts_with("--") {
+            let p = x.slice(2, x.len()).split("=")
+            if p.len() > 1 { a.options[p[0]] = "=".join(p.slice(1, p.len())) } else if flags.contains(p[0]) || i + 1 >= list.len() || list[i + 1].starts_with("--") { a.options[p[0]] = "true" } else { a.options[p[0]] = list[i + 1]; i += 1 }
+        } else { a.words.push(x) }
+        i += 1
+    }
+    a
+}
+/// KEY=VALUE lines; `#` starts a comment, quotes around a value are removed.
+fn Settings.parse(text: str) -> Map<str, str> { var m: Map<str, str> = [:]; for l in text.lines() { let l = l.trim(); let p = l.split("="); if !l.starts_with("#") && p.len() > 1 { let v = "=".join(p.slice(1, p.len())).trim(); m[p[0].trim()] = if v.len() > 1 && v.starts_with("\"") && v.ends_with("\"") { v.slice(1, v.len() - 1) } else { v } } }; m }
+
+/// One JSON line per event, on the error output, ready for log tools.
+fn Log.write(level: str, message: str, values: Map<str, str>) needs { Clock } { log_("\{\"time\":\"{DateTime.now().text()}\",\"level\":{Json.encode(level)},\"message\":{Json.encode(message)},\"values\":{Json.encode(values)}\}") }
+fn Log.info(message: str) needs { Clock } { Log.write("info", message, [:]) }
+fn Log.error(message: str) needs { Clock } { Log.write("error", message, [:]) }
+
+/// Tries again after 1, 2, 4 ... times `wait_ms`, with a little chance so that many programs do not return together.
+fn Retry.run<T>(times: i64, wait_ms: i64, work: fn() -> Result<T, Error>) -> T fails needs { Clock, Random } {
+    var wait = wait_ms
+    for i in 1..max(times, 1) { match work() { Ok(v) => { return v } Err(_) => { Clock.sleep_ms(wait + Random.int(0, max(wait / 4, 1))); wait *= 2 } } }
+    work()?
+}
+
+struct Version { major: i64, minor: i64, patch: i64, pre: str }
+fn Version.parse(s: str) -> Version? { let m = Regex.first(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$", s.trim())?; Some(Version { major: m.groups[0].to_i64()?, minor: m.groups[1].to_i64()?, patch: m.groups[2].to_i64()?, pre: m.groups[3] }) }
+fn Version.newer(self, than: Version) -> bool {
+    if self.major != than.major { return self.major > than.major }
+    if self.minor != than.minor { return self.minor > than.minor }
+    if self.patch != than.patch { return self.patch > than.patch }
+    if self.pre.is_empty() || than.pre.is_empty() { return self.pre.is_empty() && !than.pre.is_empty() }
+    let a = self.pre.split(".")
+    let b = than.pre.split(".")
+    for i in 0..min(a.len(), b.len()) { if a[i] != b[i] { return match a[i].to_i64() { Some(x) => match b[i].to_i64() { Some(y) => x > y, None => false }, None => match b[i].to_i64() { Some(_) => true, None => a[i] > b[i] } } } }
+    a.len() > b.len()
+}
+
+struct MediaStream { codec_type: str, codec_name: str?, width: i64?, height: i64?, sample_rate: str?, channels: i64? }
+struct MediaFormat_ { duration: str?, format_name: str }
+struct MediaProbe_ { streams: List<MediaStream>, format: MediaFormat_ }
+struct MediaInfo { seconds: f64, kind: str, streams: List<MediaStream> }
+/// Pictures, sound and video through ffmpeg, which must be installed.
+fn Media.info(file: str) -> MediaInfo fails needs { Process } { let p: MediaProbe_ = Json.decode(Media.call_("ffprobe", ["-v", "error", "-of", "json", "-show_streams", "-show_format", "file:{file}"])?)?; MediaInfo { seconds: (p.format.duration ?? "").to_f64() ?? 0.0, kind: p.format.format_name, streams: p.streams } }
+fn Media.call_(tool: str, args: List<str>) -> str fails needs { Process } { let r = Process.run(tool, args)?; if r.code != 0 { fail "{tool}: {r.errors.lines().last() ?? "failed"}" }; r.output }
+/// Any ffmpeg work: `Media.convert("a.mp4", ["-vn"], "a.mp3")`.
+fn Media.convert(from: str, options: List<str>, to: str) fails needs { Process } { let _ = Media.call_("ffmpeg", ["-y", "-v", "error", "-nostdin", "-i", "file:{from}"].concat(options).concat(["file:{to}"]))? }
+/// Fits into the box and keeps the shape.
+fn Media.resize(from: str, width: i64, height: i64, to: str) fails needs { Process } { Media.convert(from, ["-vf", "scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2"], to)? }
+fn Media.cut(from: str, start: f64, seconds: f64, to: str) fails needs { Process } { Media.convert(from, ["-ss", start.fixed(3), "-t", seconds.fixed(3)], to)? }
+fn Media.sound(from: str, to: str) fails needs { Process } { Media.convert(from, ["-vn"], to)? }
+fn Media.picture(from: str, at: f64, to: str) fails needs { Process } { Media.convert(from, ["-ss", at.fixed(3), "-frames:v", "1"], to)? }
+
+fn little_(v: i64, count: i64) -> List<u8> { var out: List<u8> = []; var x = if v < 0 { v + shift_left(1, count * 8) } else { v }; for _ in 0..count { out.push(u8(x % 256)); x /= 256 }; out }
+/// A sound file from samples between -1.0 and 1.0.
+fn Wav.make(samples: List<f64>, rate: i64) -> Bytes {
+    let n = samples.len() * 2
+    var out = Bytes.of("RIFF").list().concat(little_(36 + n, 4)).concat(Bytes.of("WAVEfmt ").list()).concat(little_(16, 4)).concat([1, 0, 1, 0]).concat(little_(rate, 4)).concat(little_(rate * 2, 4)).concat([2, 0, 16, 0]).concat(Bytes.of("data").list()).concat(little_(n, 4))
+    for s in samples { for b in little_(i64((clamp(s, -1.0, 1.0) * 32767.0).round()), 2) { out.push(b) } }
+    Bytes.from_list(out)
+}
+fn Wav.tone(hertz: f64, seconds: f64, rate: i64) -> Bytes { Wav.make((0).until(i64(seconds * f64(rate))).map(|i| (f64(i) / f64(rate) * hertz * 2.0 * PI).sin() * 0.5), rate) }

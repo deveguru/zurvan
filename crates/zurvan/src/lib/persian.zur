@@ -1,0 +1,49 @@
+// Persian: digits, spelling, numbers in words, checks for Iranian codes
+fn Persian.to_persian(s: str) -> str { var o = s; for i in 0..10 { o = o.replace("{i}", "۰۱۲۳۴۵۶۷۸۹".slice(i, i + 1)) }; o }
+fn Persian.to_english(s: str) -> str { var o = s; for i in 0..10 { o = o.replace("۰۱۲۳۴۵۶۷۸۹".slice(i, i + 1), "{i}").replace("٠١٢٣٤٥٦٧٨٩".slice(i, i + 1), "{i}") }; o }
+/// One spelling for searching and comparing: Arabic letters, vowels and spaces are unified.
+fn Persian.normalize(s: str) -> str { " ".join(Regex.replace(r"[\u{064B}-\u{0652}\u{0640}]", s.replace("ي", "ی").replace("ك", "ک").replace("ة", "ه").replace("ۀ", "ه").replace("أ", "ا").replace("إ", "ا"), "").words()) }
+fn below_thousand_(n: i64) -> str {
+    let ones = ["", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"]
+    let tens = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"]
+    let hundreds = ["", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"]
+    let r = n % 100
+    " و ".join([hundreds[n / 100], if r < 20 { ones[r] } else { tens[r / 10] }, if r < 20 { "" } else { ones[r % 10] }].filter(|x| !x.is_empty()))
+}
+/// 1250 becomes «یک هزار و دویست و پنجاه».
+fn Persian.words(n: i64) -> str {
+    if n == 0 { return "صفر" }
+    if n < 0 { return "منفی {Persian.words(-n)}" }
+    let names = ["", " هزار", " میلیون", " میلیارد", " تریلیون", " کوادریلیون", " کوینتیلیون"]
+    var parts: List<str> = []
+    var left = n
+    var i = 0
+    while left > 0 { if left % 1000 > 0 { parts.push(below_thousand_(left % 1000) + names[i]) }; left /= 1000; i += 1 }
+    " و ".join(parts.reversed())
+}
+fn Persian.toman(n: i64) -> str { "{Persian.to_persian(Math.grouped(n)).replace(",", "٬")} تومان" }
+fn Persian.national_code_ok(code: str) -> bool {
+    let d = Persian.to_english(code.trim()).chars().map(|c| c.to_i64() ?? -1)
+    if d.len() != 10 || d.contains(-1) || Set.of(d).len() == 1 { return false }
+    var s = 0
+    for i in 0..9 { s += d[i] * (10 - i) }
+    let r = s % 11
+    d[9] == if r < 2 { r } else { 11 - r }
+}
+/// Also right for bank cards of other countries (Luhn).
+fn Persian.card_ok(card: str) -> bool {
+    let d = Regex.replace(r"[\s-]", Persian.to_english(card), "").chars().map(|c| c.to_i64() ?? -1)
+    if d.len() != 16 || d.contains(-1) { return false }
+    var s = 0
+    for i in 0..16 { let x = d[i] * if i % 2 == 0 { 2 } else { 1 }; s += if x > 9 { x - 9 } else { x } }
+    s % 10 == 0 && s > 0
+}
+fn Persian.sheba_ok(iban: str) -> bool {
+    let s = Regex.replace(r"\s", Persian.to_english(iban).upper(), "")
+    if !Regex.test(r"^IR\d{24}$", s) { return false }
+    var r = 0
+    for c in ("{s.slice(4, 26)}1827{s.slice(2, 4)}").chars() { r = (r * 10 + (c.to_i64() ?? 0)) % 97 }
+    r == 1
+}
+/// "+98 912 345 6789", "0912..." and Persian digits all become "09123456789".
+fn Persian.mobile(phone: str) -> str? { let d = Regex.replace(r"\D", Persian.to_english(phone), ""); let m = Regex.first(r"^(?:0098|98|0)?(9\d{9})$", d)?; Some("0{m.groups[0]}") }

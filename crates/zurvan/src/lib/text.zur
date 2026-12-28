@@ -1,0 +1,149 @@
+// Csv, Markdown, Html, Template, Text
+/// Rows of a CSV text; quotes, commas and new lines inside quotes work.
+fn Csv.parse(text: str) -> List<List<str>> { Csv.parse_by(text, ",") }
+fn Csv.parse_by(text: str, by: str) -> List<List<str>> {
+    var rows: List<List<str>> = []
+    var row: List<str> = []
+    var cell = ""
+    var quoted = false
+    let cs = text.replace("\r\n", "\n").chars()
+    var i = 0
+    while i < cs.len() {
+        let c = cs[i]
+        if quoted {
+            if c == "\"" { if i + 1 < cs.len() && cs[i + 1] == "\"" { cell += "\""; i += 1 } else { quoted = false } } else { cell += c }
+        } else if c == "\"" { quoted = true }
+        else if c == by { row.push(cell); cell = "" }
+        else if c == "\n" { row.push(cell); rows.push(row); row = []; cell = "" }
+        else { cell += c }
+        i += 1
+    }
+    if !cell.is_empty() || !row.is_empty() { row.push(cell); rows.push(row) }
+    rows
+}
+fn Csv.write(rows: List<List<str>>) -> str {
+    "".join(rows.map(|r| ",".join(r.map(|c| if c.contains(",") || c.contains("\"") || c.contains("\n") || c != c.trim() || c.is_empty() { "\"{c.replace("\"", "\"\"")}\"" } else { c })) + "\n"))
+}
+/// The first row names the columns.
+fn Csv.records(text: str) -> List<Map<str, str>> {
+    let rows = Csv.parse(text)
+    if rows.is_empty() { return [] }
+    let names = rows[0]
+    rows.slice(1, rows.len()).map(|r| { var m: Map<str, str> = [:]; for i in 0..names.len() { m[names[i]] = r.get(i) ?? "" }; m })
+}
+
+fn Text.title(s: str) -> str { " ".join(s.split(" ").map(|w| w.slice(0, 1).upper() + w.slice(1, w.len()))) }
+/// For addresses: "Hello, World!" becomes "hello-world"; letters of every language stay.
+fn Text.slug(s: str) -> str { Regex.replace("^-+|-+$", Regex.replace(r"[^\p{L}\p{N}\p{M}]+", s.lower(), "-"), "") }
+fn Text.wrap(s: str, width: i64) -> List<str> {
+    var out: List<str> = []
+    var line = ""
+    for w in s.words() {
+        if !line.is_empty() && line.len() + 1 + w.len() > width { out.push(line); line = w } else { line = if line.is_empty() { w } else { "{line} {w}" } }
+    }
+    if !line.is_empty() { out.push(line) }
+    out
+}
+fn Text.shorten(s: str, size: i64) -> str { if s.len() <= size { s } else { s.slice(0, max(size - 1, 0)).trim() + "…" } }
+fn Text.pad_left(s: str, size: i64, with: str) -> str { with.repeat(size - s.len()) + s }
+fn Text.pad_right(s: str, size: i64, with: str) -> str { s + with.repeat(size - s.len()) }
+/// How many letters must change to turn `a` into `b`.
+fn Text.distance(a: str, b: str) -> i64 {
+    let y = b.chars()
+    var row = (0).until(y.len() + 1)
+    var i = 0
+    for x in a.chars() {
+        i += 1
+        var last = row[0]
+        row[0] = i
+        for j in 1..=y.len() { let old = row[j]; row[j] = min(min(old + 1, row[j - 1] + 1), last + if x == y[j - 1] { 0 } else { 1 }); last = old }
+    }
+    row[y.len()]
+}
+/// 1.0 = the same, 0.0 = nothing in common.
+fn Text.likeness(a: str, b: str) -> f64 { let n = max(a.len(), b.len()); if n == 0 { 1.0 } else { 1.0 - f64(Text.distance(a, b)) / f64(n) } }
+/// The best match for `what`, if any is close enough.
+fn Text.closest(what: str, among: List<str>) -> str? { let best = among.sort_by(|x| -Text.likeness(what.lower(), x.lower())).first()?; if Text.likeness(what.lower(), best.lower()) >= 0.5 { Some(best) } else { None } }
+enum Change { Same(str), Added(str), Removed(str) }
+/// What changed between two texts, line by line.
+fn Text.diff(old: str, new: str) -> List<Change> {
+    let a = old.lines()
+    let b = new.lines()
+    var best = (0).until(a.len() + 1).map(|_| (0).until(b.len() + 1).map(|_| 0))
+    for i in 1..=a.len() { for j in 1..=b.len() { let x = a.len() - i; let y = b.len() - j; best[x][y] = if a[x] == b[y] { best[x + 1][y + 1] + 1 } else { max(best[x + 1][y], best[x][y + 1]) } } }
+    var out: List<Change> = []
+    var i = 0
+    var j = 0
+    while i < a.len() || j < b.len() {
+        if i < a.len() && j < b.len() && a[i] == b[j] { out.push(Same(a[i])); i += 1; j += 1 }
+        else if j >= b.len() || i < a.len() && best[i + 1][j] >= best[i][j + 1] { out.push(Removed(a[i])); i += 1 }
+        else { out.push(Added(b[j])); j += 1 }
+    }
+    out
+}
+/// Fills `{{name}}`; values are made safe for a page. `{{{name}}}` is put in as it is.
+fn Template.fill(text: str, values: Map<str, str>) -> str {
+    var out = ""
+    var rest = text
+    while let Some(m) = Regex.first(r"\{\{\{\s*([\w.]+)\s*\}\}\}|\{\{\s*([\w.]+)\s*\}\}", rest) {
+        out += rest.slice(0, m.at)
+        out += if m.groups[0].is_empty() { (values.get(m.groups[1]) ?? "").escape() } else { values.get(m.groups[0]) ?? "" }
+        rest = rest.slice(m.at + m.text.len(), rest.len())
+    }
+    out + rest
+}
+
+/// The readable text of a page, without scripts and tags.
+fn Html.to_text(page: str) -> str {
+    let s = Regex.replace(r"(?is)<(script|style|noscript|svg|template)\b.*?</(script|style|noscript|svg|template)\s*>|<!--.*?-->", page, " ")
+    let s = Regex.replace(r"(?i)</?(p|div|br|li|h[1-6]|tr|section|article|header|footer|ul|ol|table)\b[^>]*>", s, "\n")
+    let s = Html.decode(Regex.replace(r"<[^>]*>", s, ""))
+    "\n".join(s.lines().map(|l| " ".join(l.words())).filter(|l| !l.is_empty()))
+}
+fn Html.decode(s: str) -> str {
+    var out = s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'")
+    for m in Regex.all(r"&#(\d{1,7});", out) { let c = str.from_code(m.groups[0].to_i64() ?? 0) ?? ""; out = out.replace(m.text, c) }
+    out.replace("&amp;", "&")
+}
+struct Link { url: str, text: str }
+fn Html.links(page: str) -> List<Link> { Regex.all(r#"(?is)<a\b[^>]*?\bhref\s*=\s*["']([^"']*)["'][^>]*>(.*?)</a>"#, page).map(|m| Link { url: Html.decode(m.groups[0]), text: Html.to_text(m.groups[1]) }) }
+fn Html.title(page: str) -> str? { let m = Regex.first(r"(?is)<title[^>]*>(.*?)</title>", page)?; Some(Html.to_text(m.groups[0])) }
+/// `Html.meta(page, "description")`, also `og:image` and friends.
+fn Html.meta(page: str, name: str) -> str? {
+    for m in Regex.all(r"(?is)<meta\b[^>]*>", page) {
+        let key = Regex.first(r#"(?i)\b(?:name|property)\s*=\s*["']([^"']*)["']"#, m.text)
+        if let Some(k) = key { if k.groups[0].lower() == name.lower() { let v = Regex.first(r#"(?is)\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')"#, m.text)?; return Some(Html.decode(v.groups[0] + v.groups[1])) } }
+    }
+    None
+}
+
+fn Markdown.inline_(s: str) -> str {
+    let s = Regex.replace(r"`([^`]+)`", s.escape(), "<code>$1</code>")
+    let s = Regex.replace(r"\*\*([^*]+)\*\*", s, "<strong>$1</strong>")
+    let s = Regex.replace(r"\*([^*]+)\*", s, "<em>$1</em>")
+    Regex.replace(r"\[([^\]]+)\]\(((?:https?://|/|#|mailto:)[^\s)]*)\)", s, "<a href=\"$2\">$1</a>")
+}
+/// Safe HTML from Markdown: headings, lists, quotes, code, links, bold, italic.
+fn Markdown.to_html(text: str) -> str {
+    var out: List<str> = []
+    var para: List<str> = []
+    var list = ""
+    var code: List<str>? = None
+    for raw in text.lines().concat([""]) {
+        let l = raw.trim()
+        if let Some(c) = code { if l.starts_with("```") { out.push("<pre><code>{"\n".join(c).escape()}</code></pre>"); code = None } else { code = Some(c.concat([raw])) }; continue }
+        let item = Regex.first(r"^([-*+]|\d+[.)])\s+(.*)$", l)
+        let kind = match item { Some(m) => if "-*+".contains(m.groups[0]) { "ul" } else { "ol" }, None => "" }
+        let plain = !l.is_empty() && kind.is_empty() && !l.starts_with("#") && !l.starts_with(">") && !l.starts_with("```") && l != "---"
+        if !plain && !para.is_empty() { out.push("<p>{Markdown.inline_(" ".join(para))}</p>"); para = [] }
+        if kind != list { if !list.is_empty() { out.push("</{list}>") }; if !kind.is_empty() { out.push("<{kind}>") }; list = kind }
+        if let Some(m) = item { out.push("<li>{Markdown.inline_(m.groups[1])}</li>") }
+        else if l.starts_with("```") { code = Some([]) }
+        else if l == "---" { out.push("<hr>") }
+        else if let Some(m) = Regex.first(r"^(#{1,6})\s+(.*)$", l) { let n = m.groups[0].len(); out.push("<h{n}>{Markdown.inline_(m.groups[1])}</h{n}>") }
+        else if l.starts_with(">") { out.push("<blockquote>{Markdown.inline_(l.slice(1, l.len()).trim())}</blockquote>") }
+        else if plain { para.push(l) }
+    }
+    if let Some(c) = code { out.push("<pre><code>{"\n".join(c).escape()}</code></pre>") }
+    "\n".join(out)
+}

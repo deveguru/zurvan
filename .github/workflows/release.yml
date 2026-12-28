@@ -1,0 +1,28 @@
+name: release
+on: { push: { tags: ["v*"] } }
+permissions: { contents: write }
+jobs:
+  build:
+    strategy: { matrix: { include: [{ os: ubuntu-latest, target: x86_64-unknown-linux-musl, exe: zurvan, name: zurvan-linux-x64 }, { os: windows-latest, target: x86_64-pc-windows-msvc, exe: zurvan.exe, name: zurvan-windows-x64.exe }] } }
+    runs-on: ${{ matrix.os }}
+    env: { RUSTFLAGS: -C target-feature=+crt-static, PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0 && rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: python tests/run.py ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }}
+      - shell: bash
+        run: mkdir out && cp target/${{ matrix.target }}/release/${{ matrix.exe }} out/${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with: { name: "${{ matrix.name }}", path: out }
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Zurvan $GITHUB_REF_NAME" --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}" }

@@ -1,0 +1,367 @@
+// The standard library. `extern` functions are built into the runtime, everything else is plain Zurvan.
+enum Option<T> { None, Some(T) }
+enum Result<T, E> { Ok(T), Err(E) }
+struct Error { message: str }
+
+extern fn print<T>(value: T)
+extern fn panic(message: str)
+extern fn assume(condition: bool)
+extern fn abs<T: Num>(x: T) -> T
+extern fn zero<T: Num>() -> T
+extern fn div_ceil<T: Int>(a: T, b: T) -> T
+extern fn bit_and<T: Int>(a: T, b: T) -> T
+extern fn bit_or<T: Int>(a: T, b: T) -> T
+extern fn bit_xor<T: Int>(a: T, b: T) -> T
+extern fn shift_left<T: Int>(a: T, by: i64) -> T
+extern fn shift_right<T: Int>(a: T, by: i64) -> T
+fn min<T: Ord>(a: T, b: T) -> T { if b < a { b } else { a } }
+fn max<T: Ord>(a: T, b: T) -> T { if b > a { b } else { a } }
+fn clamp<T: Ord>(x: T, low: T, high: T) -> T { max(low, min(x, high)) }
+
+extern fn f64.sqrt(self) -> f64
+extern fn f64.floor(self) -> f64
+extern fn f64.ceil(self) -> f64
+extern fn f64.round(self) -> f64
+extern fn f64.sin(self) -> f64
+extern fn f64.cos(self) -> f64
+extern fn f64.tan(self) -> f64
+extern fn f64.exp(self) -> f64
+extern fn f64.ln(self) -> f64
+extern fn f64.pow(self, by: f64) -> f64
+extern fn f64.is_nan(self) -> bool
+
+extern fn str.len(self) -> i64
+extern fn str.bytes(self) -> i64
+extern fn str.push(mut self, more: str)
+extern fn str.slice(self, from: i64, to: i64) -> str
+extern fn str.chars(self) -> List<str>
+extern fn str.lines(self) -> List<str>
+extern fn str.words(self) -> List<str>
+extern fn str.split(self, by: str) -> List<str>
+extern fn str.trim(self) -> str
+extern fn str.upper(self) -> str
+extern fn str.lower(self) -> str
+extern fn str.replace(self, what: str, with: str) -> str
+extern fn str.repeat(self, times: i64) -> str
+extern fn str.contains(self, part: str) -> bool
+extern fn str.starts_with(self, part: str) -> bool
+extern fn str.ends_with(self, part: str) -> bool
+extern fn str.find(self, part: str) -> i64?
+extern fn str.to_i64(self) -> i64?
+extern fn str.to_f64(self) -> f64?
+extern fn str.join(self, parts: List<str>) -> str
+extern fn str.code(self) -> i64?
+extern fn str.from_code(code: i64) -> str?
+fn str.is_empty(self) -> bool { self.bytes() == 0 }
+
+extern fn List.len<T>(self) -> i64
+extern fn List.push<T>(mut self, value: T)
+extern fn List.pop<T>(mut self) -> T?
+extern fn List.insert<T>(mut self, at: i64, value: T)
+extern fn List.remove<T>(mut self, at: i64) -> T
+extern fn List.clear<T>(mut self)
+extern fn List.get<T>(self, at: i64) -> T?
+extern fn List.slice<T>(self, from: i64, to: i64) -> List<T>
+extern fn List.concat<T>(self, other: List<T>) -> List<T>
+extern fn List.contains<T>(self, value: T) -> bool
+extern fn List.sort<T: Ord>(mut self)
+extern fn List.reverse<T>(mut self)
+fn List.is_empty<T>(self) -> bool { self.len() == 0 }
+fn List.first<T>(self) -> T? { self.get(0) }
+fn List.last<T>(self) -> T? { self.get(self.len() - 1) }
+fn List.map<T, U>(self, f: fn(T) -> U) -> List<U> {
+    var out: List<U> = []
+    for x in self { out.push(f(x)) }
+    out
+}
+fn List.filter<T>(self, keep: fn(T) -> bool) -> List<T> {
+    var out: List<T> = []
+    for x in self { if keep(x) { out.push(x) } }
+    out
+}
+fn List.fold<T, U>(self, start: U, f: fn(U, T) -> U) -> U {
+    var acc = start
+    for x in self { acc = f(acc, x) }
+    acc
+}
+fn List.any<T>(self, f: fn(T) -> bool) -> bool {
+    for x in self { if f(x) { return true } }
+    false
+}
+fn List.all<T>(self, f: fn(T) -> bool) -> bool {
+    for x in self { if !f(x) { return false } }
+    true
+}
+fn List.find<T>(self, f: fn(T) -> bool) -> T? {
+    for x in self { if f(x) { return Some(x) } }
+    None
+}
+fn List.index_of<T>(self, value: T) -> i64? {
+    for i in 0..self.len() { if self[i] == value { return Some(i) } }
+    None
+}
+fn List.sum<T: Num>(self) -> T {
+    var total: T = zero()
+    for x in self { total += x }
+    total
+}
+fn List.max<T: Ord>(self) -> T? {
+    var best = self.first()?
+    for x in self { if x > best { best = x } }
+    Some(best)
+}
+fn List.min<T: Ord>(self) -> T? {
+    var best = self.first()?
+    for x in self { if x < best { best = x } }
+    Some(best)
+}
+fn List.sorted<T: Ord>(self) -> List<T> { var out = self; out.sort(); out }
+fn List.reversed<T>(self) -> List<T> { var out = self; out.reverse(); out }
+/// Sorts by a computed key; equal keys keep their order.
+fn List.sort_by<T, U: Ord>(self, by: fn(T) -> U) -> List<T> {
+    if self.len() < 2 { return self }
+    let half = self.len() / 2
+    let a = self.slice(0, half).sort_by(by)
+    let b = self.slice(half, self.len()).sort_by(by)
+    var out: List<T> = []
+    var i = 0
+    var j = 0
+    while i < a.len() || j < b.len() {
+        if j >= b.len() || i < a.len() && by(a[i]) <= by(b[j]) { out.push(a[i]); i += 1 } else { out.push(b[j]); j += 1 }
+    }
+    out
+}
+fn List.chunks<T>(self, size: i64) -> List<List<T>> {
+    if size < 1 { panic("chunks: the size must be at least 1") }
+    (0).until(div_ceil(self.len(), size)).map(|i| self.slice(i * size, (i + 1) * size))
+}
+fn i64.until(self, end: i64) -> List<i64> {
+    var out: List<i64> = []
+    for i in self..end { out.push(i) }
+    out
+}
+
+extern fn Map.len<K, V>(self) -> i64
+extern fn Map.has<K, V>(self, key: K) -> bool
+extern fn Map.get<K, V>(self, key: K) -> V?
+extern fn Map.remove<K, V>(mut self, key: K) -> V?
+extern fn Map.keys<K, V>(self) -> List<K>
+extern fn Map.values<K, V>(self) -> List<V>
+fn Map.is_empty<K, V>(self) -> bool { self.len() == 0 }
+
+extern fn Json.encode<T>(value: T) -> str
+extern fn Json.pretty<T>(value: T) -> str
+extern fn Json.decode<T>(text: str) -> T fails
+/// The JSON Schema of the parameter type of `of`.
+extern fn Json.schema<T>(of: fn(T)) -> str
+
+// ---- work at the same time. Tasks share nothing; values are copied in and out.
+/// Runs `f` for every element on several cores and keeps the order. `limit` tasks at most, 0 = one per core.
+extern fn List.par_map<T, U>(self, limit: i64, f: fn(T) -> U) -> List<U>
+struct Task<T> { id_: i64 }
+extern fn spawn<T>(work: fn() -> T) -> Task<T>
+/// The result; fails when the task stopped because of a mistake.
+extern fn Task.wait<T>(self) -> T fails
+extern fn Task.cancel<T>(self)
+/// The first result; the others are cancelled.
+extern fn race<T>(tasks: List<fn() -> T>) -> T
+/// The result, or `None` when it takes longer than `ms`.
+extern fn within<T>(ms: i64, work: fn() -> T) -> T?
+struct Channel<T> { id_: i64 }
+struct Picked<T> { index: i64, value: T }
+extern fn channel<T>(room: i64) -> Channel<T>
+/// Waits while the channel is full; `false` when it is closed.
+extern fn Channel.send<T>(self, value: T) -> bool
+/// Waits for a value; `None` when the channel is closed and empty.
+extern fn Channel.receive<T>(self) -> T?
+extern fn Channel.close<T>(self)
+/// The next value of any of the channels; `None` when all are closed.
+extern fn Channel.select<T>(from: List<Channel<T>>) -> Picked<T>?
+/// Runs `work` again when it stops because of a mistake, at most `times` times.
+fn supervise(times: i64, work: fn()) fails needs { Clock } {
+    var left = times
+    while true {
+        let bad = spawn(|| { work(); true }).wait() catch e { if left <= 0 { fail e }; log_("restarted after: {e}"); false }
+        if bad { return }
+        left -= 1
+        Clock.sleep_ms(50)
+    }
+}
+
+service Clock { fn now_ms() -> i64  fn sleep_ms(ms: i64) }
+service Random { fn int(from: i64, to: i64) -> i64  fn float() -> f64 }
+service Env { fn get(name: str) -> str?  fn args() -> List<str> }
+service Console { fn read_line() -> str? }
+service Fs {
+    fn read(path: str) -> str fails
+    fn write(path: str, text: str) fails
+    fn append(path: str, text: str) fails
+    fn exists(path: str) -> bool
+    fn remove(path: str) fails
+    fn make_dir(path: str) fails
+    fn list(path: str) -> List<str> fails
+    fn read_bytes(path: str) -> Bytes fails
+    fn write_bytes(path: str, data: Bytes) fails
+    fn size(path: str) -> i64 fails
+}
+
+// ---- web
+struct Request { method: str, path: str, query: Map<str, str>, headers: Map<str, str>, body: str }
+struct Response { status: i64, headers: Map<str, str>, body: str }
+struct HttpError { status: i64, message: str }
+struct Html { text: str }
+struct Reply_ { error: str }
+service Http { fn send(method: str, url: str, headers: Map<str, str>, body: str) -> Response fails }
+fn Http.get(url: str) -> str fails needs { Http } {
+    let r = Http.send("GET", url, [:], "")?
+    if r.status >= 400 { fail "{url}: status {r.status}" }
+    r.body
+}
+fn Response.text(body: str) -> Response { Response { status: 200, headers: ["content-type": "text/plain; charset=utf-8"], body } }
+fn Response.html(page: Html) -> Response { Response { status: 200, headers: ["content-type": "text/html; charset=utf-8"], body: page.text } }
+fn Response.json<T>(value: T) -> Response { Response { status: 200, headers: ["content-type": "application/json"], body: Json.encode(value) } }
+fn Response.error(status: i64, message: str) -> Response { var r = Response.json(Reply_ { error: message }); r.status = status; r }
+/// Safe to put into a page: `<` and friends become harmless.
+fn str.escape(self) -> str { self.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;") }
+/// Answers requests until the program is stopped. `app` holds all the `route`s of the program. Also works as a CGI program.
+extern fn serve(port: i64, handler: fn(Request) -> Response) -> () fails
+extern fn log_(line: str)
+extern fn path_match_(pattern: str, path: str) -> Map<str, str>?
+
+// ---- database
+enum Value { Null, Int(i64), Num(f64), Text(str), Flag(bool) }
+struct Changed { rows: i64, id: i64 }
+/// SQLite file or `mysql://user:password@host/name`, both from ZURVAN_DB.
+service Db { fn run(sql: str, args: List<Value>) -> str fails  fn change(sql: str, args: List<Value>) -> Changed fails  fn kind() -> str }
+extern fn rows_<T>(text: str) -> T fails
+/// All rows, each one as a `T`; the column names are the field names.
+fn Sql.all<T>(sql: str, args: List<Value>) -> List<T> fails needs { Db } { rows_(Db.run(sql, args)?)? }
+fn Sql.first<T>(sql: str, args: List<Value>) -> T? fails needs { Db } { let rows: List<T> = Sql.all(sql, args)?; rows.first() }
+fn Sql.exec(sql: str, args: List<Value>) fails needs { Db } { let _ = Db.change(sql, args)? }
+/// Number of changed rows and the id of a new row.
+fn Sql.change(sql: str, args: List<Value>) -> Changed fails needs { Db } { Db.change(sql, args)? }
+/// All or nothing: when `work` fails, nothing of it stays.
+fn Sql.transaction<T>(work: fn() -> Result<T, Error>) -> T fails needs { Db } {
+    Sql.exec("BEGIN", [])?
+    match work() {
+        Ok(v) => { Sql.exec("COMMIT", [])?; v }
+        Err(e) => { Sql.exec("ROLLBACK", [])?; fail e }
+    }
+}
+
+// ---- documents: search with sources, the base of RAG
+struct DocHit { source: str, text: str, score: f64 }
+fn Docs.setup() fails needs { Db } {
+    if Db.kind() == "mysql" { return Sql.exec("CREATE TABLE IF NOT EXISTS docs_(id INT AUTO_INCREMENT PRIMARY KEY, source VARCHAR(500) NOT NULL, text TEXT NOT NULL, FULLTEXT(text)) DEFAULT CHARSET utf8mb4", [])? }
+    Sql.exec("CREATE VIRTUAL TABLE IF NOT EXISTS docs_ USING fts5(source UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2')", [])?
+}
+/// Splits a text at paragraphs into parts of about `size` characters.
+fn split_text(text: str, size: i64) -> List<str> {
+    var parts: List<str> = []
+    var now = ""
+    for p in text.split("\n\n") {
+        let p = p.trim()
+        if p.is_empty() { continue }
+        if !now.is_empty() && now.len() + p.len() > size { parts.push(now); now = "" }
+        now = if now.is_empty() { p } else { "{now}\n\n{p}" }
+        while now.len() > size * 2 { parts.push(now.slice(0, size)); now = now.slice(size, now.len()) }
+    }
+    if !now.is_empty() { parts.push(now) }
+    parts
+}
+fn Docs.add(source: str, text: str) -> i64 fails needs { Db } {
+    Docs.setup()?
+    Sql.exec("DELETE FROM docs_ WHERE source = ?", [Text(source)])?
+    let parts = split_text(text, 800)
+    for p in parts { Sql.exec("INSERT INTO docs_(source, text) VALUES(?, ?)", [Text(source), Text(p)])? }
+    parts.len()
+}
+fn Docs.search(question: str, count: i64) -> List<DocHit> fails needs { Db } {
+    Docs.setup()?
+    let words = question.words().map(|w| "\"{w.replace("\"", "")}\"")
+    if words.is_empty() { return [] }
+    if Db.kind() == "mysql" { return Sql.all("SELECT source, text, MATCH(text) AGAINST(?) AS score FROM docs_ WHERE MATCH(text) AGAINST(?) ORDER BY score DESC LIMIT ?", [Text(question), Text(question), Int(count)])? }
+    Sql.all("SELECT source, text, -bm25(docs_) AS score FROM docs_ WHERE docs_ MATCH ? ORDER BY bm25(docs_) LIMIT ?", [Text(" OR ".join(words)), Int(count)])?
+}
+
+// ---- AI. `chat` takes and gives JSON in the OpenAI format; without `provide` it goes to Lemura (key in LEMURA_API_KEY).
+service Ai { fn chat(request: str) -> str fails }
+struct Tool { name: str, about: str, schema: str, call: fn(str) -> Result<str, Error> }
+struct AiFn_ { name: str, arguments: str }
+struct AiCall_ { id: str, type: str, function: AiFn_ }
+struct AiMsg { role: str, content: str?, tool_calls: List<AiCall_>?, tool_call_id: str? }
+struct AiChoice_ { message: AiMsg }
+struct AiUsage_ { total_tokens: i64 }
+struct AiAnswer_ { choices: List<AiChoice_>, usage: AiUsage_? }
+struct AgentResult { text: str, tokens: i64, steps: i64, history: List<AiMsg> }
+fn AiMsg.user(text: str) -> AiMsg { AiMsg { role: "user", content: Some(text), tool_calls: None, tool_call_id: None } }
+fn AiMsg.system(text: str) -> AiMsg { AiMsg { role: "system", content: Some(text), tool_calls: None, tool_call_id: None } }
+fn Ai.ask(model: str, question: str) -> str fails needs { Ai } {
+    let r: AiAnswer_ = Json.decode(Ai.chat("\{\"model\":{Json.encode(model)},\"messages\":{Json.encode([AiMsg.user(question)])}\}")?)?
+    let first = r.choices.first() ?? fail "the model gave no answer"
+    first.message.content ?? ""
+}
+fn agent_run_(name: str, model: str, system: str, tools: List<Tool>, budget: i64, steps: i64, talk: List<AiMsg>) -> AgentResult fails needs { Ai } {
+    var history = [AiMsg.system(system)].concat(talk)
+    let list = ",".join(tools.map(|t| "\{\"type\":\"function\",\"function\":\{\"name\":{Json.encode(t.name)},\"description\":{Json.encode(t.about)},\"parameters\":{t.schema}\}\}"))
+    let extra = if tools.is_empty() { "" } else { ",\"tools\":[{list}]" }
+    var tokens = 0
+    for step in 1..=steps {
+        if tokens >= budget { fail "agent {name}: the budget of {budget} tokens is used up" }
+        let r: AiAnswer_ = Json.decode(Ai.chat("\{\"model\":{Json.encode(model)},\"messages\":{Json.encode(history)},\"max_tokens\":{budget - tokens}{extra}\}")?)?
+        let first = r.choices.first() ?? fail "agent {name}: the model gave no answer"
+        tokens += match r.usage { Some(u) => u.total_tokens, None => div_ceil(Json.encode(history).len(), 3) }
+        history.push(first.message)
+        let calls = first.message.tool_calls ?? []
+        if calls.is_empty() { return AgentResult { text: first.message.content ?? "", tokens, steps: step, history } }
+        for c in calls {
+            let answer = match tools.find(|t| t.name == c.function.name) {
+                Some(t) => { let run = t.call; run(c.function.arguments) catch e { "error: {e}" } }
+                None => "error: there is no tool called {c.function.name}"
+            }
+            history.push(AiMsg { role: "tool", content: Some(answer), tool_calls: None, tool_call_id: Some(c.id) })
+        }
+    }
+    fail "agent {name}: no answer after {steps} steps"
+}
+
+// ---- bytes, hashes, patterns, programs
+/// Data that is not text: files, pictures, keys. In JSON it is base64.
+struct Bytes { raw_: str }
+extern fn Bytes.of(text: str) -> Bytes
+extern fn Bytes.random(count: i64) -> Bytes
+extern fn Bytes.from_list(list: List<u8>) -> Bytes
+extern fn Bytes.from_base64(text: str) -> Bytes?
+extern fn Bytes.len(self) -> i64
+extern fn Bytes.text(self) -> str?
+extern fn Bytes.list(self) -> List<u8>
+extern fn Bytes.base64(self) -> str
+extern fn Bytes.base64_url(self) -> str
+extern fn Bytes.hex(self) -> str
+extern fn Bytes.slice(self, from: i64, to: i64) -> Bytes
+extern fn Bytes.concat(self, other: Bytes) -> Bytes
+extern fn Bytes.gzip(self) -> Bytes
+extern fn Bytes.gunzip(self) -> Bytes fails
+extern fn Hash.sha256(data: Bytes) -> str
+extern fn Hash.sha512(data: Bytes) -> str
+/// Only for old systems that ask for it, never for security.
+extern fn Hash.md5(data: Bytes) -> str
+extern fn Hash.hmac_sha256(key: Bytes, data: Bytes) -> Bytes
+/// Compares secrets without giving away where they differ.
+extern fn Hash.same(a: str, b: str) -> bool
+/// A salted Argon2id hash, the right way to keep a password.
+extern fn Password.hash(password: str) -> str
+extern fn Password.check(password: str, hash: str) -> bool
+struct Match { text: str, at: i64, groups: List<str> }
+extern fn Regex.test(pattern: str, text: str) -> bool
+extern fn Regex.first(pattern: str, text: str) -> Match?
+extern fn Regex.all(pattern: str, text: str) -> List<Match>
+extern fn Regex.replace(pattern: str, text: str, with: str) -> str
+extern fn Regex.split(pattern: str, text: str) -> List<str>
+extern fn Url.encode(text: str) -> str
+extern fn Url.decode(text: str) -> str
+extern fn f64.fixed(self, digits: i64) -> str
+extern fn f64.atan2(self, x: f64) -> f64
+extern fn f64.log10(self) -> f64
+struct Finished { code: i64, output: str, errors: str }
+service Process { fn run(program: str, args: List<str>) -> Finished fails }

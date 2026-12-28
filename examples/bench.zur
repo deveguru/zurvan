@@ -1,0 +1,19 @@
+fn fib(n: i64) -> i64 { if n < 2 { n } else { fib(n - 1) + fib(n - 2) } }
+fn primes(n: i64) -> i64 {
+    var sieve: List<bool> = []
+    for _ in 0..=n { sieve.push(true) }
+    var count = 0
+    for i in 2..=n { if sieve[i] { count += 1; var j = i * i; while j <= n { sieve[j] = false; j += i } } }
+    count
+}
+fn main() {
+    let a = Clock.now_ms()
+    print("fib(38) = {fib(38)}")
+    let b = Clock.now_ms()
+    print("primes = {primes(5000000)}")
+    let c = Clock.now_ms()
+    var words: Map<str, i64> = [:]
+    for i in 0..1000000 { let k = "k{i % 1000}"; words[k] = (words.get(k) ?? 0) + 1 }
+    print("words = {words.len()}")
+    print("fib {b - a} ms, primes {c - b} ms, words {Clock.now_ms() - c} ms")
+}

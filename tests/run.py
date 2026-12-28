@@ -1,0 +1,35 @@
+"""All language checks. usage: run.py [zurvan program]"""
+import json,subprocess,sys,tempfile,os
+from concurrent.futures import ThreadPoolExecutor
+H=os.path.dirname(os.path.abspath(__file__)); Z=sys.argv[1] if len(sys.argv)>1 else 'E:/Zurvan/target/win/debug/zurvan.exe'
+r=lambda *a:subprocess.run([Z,*a],capture_output=True,text=True,encoding='utf8')
+def core(f): x=r('test',f'{H}/{f}.zur','--both','--runs','300'); return x.returncode==0,f+' on both engines',x.stdout+x.stderr
+def script(n):
+    x=subprocess.run([sys.executable,f'{H}/{n}.py',Z],capture_output=True,text=True,encoding='utf8'); return x.returncode==0,n+': '+x.stdout.strip().split('\n')[-1],x.stdout+x.stderr
+def fmt(_):
+    import shutil
+    d=tempfile.mkdtemp(); fs=['core','agents','fails']; out=''
+    for f in fs:
+        s=open(f'{H}/{f}.zur',encoding='utf8').read(); open(f'{d}/{f}.zur','w',encoding='utf8').write('\n'.join(('   '+l.strip()+'  ' if '"' not in l else l) for l in s.split('\n')))
+    a=r('fmt',d); b=r('fmt','--check',d); c=r('test',d+'/core.zur','--no-cache'); same=all(''.join(open(f'{d}/{f}.zur',encoding='utf8').read().split())==''.join(open(f'{H}/{f}.zur',encoding='utf8').read().split()) for f in fs); shutil.rmtree(d)
+    return b.returncode==0 and c.returncode==0 and same,'fmt',a.stdout+a.stderr+b.stdout+c.stdout+str(same)
+def dbtest(_):
+    d=tempfile.mkdtemp(); x=subprocess.run([Z,'test',H+'/db.zur'],capture_output=True,text=True,encoding='utf8',env=dict(os.environ,ZURVAN_DB=d+'/t.db')); return x.returncode==0,'database',x.stdout+x.stderr
+def fails(vm):
+    x=r('test',H+'/fails.zur','--json','--no-cache',*vm)
+    try: t=json.loads(x.stdout)['tests']
+    except Exception: return False,'fails',x.stdout+x.stderr
+    bad=[f"{a['name']}: {a['message'] or 'passed'}" for a in t if a['ok'] or a['name'].split(' => ')[1] not in a['message']]
+    return not bad,f'{len(t)} expected failures {vm}','\n'.join(bad)
+def error(l):
+    n,code,src=l.rstrip('\n').split('|',2); f=tempfile.NamedTemporaryFile('w',suffix='.zur',delete=False,encoding='utf8'); f.write(src); f.close()
+    x=r('check','--json',f.name); os.unlink(f.name)
+    try: e=json.loads(x.stdout)['errors']
+    except Exception: return False,'error: '+n,x.stdout+x.stderr
+    return bool(e) and e[0]['code']==code,'error: '+n,json.dumps(e,ensure_ascii=False)
+with ThreadPoolExecutor(4) as ex:
+    fs=[ex.submit(core,'core'),ex.submit(core,'agents'),ex.submit(core,'lib'),ex.submit(script,'guide'),ex.submit(fmt,0),ex.submit(dbtest,0),ex.submit(script,'web'),ex.submit(fails,()),ex.submit(fails,('--vm',))]+[ex.submit(error,l) for l in open(H+'/errors/list.txt',encoding='utf8') if l.strip()]
+    R=[f.result() for f in fs]
+for ok,n,o in R:
+    if not ok: print('FAILED',n,'\n',o[:3000])
+print(sum(x[0] for x in R),'of',len(R),'checks passed'); sys.exit(not all(x[0] for x in R))

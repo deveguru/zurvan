@@ -1,0 +1,5 @@
+fn main() {
+    var w: Map<str, i64> = [:]
+    for i in 0..1000000 { let k = "k{i % 1000}"; w[k] = (w.get(k) ?? 0) + 1 }
+    print(w["k7"])
+}

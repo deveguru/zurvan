@@ -1,0 +1,2 @@
+fn fib(n: i64) -> i64 { if n < 2 { n } else { fib(n - 1).checked_add(fib(n - 2)).unwrap() } }
+fn main() { println!("{}", fib(std::hint::black_box(38))) }

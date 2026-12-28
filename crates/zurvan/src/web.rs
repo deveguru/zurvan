@@ -29,7 +29,7 @@ unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> { let mut v = unsafe { Vec::fro
 /// Takes the head of a program; 1 when it is right.
 #[unsafe(no_mangle)] pub extern "C" fn z_load(p: *mut u8, n: usize) -> u32 {
     let Ok(h) = serde_json::from_slice::<Head>(&unsafe { taken(p, n) }) else { return 0 }; let prog = Box::new(h.prog); let strs = zurvan_core::Fixed::new(prog.strs.iter().map(|s| s.as_str()));
-    let f = h.names.into_iter().map(|n| { let f = crate::rt::TABLE.iter().find(|x| x.0 == n).map(|x| x.1); (n, f) }).collect(); unsafe { PAGE = Some(Page { prog, strs, f, buf: vec![0; h.room + 1], c: None, live: None, out: vec![] }) } let g = page(); g.c = Some(Ctx::new(&g.prog, g.strs.all.as_ptr(), call, std::ptr::null())); g.c.as_mut().unwrap().limit = 96 << 10; /* the stack of the runtime ends at address 0 */ 1
+    let f = h.names.into_iter().map(|n| { let f = crate::rt::TABLE.iter().find(|x| x.0 == n).map(|x| x.1); (n, f) }).collect(); unsafe { PAGE = Some(Page { prog, strs, f, buf: vec![0; h.room + 1], c: None, live: None, out: vec![] }) } let g = page(); g.c = Some(Ctx::new(&g.prog, g.strs.all.as_ptr(), call, std::ptr::null())); g.c.as_mut().unwrap().floor = 96 << 10; /* the stack of the runtime ends at address 0 */ 1
 }
 #[unsafe(no_mangle)] pub extern "C" fn z_ctx() -> *const Ctx { &**page().c.as_ref().unwrap() }
 #[unsafe(no_mangle)] pub extern "C" fn z_strs() -> *const u64 { page().strs.all.as_ptr() }
@@ -39,7 +39,7 @@ unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> { let mut v = unsafe { Vec::fro
 fn give(s: String) -> usize { let g = page(); g.out = s.into_bytes(); g.out.len() }
 
 // ---- what the code of the program calls
-#[unsafe(no_mangle)] pub extern "C" fn z_rt(f: u32, n: usize, site: u32) -> u64 { let g = page(); let c = c(); c.site = site; let a: Vec<u64>; let mut few = [0u64; 8]; let a = if n <= 8 { few[..n].copy_from_slice(&g.buf[..n]); &few[..n] } else { a = g.buf[..n].to_vec(); &a[..] }; let (name, f) = &g.f[f as usize]; match f { Some(f) => { let r = f(c, a); c.after(); r } None => c.fail(format!("`{name}` does not work in a web page")) } }
+#[unsafe(no_mangle)] pub extern "C" fn z_rt(f: u32, n: usize, site: u32) -> u64 { let g = page(); let c = c(); c.site = site; let a: Vec<u64>; let mut few = [0u64; 8]; let a = if n <= 8 { few[..n].copy_from_slice(&g.buf[..n]); &few[..n] } else { a = g.buf[..n].to_vec(); &a[..] }; let (name, f) = &g.f[f as usize]; match f { Some(f) => c.native(*f, a) None => c.fail(format!("`{name}` does not work in a web page")) } }
 #[unsafe(no_mangle)] pub extern "C" fn z_new(tag: u32, mask: u64, n: usize) -> u64 { c().h.rec(tag, mask, &page().buf[..n]) }
 #[unsafe(no_mangle)] pub extern "C" fn z_end(v: u64) { c().h.end(v) }
 #[unsafe(no_mangle)] pub extern "C" fn z_uniq(v: u64) -> u64 { c().h.uniq(v) }

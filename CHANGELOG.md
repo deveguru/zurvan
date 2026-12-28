@@ -1,5 +1,9 @@
 # What is new
 
+## 0.5.1 — 28 December 2026
+
+- `zurvan test --both` could crash at the very end, after all results, when a test had given up a task: the program was freed while that task still looked at it. This is the first published build of 0.5.
+
 ## 0.5.0 — 28 December 2026
 
 **Zurvan has its own compiler.** Cranelift is gone. The optimizer, the x86-64 code generator and the WebAssembly generator are our own, and built programs carry finished machine code.

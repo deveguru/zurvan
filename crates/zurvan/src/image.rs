@@ -4,16 +4,16 @@ use crate::{exec::Exec, ir::*, opt, rt, run::{Engine, Loaded}, x64::{self, Code}
 use serde::{Deserialize, Serialize};
 use std::{io::{Read, Seek, SeekFrom, Write}, path::Path};
 const MARK: &[u8; 16] = b"ZURVAN-PROGRAM-2"; const TAIL: u64 = 40;
-#[derive(Serialize, Deserialize)] struct Head { made_by: String, at: Vec<u32>, enter: u32, prog: IProg }
+#[derive(Serialize, Deserialize)] struct Head { made_by: String, at: Vec<u32>, ways: Vec<u32>, prog: IProg }
 
 /// Machine code knows places inside the runtime, so both must come from the same version.
-fn fingerprint() -> String { use sha2::Digest; let mut h = sha2::Sha256::new(); for x in rt::TABLE.iter() { h.update(x.0); h.update([0]) } h.update(format!("{:?}", [rt::C_TRAP, rt::C_LIMIT, rt::C_TABLE, rt::C_OUT, rt::C_STRS, rt::C_STOP, rt::C_NOW, rt::C_HELP, rt::C_MORE, rt::P_FREE, rt::P_USED])); format!("{} {}", env!("CARGO_PKG_VERSION"), crate::native::hex(&h.finalize()[..8])) }
+fn fingerprint() -> String { use sha2::Digest; let mut h = sha2::Sha256::new(); for x in rt::TABLE.iter() { h.update(x.0); h.update([0]) } h.update(format!("{:?}", [rt::C_TRAP, rt::C_LIMIT, rt::C_TABLE, rt::C_OUT, rt::C_STRS, rt::C_POKE, rt::C_NATIVE, rt::C_SP, rt::C_PARKED, rt::C_GO, rt::C_ENTRY, rt::C_RESULT, rt::C_REAL, rt::C_NOW, rt::C_HELP, rt::C_MORE, rt::P_FREE, rt::P_USED])); format!("{} {}", env!("CARGO_PKG_VERSION"), crate::native::hex(&h.finalize()[..8])) }
 /// The runtime `base` with the program at its end.
 pub fn write(mut base: Vec<u8>, mut p: IProg) -> Result<Vec<u8>, String> {
     p.tests.clear(); let keep = opt::used(&p); for (f, k) in p.fns.iter_mut().zip(&keep) { if !k { f.blocks.clear() } }
     let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::default()); let slow = z.write_all(&serde_json::to_vec(&p).map_err(|e| e.to_string())?).and_then(|_| z.finish()).map_err(|e| e.to_string())?;
     opt::optimize(&mut p); let keep = opt::used(&p); let c = x64::compile(&p, &keep)?; for f in &mut p.fns { f.blocks.clear() }
-    let head = serde_json::to_vec(&Head { made_by: fingerprint(), at: c.at, enter: c.enter, prog: p }).map_err(|e| e.to_string())?;
+    let head = serde_json::to_vec(&Head { made_by: fingerprint(), at: c.at, ways: c.ways, prog: p }).map_err(|e| e.to_string())?;
     let sizes = [c.bytes.len(), slow.len(), head.len()]; base.extend(c.bytes); base.extend(slow); base.extend(head); for n in sizes { base.extend((n as u64).to_le_bytes()) } base.extend(MARK); Ok(base)
 }
 /// The program inside a file; `None` when it is the language itself.
@@ -23,7 +23,7 @@ pub fn read(p: &Path) -> Option<Result<Loaded, String>> {
     let mut part = |back: u64, len: u64| -> Result<Vec<u8>, String> { let mut b = vec![0; len as usize]; f.seek(SeekFrom::Start(n - TAIL - back)).and_then(|_| f.read_exact(&mut b)).map_err(|e| e.to_string())?; Ok(b) };
     Some((|| {
         let h: Head = serde_json::from_slice(&part(head, head)?).map_err(|_| "this program file is damaged".to_string())?; if h.made_by != fingerprint() { return Err("this program was built for another version of Zurvan; build it again".into()) }
-        let c = Code { bytes: part(all, code)?, at: h.at, enter: h.enter }; if let Some(x) = Exec::new(&c) { return Ok(Loaded::ready(h.prog, x)) }
+        let c = Code { bytes: part(all, code)?, at: h.at, ways: h.ways }; if let Some(x) = Exec::new(&c) { return Ok(Loaded::ready(h.prog, x)) }
         let mut s = vec![]; flate2::read::GzDecoder::new(&part(slow + head, slow)?[..]).read_to_end(&mut s).map_err(|e| e.to_string())?; Loaded::new(serde_json::from_slice(&s).map_err(|e| e.to_string())?, Engine::Vm)
     })())
 }

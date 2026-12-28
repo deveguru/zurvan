@@ -9,22 +9,28 @@ use std::collections::HashMap;
 use zurvan_core::{O_CAP, O_FIELDS, O_LEN, O_PTR, O_TAG, class, ek, rec_head, rec_size, width};
 
 /// Machine code, where every function starts in it (`NONE` for functions that nobody calls), and the way in from outside.
-#[derive(Clone, Default)] pub struct Code { pub bytes: Vec<u8>, pub at: Vec<u32>, pub enter: u32 }
+#[derive(Clone, Default)] pub struct Code { pub bytes: Vec<u8>, pub at: Vec<u32>, /** the way in, into a light task, its first step, and the ways to the built-in functions */ pub ways: Vec<u32> }
 pub const NONE: u32 = u32::MAX;
 // what machine code calls, by its place in `Ctx::help`
-const H_RT: usize = 0; const H_NEW: usize = 1; const H_END: usize = 2; const H_UNIQ: usize = 3; const H_PUSH: usize = 4; const H_TRAP: usize = 5; const H_REM: usize = 6;
-pub const HELP: [*const (); 7] = [h_rt as *const (), h_new as *const (), h_end as *const (), h_uniq as *const (), h_push as *const (), h_trap as *const (), h_rem as *const ()];
+const H_RT: usize = 0; const H_NEW: usize = 1; const H_END: usize = 2; const H_UNIQ: usize = 3; const H_PUSH: usize = 4; const H_TRAP: usize = 5; const H_REM: usize = 6; const H_POKE: usize = 7;
+pub const W_ENTER: usize = 0; pub const W_RESUME: usize = 1; pub const W_START: usize = 2; pub const W_HELP: usize = 3;
+pub const HELP: [*const (); HELPS] = [h_rt as *const (), h_new as *const (), h_end as *const (), h_uniq as *const (), h_push as *const (), h_trap as *const (), h_rem as *const (), h_poke as *const ()];
 fn args<'a>(a: *const u64, n: u64) -> &'a [u64] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(a, n as usize) } } }
-extern "sysv64" fn h_rt(c: &mut Ctx, f: u64, a: *const u64, n: u64, s: u64) -> u64 { c.site = s as u32; let r = TABLE[f as usize].1(c, args(a, n)); c.after(); r }
+extern "sysv64" fn h_rt(c: &mut Ctx, f: u64, a: *const u64, n: u64, s: u64) -> u64 { c.site = s as u32; c.native(TABLE[f as usize].1, args(a, n)) }
+/// Somebody poked, or (`deep`) the stack is used up.
+extern "sysv64" fn h_poke(c: &mut Ctx, deep: u64) {
+    use std::sync::atomic::Ordering::SeqCst; if c.poke.swap(0, SeqCst) != 0 { let at = c.floor; c.deepest(at); if c.cancelled() { c.fail("cancelled"); } else if c.native != 0 { c.parked = crate::wait::ROOM } return }
+    if deep == 0 { return } let s = c.stack as *const crate::stacks::Stack; if !s.is_null() && unsafe { (*s).more() } { let at = unsafe { (*s).limit() }; c.deepest(at) } else { c.fail(TOO_DEEP); }
+}
 extern "sysv64" fn h_new(c: &mut Ctx, tag: u64, mask: u64, a: *const u64, n: u64) -> u64 { c.rec(tag as u32, mask, args(a, n)) }
 extern "sysv64" fn h_end(c: &mut Ctx, v: u64) { c.h.end(v) }
 extern "sysv64" fn h_uniq(c: &mut Ctx, v: u64) -> u64 { c.h.uniq(v) }
 extern "sysv64" fn h_push(c: &mut Ctx, l: u64, v: u64) { c.h.push(l, v) }
 extern "sysv64" fn h_rem(_: &mut Ctx, a: u64, b: u64) -> u64 { (f64::from_bits(a) % f64::from_bits(b)).to_bits() }
-const T_RANGE: u32 = 0; const T_OVER: u32 = 1; const T_ZERO: u32 = 2; const T_CONV: u32 = 3; const T_DEEP: u32 = 4; const T_STOP: u32 = 5;
+const T_RANGE: u32 = 0; const T_OVER: u32 = 1; const T_ZERO: u32 = 2; const T_CONV: u32 = 3; 
 extern "sysv64" fn h_trap(c: &mut Ctx, why: u64, x: u64, y: u64, k: u64, s: u64) {
-    let nk = |k: u64| if k == 8 { NK::F } else { NK::I(IK::ALL[k as usize].0) }; if (why as u32) < T_DEEP { c.site = s as u32 }
-    match why as u32 { T_RANGE => { vm::out_of_range(c, x, y as usize); } T_OVER => { c.fail(vm::overflow(IK::ALL[k as usize].0)); } T_ZERO => { c.fail("division by zero"); } T_CONV => { let m = vm::conv(nk(k >> 8), nk(k & 255), x).err().unwrap_or("conversion error".into()); c.fail(m); } T_DEEP => { c.fail(TOO_DEEP); } _ => { c.fail("cancelled"); } }
+    let nk = |k: u64| if k == 8 { NK::F } else { NK::I(IK::ALL[k as usize].0) }; c.site = s as u32;
+    match why as u32 { T_RANGE => { vm::out_of_range(c, x, y as usize); } T_OVER => { c.fail(vm::overflow(IK::ALL[k as usize].0)); } T_ZERO => { c.fail("division by zero"); } _ => { let m = vm::conv(nk(k >> 8), nk(k & 255), x).err().unwrap_or("conversion error".into()); c.fail(m); } }
 }
 fn kn(k: NK) -> i64 { match k { NK::F => 8, NK::I(k) => IK::ALL.iter().position(|x| x.0 == k).unwrap() as i64 } }
 
@@ -84,13 +90,32 @@ pub fn compile(p: &IProg, keep: &[bool]) -> Result<Code, String> {
     let mut a = Asm { b: vec![], labels: vec![], fix: vec![], calls: vec![], pool: vec![], pfix: vec![], tables: vec![] };
     // the way in: (task, function, arguments) as every system-V function gets them
     for r in [BX, BP, 12, 13, 14, 15] { push(&mut a, r) } a.alu_i(5, true, M::R(SP), 8); a.mov(CTX, DI); a.mov(AX, SI); a.mov(BX, DX); for (i, r) in PASS.iter().enumerate() { a.load(*r, M::B(BX, 8 * i as i32)) } a.b.extend([0xFF, 0xD0]); a.alu_i(0, true, M::R(SP), 8); for r in [15, 14, 13, 12, BP, BX] { pop(&mut a, r) } a.b.push(0xC3);
-    let mut at = vec![NONE; p.fns.len()]; let mut calls = vec![];
+    let ways = ways(&mut a); let mut at = vec![NONE; p.fns.len()]; let mut calls = vec![];
     for (i, f) in p.fns.iter().enumerate() {
         if !keep[i] { continue } if f.params as usize > PASS.len() + MORE { return Err(format!("{}: too many parameters", f.name)) }
         while a.b.len() % 16 != 0 { a.b.push(0xCC) } at[i] = a.b.len() as u32; Gen::new(f, &mut a).run(); calls.append(&mut a.calls);
     }
     for (pos, f) in calls { let d = at[f as usize] as i64 - (pos as i64 + 4); a.b[pos..pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) }
-    Ok(Code { bytes: a.b, at, enter: 0 })
+    Ok(Code { bytes: a.b, at, ways })
+}
+/// The ways between the two stacks. A built-in function always runs on the big stack of the thread; when it has to wait, the
+/// task leaves from its own small stack, and calls the function again when it is woken.
+fn ways(a: &mut Asm) -> Vec<u32> {
+    let kept = [BX, BP, 12, 13, 14]; let mut w = vec![0]; let ctx = |o: i32| M::B(CTX, o); let begin = |a: &mut Asm| { while a.b.len() % 16 != 0 { a.b.push(0xCC) } a.b.len() as u32 };
+    // into a task (its memory in DI), from a thread
+    w.push(begin(a)); for r in [BX, BP, 12, 13, 14, 15] { push(a, r) } a.alu_i(5, true, M::R(SP), 8); a.mov(CTX, DI); a.store(SP, ctx(C_NATIVE)); a.load(SP, ctx(C_SP)); for r in kept.iter().rev() { pop(a, *r) } a.b.push(0xC3);
+    // out of a task, to the thread that runs it
+    let out = begin(a) as usize; for r in kept { push(a, r) } a.store(SP, ctx(C_SP)); a.load(SP, ctx(C_NATIVE)); a.alu_i(0, true, M::R(SP), 8); for r in [15, 14, 13, 12, BP, BX] { pop(a, r) } a.b.push(0xC3);
+    let leave = |a: &mut Asm| { a.b.push(0xE8); let d = out as i64 - (a.b.len() as i64 + 4); a.i32(d as i32) };
+    // the first step: calls what `entry` says, gives the result, and waits for the next call
+    let start = begin(a); for (i, r) in PASS.iter().enumerate() { a.load(*r, ctx(C_GO + 8 * i as i32)) } a.op(0, false, &[0xFF], 2, ctx(C_ENTRY), false); a.store(AX, ctx(C_RESULT)); a.q(0xC7, 0, ctx(C_PARKED)); a.i32(crate::wait::DONE as i32); leave(a); a.b.push(0xE9); let d = start as i64 - (a.b.len() as i64 + 4); a.i32(d as i32); w.push(start);
+    for h in 0..HELPS {
+        w.push(begin(a)); a.alu_i(7, true, ctx(C_NATIVE), 0); a.b.extend([0x75, 0]); let j = a.b.len(); a.op(0, false, &[0xFF], 4, ctx(C_REAL + 8 * h as i32), false); a.b[j - 1] = (a.b.len() - j) as u8;
+        let again = h == H_RT; let waits = again || h == H_POKE; push(a, BX); if again { for r in [SI, DX, CX, 8] { push(a, r) } }
+        let top = a.b.len(); if again { for (i, r) in [8, CX, DX, SI].iter().enumerate() { a.load(*r, M::B(SP, 8 * i as i32)) } a.mov(DI, CTX) } a.mov(BX, SP); a.load(SP, ctx(C_NATIVE)); a.op(0, false, &[0xFF], 2, ctx(C_REAL + 8 * h as i32), false); a.mov(SP, BX);
+        if waits { a.alu_i(7, true, ctx(C_PARKED), 0); a.b.extend([0x74, 0]); let j = a.b.len(); leave(a); if again { a.b.push(0xE9); let d = top as i64 - (a.b.len() as i64 + 4); a.i32(d as i32) } a.b[j - 1] = (a.b.len() - j) as u8 }
+        if again { a.alu_i(0, true, M::R(SP), 32) } pop(a, BX); a.b.push(0xC3)
+    } w
 }
 fn push(a: &mut Asm, r: u8) { if r >= 8 { a.b.push(0x41) } a.b.push(0x50 | r & 7) }
 fn pop(a: &mut Asm, r: u8) { if r >= 8 { a.b.push(0x41) } a.b.push(0x58 | r & 7) }
@@ -101,6 +126,8 @@ fn join(a: &Seg, b: &Seg) -> Seg { let mut v: Seg = Vec::with_capacity(a.len() +
 
 /// Something that stands behind the function.
 enum Late { Trap(u32, u32, L, L, i64, Site), Slow { from: u32, back: u32, live: Vec<(L, u32)>, call: usize, a: Vec<(L, L)>, buf: Vec<L>, extra: Vec<(u8, i64)>, to: Option<L> } }
+/// A function with more than this on the stack looks for room itself, the others live from the spare part.
+const WIDE: i32 = 1 << 10;
 struct Gen<'a> { f: &'a IFn, a: &'a mut Asm, loc: Vec<L>, order: Vec<u32>, start: Vec<u32>, depth: Vec<u32>, seg: Vec<Seg>, up: Vec<u32>, home: HashMap<u32, u32>, slots: Vec<Seg>, late: Vec<Late>, saved: Vec<u8>, buf: u32, frame: i32, leaf: bool, fused: Vec<bool>, blk: Vec<u32>, out: u32, uses: Vec<u32>, keep: HashMap<u32, Vec<(L, u32)>>, to: Vec<u32> }
 fn real_call(i: &I) -> bool { matches!(i, I::Call(..) | I::CallV(..) | I::Rt(..) | I::Pack(_) | I::Arith(Op::Rem, NK::F, ..)) }
 /// Whether it needs DX for itself.
@@ -163,7 +190,7 @@ impl<'a> Gen<'a> {
     fn slot(&mut self, s: &Seg) -> u32 { for (i, b) in self.slots.iter_mut().enumerate().take(200) { if !meet(b, s) { *b = join(b, s); return i as u32 } } self.slots.push(s.clone()); self.slots.len() as u32 - 1 }
     /// For every instruction that calls something: the registers that the call would destroy although they are needed later.
     fn spare(&mut self) {
-        let mut at: Vec<u32> = vec![]; for b in &self.order { for (k, i) in self.f.blocks[*b as usize].iter().enumerate() { if real_call(i) || matches!(i, I::Drop(..) | I::Uniq(..) | I::New(..) | I::Push(..)) { at.push(self.start[*b as usize] + k as u32) } } } at.sort_unstable();
+        let mut at: Vec<u32> = vec![]; for b in &self.order { for (k, i) in self.f.blocks[*b as usize].iter().enumerate() { if real_call(i) || matches!(i, I::Drop(..) | I::Uniq(..) | I::New(..) | I::Push(..) | I::Poll) { at.push(self.start[*b as usize] + k as u32) } } } at.sort_unstable();
         let mut hs: Vec<_> = self.home.iter().map(|x| (*x.0, *x.1)).collect(); hs.sort_unstable();
         for (v, s) in hs { let l = self.loc[v as usize]; if matches!(l, L::S(_)) { continue } for (a, e) in &self.seg[v as usize] { let i = at.partition_point(|k| 2 * k < *a); for k in at[i..].iter().take_while(|k| 2 * **k + 1 < *e) { self.keep.entry(*k).or_default().push((l, s)) } } }
     }
@@ -208,7 +235,7 @@ impl<'a> Gen<'a> {
         // calls want the stack at a multiple of 16; the return address is there already
         let mut words = self.buf + self.slots.len() as u32; if (words + self.saved.len() as u32) % 2 == 0 { words += 1 } self.frame = 8 * words as i32;
         self.blk = f.blocks.iter().map(|_| self.a.label()).collect(); self.out = self.a.label(); let deep = self.a.label();
-        if !self.leaf { self.a.alu(7, true, SP, M::B(CTX, C_LIMIT)); self.a.jc(B, deep) }
+        let look = !self.leaf || self.frame > WIDE; let first = self.a.label(); self.a.here(first); if look { if self.frame > WIDE { self.a.q(0x8D, AX, M::B(SP, -self.frame)); self.a.alu(7, true, AX, M::B(CTX, C_LIMIT)) } else { self.a.alu(7, true, SP, M::B(CTX, C_LIMIT)) } self.a.jc(B, deep) }
         for r in self.saved.clone() { push(self.a, r) } self.a.alu_i(5, true, M::R(SP), self.frame); let mut k = 4096; while k < self.frame { self.a.alu_i(1, true, M::B(SP, self.frame - k), 0); k += 4096 }
         let mut mv = vec![]; for p in 0..f.params { let l = self.at(p); if self.uses[p as usize] == 0 || matches!(l, L::K(_)) { continue } match PASS.get(p as usize) { Some(r) => mv.push((l, L::R(*r))), None => {} } } self.puts(mv);
         for p in PASS.len() as u32..f.params { if self.uses[p as usize] == 0 { continue } let l = self.at(p); let m = M::B(CTX, C_MORE + 8 * (p as i32 - PASS.len() as i32)); match l { L::R(r) => self.a.load(r, m), l => { self.a.load(AX, m); self.put(l, L::R(AX)) } } }
@@ -226,12 +253,13 @@ impl<'a> Gen<'a> {
             Late::Trap(l, why, x, y, k, s) => { traps = true; self.a.here(l); if why == T_RANGE || why == T_CONV { self.puts(vec![(L::R(DX), x), (L::R(CX), y)].into_iter().filter(|m| m.0 != m.1).collect()) } self.a.imm(SI, why as i64); self.a.imm(8, k); if s != 0 { self.a.imm(9, s as i64) } self.a.jmp(trap) }
             Late::Slow { from, back, live, call, a, buf, extra, to } => {
                 self.a.here(from); self.save(&live); for (i, x) in buf.iter().enumerate() { let m = M::B(SP, 8 * i as i32); match x { L::R(r) => self.a.store(*r, m), x => { self.put(L::R(AX), *x); self.a.store(AX, m) } } }
-                self.puts(a); for (r, k) in extra { self.a.imm(r, k) } if call == H_NEW { self.a.mov(CX, SP) } self.a.mov(DI, CTX); self.a.help(call); self.back(&live); if let Some(t) = to { self.put(t, L::R(AX)) } self.a.jmp(back)
+                self.puts(a); for (r, k) in extra { self.a.imm(r, k) } if call == H_NEW { self.a.mov(CX, SP) } self.a.mov(DI, CTX); self.a.help(call); if call == H_POKE { self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); let o = self.out; self.a.jc(NE, o) } self.back(&live); if let Some(t) = to { self.put(t, L::R(AX)) } self.a.jmp(back)
             }
         } }
         if traps { self.a.here(trap); self.a.mov(DI, CTX); self.a.help(H_TRAP) }
         let out = self.out; self.a.here(out); self.a.alu_i(0, true, M::R(SP), self.frame); self.a.b.push(0xF9); for r in self.saved.clone().into_iter().rev() { pop(self.a, r) } self.a.b.push(0xC3);
-        if !self.leaf { self.a.here(deep); self.a.alu_i(5, true, M::R(SP), 8); self.a.imm(SI, T_DEEP as i64); self.a.mov(DI, CTX); self.a.help(H_TRAP); self.a.alu_i(0, true, M::R(SP), 8); self.a.b.extend([0xF9, 0xC3]) }
+        if look { // no room, or somebody poked: the parameters wait meanwhile
+            self.a.here(deep); for r in PASS { push(self.a, r) } self.a.imm(SI, 1); self.a.mov(DI, CTX); self.a.help(H_POKE); for r in PASS.iter().rev() { pop(self.a, *r) } self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); self.a.jc(E, first); self.a.b.extend([0xF9, 0xC3]) }
         // ---- numbers and jumps
         for (pos, l) in &self.a.fix { let d = self.a.labels[*l as usize] as i64 - (*pos as i64 + 4); debug_assert!(self.a.labels[*l as usize] != usize::MAX); self.a.b[*pos..*pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) }
         for (pos, base, l) in std::mem::take(&mut self.a.tables) { let d = self.a.labels[l as usize] as i64 - base as i64; self.a.b[pos..pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) }
@@ -410,7 +438,7 @@ impl<'a> Gen<'a> {
             }
             I::Pack(p) => self.pack(p, k),
             I::Out(i, v) => self.write(*v, M::B(CTX, C_OUT + 8 * *i as i32), ek::W8), I::In(d, i) => self.read(*d, M::B(CTX, C_OUT + 8 * *i as i32), ek::W8),
-            I::Poll => { self.a.load(AX, M::B(CTX, C_STOP)); self.a.op(0, false, &[0x80], 7, M::B(AX, 0), false); self.a.b.push(0); self.stop(T_STOP, NE, L::K(0), L::K(0), 0, 0) }
+            I::Poll => { let (from, back) = (self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); self.late.push(Late::Slow { from, back, live, call: H_POKE, a: vec![], buf: vec![], extra: vec![(SI, 0)], to: None }); self.a.op(0, false, &[0x80], 7, M::B(CTX, C_POKE), false); self.a.b.push(0); self.a.jc(NE, from); self.a.here(back) }
             I::Jmp(t) => { let t = self.to[*t as usize]; if t != after { let l = self.blk[t as usize]; self.a.jmp(l) } }
             I::Br(x, y, n) => { if self.fused[*x as usize] { return } match self.at(*x) { L::R(r) => self.a.test(r), l => { self.put(L::R(AX), l); self.a.test(AX) } } self.go(C::One(NE), *y, *n, after) }
             I::Ret(v) => { let l = self.at(*v); self.put(L::R(AX), l); self.a.alu_i(0, true, M::R(SP), self.frame); for r in self.saved.clone().into_iter().rev() { pop(self.a, r) } self.a.b.push(0xC3) }

@@ -1,43 +1,61 @@
 //! The services around the core: what a running program has (memory, output, mocks, limits), JSON, and the table of
 //! built-in functions. Both engines use exactly this code. Memory and values themselves are in the crate `zurvan-core`.
-use crate::{host, ir::*};
+use crate::{host, ir::*, wait::*};
+use std::sync::{Arc, atomic::{AtomicU64, AtomicU8, Ordering::SeqCst}};
 use std::{io::Write as _, mem::offset_of};
 pub use zurvan_core::{Heap, IK, Key, P, ascii, at, data, dup, elems, fields, heap, here, items, key, len, map_len, pairs, peek, poke, raw, set_at, tag, text};
 use zurvan_core::{Page, View, ek, obj};
 
 #[repr(C)] pub struct Ctx {
-    pub trap: u64, pub limit: u64, pub table: *const *const u8, pub out: [u64; 8], pub strs: *const u64, pub stop: *const std::sync::atomic::AtomicBool,
+    pub trap: u64, pub limit: AtomicU64, pub table: *const *const u8, pub out: [u64; 8], pub strs: *const u64,
+    /// Not 0: somebody wants this task to stop or to make room. Loops look at it.
+    pub poke: AtomicU8,
+    /// Light tasks: the big stack of the thread (0: this is no light task), the place on the own stack, why it left (`wait.rs`), the next call and its result.
+    pub native: u64, pub sp: u64, pub parked: u64, pub go: [u64; 7], pub entry: *const u8, pub result: u64,
     /// What machine code calls, and room for the parameters that do not fit in registers.
-    pub help: [*const (); 7], pub more: [u64; MORE],
+    pub help: [*const (); HELPS], pub real: [*const (); HELPS], pub more: [u64; MORE],
     pub h: Heap, pub prog: *const IProg, pub msg: String, pub site: u32,
-    pub call: fn(&mut Ctx, u32, &[u64]) -> u64, pub engine: *const (), pub prov: Vec<Vec<u64>>, pub prov_stack: Vec<usize>, pub capture: Option<String>, buf: Vec<u8>, pub args: Vec<String>, rng: u64, deep: std::cell::Cell<bool>, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>, pub plain: bool, lenient: bool, scratch: String,
+    pub call: fn(&mut Ctx, u32, &[u64]) -> u64, pub engine: *const (), pub prov: Vec<Vec<u64>>, pub prov_stack: Vec<usize>, pub capture: Option<String>, buf: Vec<u8>, pub args: Vec<String>, rng: u64, deep: std::cell::Cell<bool>, stop: Arc<Stop>, pub plain: bool, lenient: bool, scratch: String,
+    /// How far down the stack may go; `limit` is the same, unless somebody poked. `native_floor`: the same for the big stack.
+    pub floor: u64, pub native_floor: u64, pub stack: *const (), pub waker: Option<Waker>, bell: Option<Arc<Bell>>, pub op: Option<Box<dyn std::any::Any + Send>>,
+    /// A database connection that belongs to this task, because a transaction is open or because the task has a thread of its own.
+    pub db: Option<Box<dyn std::any::Any + Send>>,
 }
+unsafe impl Send for Ctx {}
+impl Drop for Ctx { fn drop(&mut self) { self.stop.leave(self); } }
+pub const HELPS: usize = 8;
 /// Where machine code finds things.
-pub const C_TRAP: i32 = offset_of!(Ctx, trap) as i32; pub const C_LIMIT: i32 = offset_of!(Ctx, limit) as i32; pub const C_TABLE: i32 = offset_of!(Ctx, table) as i32; pub const C_OUT: i32 = offset_of!(Ctx, out) as i32; pub const C_STRS: i32 = offset_of!(Ctx, strs) as i32; pub const C_STOP: i32 = offset_of!(Ctx, stop) as i32;
+pub const C_TRAP: i32 = offset_of!(Ctx, trap) as i32; pub const C_LIMIT: i32 = offset_of!(Ctx, limit) as i32; pub const C_TABLE: i32 = offset_of!(Ctx, table) as i32; pub const C_OUT: i32 = offset_of!(Ctx, out) as i32; pub const C_STRS: i32 = offset_of!(Ctx, strs) as i32; pub const C_POKE: i32 = offset_of!(Ctx, poke) as i32; pub const C_NATIVE: i32 = offset_of!(Ctx, native) as i32; pub const C_SP: i32 = offset_of!(Ctx, sp) as i32; pub const C_PARKED: i32 = offset_of!(Ctx, parked) as i32; pub const C_GO: i32 = offset_of!(Ctx, go) as i32; pub const C_ENTRY: i32 = offset_of!(Ctx, entry) as i32; pub const C_RESULT: i32 = offset_of!(Ctx, result) as i32; pub const C_REAL: i32 = offset_of!(Ctx, real) as i32;
 pub const C_NOW: i32 = (offset_of!(Ctx, h) + offset_of!(Heap, now)) as i32; pub const P_FREE: i32 = offset_of!(Page, free) as i32; pub const P_USED: i32 = offset_of!(Page, used) as i32;
 pub const MORE: usize = 64; pub const C_HELP: i32 = offset_of!(Ctx, help) as i32; pub const C_MORE: i32 = offset_of!(Ctx, more) as i32;
-#[cfg(not(target_arch = "wasm32"))] use crate::x64::HELP; #[cfg(target_arch = "wasm32")] const HELP: [*const (); 7] = [std::ptr::null(); 7];
+#[cfg(not(target_arch = "wasm32"))] use crate::x64::HELP; #[cfg(target_arch = "wasm32")] const HELP: [*const (); HELPS] = [std::ptr::null(); HELPS];
 pub const TOO_DEEP: &str = "too many nested calls (does a function call itself without end?)";
 fn random() -> u64 { host::number() }
 
 impl Ctx {
     pub fn new(prog: &IProg, strs: *const u64, call: fn(&mut Ctx, u32, &[u64]) -> u64, engine: *const ()) -> Box<Ctx> {
-        let mut c = Box::new(Ctx { trap: 0, limit: 0, deep: false.into(), cancel: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, stop: std::ptr::null(), help: HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![vec![]; prog.ops.len()], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
-        c.set_cancel(Default::default()); c
+        let mut c = Box::new(Ctx { trap: 0, limit: 0.into(), poke: 0.into(), native: 0, sp: 0, parked: 0, go: [0; 7], entry: std::ptr::null(), result: 0, floor: 0, native_floor: 0, stack: std::ptr::null(), waker: None, bell: None, op: None, db: None, deep: false.into(), stop: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, help: HELP, real: HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
+        c.limit = 0.into(); c
     }
     /// Frees everything of the last run, whatever state it stopped in.
-    pub fn reset(&mut self) { self.h.clear(); self.trap = 0; self.deep.set(false); self.msg.clear(); self.prov.iter_mut().for_each(|p| p.clear()); self.prov_stack.clear() }
+    pub fn reset(&mut self) { self.h.clear(); self.trap = 0; self.deep.set(false); self.msg.clear(); self.prov.iter_mut().for_each(|p| p.clear()); self.prov_stack.clear(); self.op = None; self.parked = 0 }
     /// Pieces of memory still in use.
     pub fn leaked(&self) -> i64 { self.h.live() }
     /// Calls may use `size` bytes of stack from here on; a part stays free for the built-in functions.
-    pub fn stack(&mut self, size: usize) { self.limit = here() - size as u64 + (size as u64 / 8).min(1 << 20) }
+    pub fn stack(&mut self, size: usize) { self.deepest(here() - size as u64 + (size as u64 / 8).min(1 << 20)) }
+    pub fn deepest(&mut self, at: u64) { self.floor = at; self.limit.store(at, SeqCst); if self.poke.load(SeqCst) != 0 { self.limit.store(u64::MAX, SeqCst) } }
     /// True when a value is nested so deeply that following it would use up the stack.
-    pub fn low(&self) -> bool { let l = here() < self.limit; if l { self.deep.set(true) } l }
-    /// The flag that stops this run from outside.
-    pub fn set_cancel(&mut self, f: std::sync::Arc<std::sync::atomic::AtomicBool>) { self.stop = std::sync::Arc::as_ptr(&f); self.cancel = f }
-    pub fn cancel_flag(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> { self.cancel.clone() }
-    pub fn cancelled(&self) -> bool { self.cancel.load(std::sync::atomic::Ordering::Relaxed) }
-    pub fn after(&mut self) { if self.deep.get() { self.fail("the value is nested too deeply for this"); } if self.cancel.load(std::sync::atomic::Ordering::Relaxed) { self.fail("cancelled"); } }
+    pub fn low(&self) -> bool { let l = here() < self.deepest_native(); if l { self.deep.set(true) } l }
+    /// How others stop this run.
+    pub fn set_stop(&mut self, f: Arc<Stop>) { self.stop.leave(self); self.stop = f }
+    pub fn stop_flag(&self) -> Arc<Stop> { self.stop.clone() }
+    pub fn cancelled(&self) -> bool { self.stop.on() }
+    fn deepest_native(&self) -> u64 { if self.native == 0 { self.floor } else { self.native_floor } }
+    /// Who has to be woken when this task waits: the light task, or the bell of this thread.
+    pub fn waker(&mut self) -> Waker { if self.waker.is_none() { let b = Arc::new(Bell::default()); self.bell = Some(b.clone()); let w = Waker::new(b); self.waker = Some(w.clone()); let s = self.stop.clone(); s.join(self, w) } self.waker.clone().unwrap() }
+    /// Runs a built-in function; a task with a thread of its own waits right here.
+    pub fn native(&mut self, f: F, a: &[u64]) -> u64 { loop { let r = f(self, a); if self.parked == 0 || self.native != 0 { if self.parked == 0 { self.after() } return r } self.parked = 0; if let Some(b) = &self.bell { b.clone().sleep() } } }
+    pub fn after(&mut self) { if self.deep.get() { self.fail("the value is nested too deeply for this"); } if self.cancelled() { self.fail("cancelled"); } }
     pub fn prog(&self) -> &'static IProg { unsafe { &*self.prog } }
     pub fn ty(&self, i: u64) -> &'static RT { &self.prog().types[i as usize] }
     pub fn fail(&mut self, m: impl Into<String>) -> u64 { if self.trap == 0 { self.trap = 1; self.msg = m.into(); } 0 }
@@ -53,7 +71,7 @@ impl Ctx {
     /// A list whose elements have the type `t`.
     pub fn typed(&mut self, t: u64, l: &[u64]) -> u64 { let t = self.ty(t); self.h.list_of(t.elem(), t.is_ref(), l) }
     pub fn release(&mut self, v: u64) { self.h.release(v) }
-    fn view(&self) -> View<'_> { View { types: &self.prog().types, heap: &self.h, limit: self.limit, deep: &self.deep } }
+    fn view(&self) -> View<'_> { View { types: &self.prog().types, heap: &self.h, limit: self.deepest_native(), deep: &self.deep } }
     pub fn show(&self, s: &mut String, v: u64, t: u32, top: bool) { self.view().show(s, v, t, top) }
     pub fn eq(&self, a: u64, b: u64, t: u32) -> bool { self.view().eq(a, b, t) }
     fn order(&self, a: u64, b: u64, t: u64) -> std::cmp::Ordering { self.view().order(a, b, t as u32) }
@@ -143,10 +161,10 @@ const MATH: &[(&str, F)] = math!["f64.sqrt" f64::sqrt, "f64.floor" f64::floor, "
 
 pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| { #[cfg(not(target_arch = "wasm32"))] { [BASE, MATH, crate::svc::TABLE, crate::task::TABLE, crate::native::TABLE, crate::os::TABLE, crate::page::TABLE].concat() } #[cfg(target_arch = "wasm32")] { [BASE, MATH, crate::native::TABLE, crate::web::TABLE].concat() } });
 const BASE: &[(&str, F)] = &[
-    ("%provide", |c, a| { for p in a.chunks(2) { c.prov[p[0] as usize].push(p[1]); c.prov_stack.push(p[0] as usize) } 0 }),
+    ("%provide", |c, a| { if c.prov.is_empty() { c.prov = vec![vec![]; c.prog().ops.len()] } for p in a.chunks(2) { c.prov[p[0] as usize].push(p[1]); c.prov_stack.push(p[0] as usize) } 0 }),
     ("%unprovide", |c, a| { // the newest `provide` block: its operations are the ones on top
         let n = a[0] as usize; let ops = c.prov_order(n); for o in ops { let v = c.prov[o].pop().unwrap(); c.release(v) } 0 }),
-    ("%service", |c, a| match c.prov[a[0] as usize].last() { Some(1) => { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("`{n}` was used, but this `provide` does not define it")) } Some(v) => *v, None => 0 }),
+    ("%service", |c, a| match c.prov.get(a[0] as usize).and_then(|p| p.last()) { Some(1) => { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("`{n}` was used, but this `provide` does not define it")) } Some(v) => *v, None => 0 }),
     ("%missing", |c, a| { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("nothing provides `{n}` here")) }),
     ("%concat", |c, a| { let mut s = std::mem::take(&mut c.scratch); s.clear(); for p in a.chunks(2) { c.show(&mut s, p[0], p[1] as u32, true) } let r = if s.len() > 1 << 16 { return c.str(&s) } else { c.str(&s) }; c.scratch = s; r }),
     ("%list", |c, a| c.h.list_of((a[0] >> 1) as u8, a[0] & 1 != 0, &a[1..])),
@@ -202,7 +220,7 @@ const BASE: &[(&str, F)] = &[
     ("rows_", |c, a| { c.lenient = true; let r = serde_json::from_str(text(a[0])).map_err(|e| e.to_string()).and_then(|j| c.decode(&j, a[1] as u32)); c.lenient = false; let f = c.ty(a[1]).is_ref(); c.res(r, |_, v| (v, f)) }),
     ("Json.schema", |c, a| { let j = c.schema(a[1] as u32); c.str(&j.to_string()) }),
     ("Clock.now_ms", |_, _| host::now_ms()), 
-    #[cfg(not(target_arch = "wasm32"))] ("Clock.sleep_ms", |c, a| { c.flush(); let end = std::time::Instant::now() + std::time::Duration::from_millis((a[0] as i64).max(0) as u64); loop { let left = end.saturating_duration_since(std::time::Instant::now()); if left.is_zero() || c.cancel.load(std::sync::atomic::Ordering::Relaxed) { return 0 } std::thread::sleep(left.min(std::time::Duration::from_millis(20))) } }),
+    #[cfg(not(target_arch = "wasm32"))] ("Clock.sleep_ms", |c, a| { let ms = (a[0] as i64).max(0) as u64; c.waiting(|c| { let end = std::time::Instant::now() + std::time::Duration::from_millis(ms); let w = c.waker(); crate::sched::alarm(&w, end); end }, |_, end| if std::time::Instant::now() >= *end { Some(0) } else { None }) }),
     ("Random.int", |c, a| { let (x, y) = (a[0] as i64 as i128, a[1] as i64 as i128); if y < x { return c.fail("Random.int: the end is before the start") } (x + (c.rand() as i128) % (y - x + 1)) as i64 as u64 }), ("Random.float", |c, _| ((c.rand() >> 11) as f64 / (1u64 << 53) as f64).to_bits()),
     ("Env.get", |c, a| match std::env::var(text(a[0])) { Ok(v) => { let s = c.str(&v); c.some(s, true) } Err(_) => 1 }), ("Env.args", |c, _| { let a = c.args.clone(); c.strs(a.into_iter()) }),
     ("Console.read_line", |c, _| { c.flush(); let mut s = String::new(); match std::io::stdin().read_line(&mut s) { Ok(n) if n > 0 => { let s = c.str(s.trim_end_matches(['\n', '\r'])); c.some(s, true) } _ => 1 } }),

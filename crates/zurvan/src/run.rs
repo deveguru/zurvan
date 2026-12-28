@@ -37,7 +37,7 @@ impl Loaded {
     /// A program whose machine code is there already.
     pub fn ready(prog: IProg, x: exec::Exec) -> Loaded { let strs = zurvan_core::Fixed::new(prog.strs.iter().map(|s| s.as_str())); Loaded { prog, strs, code: Some(x) } }
     pub fn new(mut prog: IProg, e: Engine) -> Result<Loaded, String> { let strs = zurvan_core::Fixed::new(prog.strs.iter().map(|s| s.as_str())); let mut code = None; if e == Engine::Jit { let k = { opt::optimize(&mut prog); opt::used(&prog) }; code = exec::Exec::new(&x64::compile(&prog, &k)?) } Ok(Loaded { prog, strs, code }) }
-    pub fn ctx(&self) -> Box<Ctx> { let me = self as *const Loaded as *const (); match &self.code { Some(x) => { let mut c = Ctx::new(&self.prog, self.strs.all.as_ptr(), exec::call, me); c.table = x.table.as_ptr(); c } None => Ctx::new(&self.prog, self.strs.all.as_ptr(), vm::call, me) } }
+    pub fn ctx(&self) -> Box<Ctx> { let me = self as *const Loaded as *const (); match &self.code { Some(x) => { let mut c = Ctx::new(&self.prog, self.strs.all.as_ptr(), exec::call, me); x.equip(&mut c); c } None => Ctx::new(&self.prog, self.strs.all.as_ptr(), vm::call, me) } }
 }
 /// Deep programs need a deep stack; small machines and shared hosts may only allow a small one, so ask for less until it works.
 pub fn big_stack<R: Send>(f: impl FnOnce(usize) -> R + Send) -> R {

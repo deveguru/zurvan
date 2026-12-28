@@ -67,6 +67,8 @@ Time of the work itself, without starting the program; the fastest of several ru
 
 On these eight tests Zurvan needs on average (geometric mean) **0.76 times** the time of Rust; Node needs 1.37 times. Read that with care: these are small programs. Zurvan wins where memory or text maps matter (Rust uses the slower memory manager of Windows here, and a safer but slower hash), and loses up to 1.6 times in pure number work. Run them yourself: `python bench/run.py`.
 
+A built program is up in **2.2 ms** on Linux (an empty Rust program: 1.0, Node: 30), measured on GitHub's servers.
+
 ## In the browser
 
 `zurvan build app --target web -o out` makes a page. State goes in, a new state comes out:

@@ -245,9 +245,14 @@ test "the fastest wins and slow work is given up" needs { Clock } {
     assert race([|| { Clock.sleep_ms(3000); "slow" }, || { Clock.sleep_ms(10); "fast" }]) == "fast"
     assert within(30, || { Clock.sleep_ms(3000); 1 }) == None && within(5000, || 7) == Some(7)
     assert Clock.now_ms() - t0 < 2000
-    var runs = channel(10)
-    supervise(5, || { let _ = runs.send(1); if Clock.now_ms() % 2 == 0 { panic("odd luck") } }) catch e { print(e) }
-    assert runs.receive() == Some(1)
+    // two mistakes, then it works; and more mistakes than allowed are reported
+    let tries: Channel<i64> = channel(10)
+    for i in 1..=5 { assert tries.send(i) }
+    supervise(5, || { if (tries.receive() ?? 9) < 3 { panic("bad luck") } })?
+    assert tries.receive() == Some(4)
+    let said: Channel<str> = channel(1)
+    supervise(2, || { panic("always") }) catch e { let _ = said.send(e.message) }
+    assert (said.receive() ?? "").contains("always")
 }
 test "a loop that never ends can be stopped" {
     let done: Channel<i64> = channel(1)

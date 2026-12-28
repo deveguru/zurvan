@@ -5,6 +5,10 @@ H=os.path.dirname(os.path.abspath(__file__)); Z=sys.argv[1] if len(sys.argv)>1 e
 r=lambda *a:subprocess.run([Z,*a],capture_output=True,text=True,encoding='utf8')
 def core(f): x=r('test',f'{H}/{f}.zur','--both','--runs','300'); return x.returncode==0,f+' on both engines',x.stdout+x.stderr
 def mode(w): x=subprocess.run([Z,'test',f'{H}/core.zur','--both','--runs','100','--no-cache'],capture_output=True,text=True,encoding='utf8',env=dict(os.environ,ZURVAN_WITHOUT=w)); return x.returncode==0,'core without '+w,x.stdout+x.stderr
+def light(_):
+    try: x=subprocess.run([Z,'test',H+'/light.zur','--no-cache'],capture_output=True,text=True,encoding='utf8',timeout=90); return x.returncode==0,'light tasks',x.stdout+x.stderr+f' exit {x.returncode}'
+    except subprocess.TimeoutExpired as e: return False,'light tasks',f'not finished after 90 s {e.stdout}'
+def crowd(_): x=subprocess.run([sys.executable,H+"/crowd.py",Z],capture_output=True,text=True,encoding="utf8",timeout=90); return x.returncode==0,"crowd: "+x.stdout.strip(),x.stdout+x.stderr
 def built(_):
     # a new project, exactly as a person starts: made, tested, built, and the built file runs without the language
     d=tempfile.mkdtemp(); X='.exe' if os.name=='nt' else ''; a=r('new',d+'/hello'); b=r('test',d+'/hello'); c=r('build',d+'/hello','-o',d+'/app'+X); x=subprocess.run([d+'/app'+X],capture_output=True,text=True,encoding='utf8') if c.returncode==0 else c
@@ -36,7 +40,7 @@ def error(l):
     except Exception: return False,'error: '+n,x.stdout+x.stderr
     return bool(e) and e[0]['code']==code,'error: '+n,json.dumps(e,ensure_ascii=False)
 with ThreadPoolExecutor(4) as ex:
-    fs=[ex.submit(replay,0),ex.submit(examples,0),ex.submit(built,0),ex.submit(core,'core'),ex.submit(core,'agents'),ex.submit(core,'lib'),ex.submit(core,'science'),ex.submit(core,'formats'),ex.submit(core,'site'),ex.submit(core,'game'),ex.submit(script,'guide'),ex.submit(fmt,0),ex.submit(dbtest,0),ex.submit(script,'web'),ex.submit(script,'page'),ex.submit(script,'files'),ex.submit(fails,()),ex.submit(fails,('--vm',))]+[ex.submit(mode,w) for w in ('inline','thread','values','hoist','scalar','count','pack','alloc','push','uniq','switch','all')]+[ex.submit(error,l) for l in open(H+'/errors/list.txt',encoding='utf8') if l.strip()]
+    fs=[ex.submit(replay,0),ex.submit(examples,0),ex.submit(built,0),ex.submit(core,'core'),ex.submit(core,'agents'),ex.submit(core,'lib'),ex.submit(core,'science'),ex.submit(core,'formats'),ex.submit(core,'site'),ex.submit(core,'game'),ex.submit(light,0),ex.submit(crowd,0),ex.submit(script,'guide'),ex.submit(fmt,0),ex.submit(dbtest,0),ex.submit(script,'web'),ex.submit(script,'page'),ex.submit(script,'files'),ex.submit(fails,()),ex.submit(fails,('--vm',))]+[ex.submit(mode,w) for w in ('inline','thread','values','hoist','scalar','count','pack','alloc','push','uniq','switch','all')]+[ex.submit(error,l) for l in open(H+'/errors/list.txt',encoding='utf8') if l.strip()]
     R=[f.result() for f in fs]
 for ok,n,o in R:
     if not ok:

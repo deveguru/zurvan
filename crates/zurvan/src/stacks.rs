@@ -2,7 +2,7 @@
 //! system gives it page by page, on Windows a task asks for more when a function is called near the end (`more`).
 use std::sync::Mutex;
 const SLOTS: usize = 64; const WARM: usize = 256;
-#[cfg(windows)] const FIRST: usize = 16 << 10;
+#[cfg(windows)] const FIRST: usize = 8 << 10;
 /// Left free below the limit: for functions that call nothing, and for the way to the big stack.
 pub const SPARE: u64 = 4 << 10;
 struct Free { size: usize, list: Vec<usize> }
@@ -12,7 +12,9 @@ unsafe impl Send for Stack {}
 #[cfg(windows)] unsafe extern "system" { fn VirtualAlloc(at: *mut u8, size: usize, kind: u32, protect: u32) -> *mut u8; fn VirtualFree(at: *mut u8, size: usize, kind: u32) -> i32; }
 #[cfg(windows)] fn slab(size: usize) -> usize { unsafe { VirtualAlloc(std::ptr::null_mut(), size, 0x2000, 1) as usize } }
 #[cfg(windows)] fn commit(at: usize, size: usize) -> bool { unsafe { !VirtualAlloc(at as *mut u8, size, 0x1000, 4).is_null() } }
-#[cfg(unix)] fn slab(size: usize) -> usize { let p = unsafe { libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) }; if p == libc::MAP_FAILED { 0 } else { p as usize } }
+#[cfg(unix)] fn slab(size: usize) -> usize { let p = unsafe { libc::mmap(std::ptr::null_mut(), size, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE, -1, 0) }; if p == libc::MAP_FAILED { return 0 }
+    // else Linux may back the first touch of a stack with 2 MB at once
+    #[cfg(target_os = "linux")] unsafe { libc::madvise(p, size, libc::MADV_NOHUGEPAGE); } p as usize }
 impl Stack {
     pub fn new() -> Option<Stack> {
         let (at, size) = { let mut g = FREE.lock().unwrap(); loop { if let Some(a) = g.list.pop() { break (a, g.size) } let s = slab(g.size * SLOTS); if s != 0 { let z = g.size; g.list.extend((0..SLOTS).rev().map(|i| s + i * z)); continue } /* hosts that limit addresses: smaller stacks */ if g.size > 64 << 10 && !cfg!(windows) { g.size /= 4 } else { return None } } };

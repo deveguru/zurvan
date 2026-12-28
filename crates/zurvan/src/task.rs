@@ -1,64 +1,107 @@
-//! Work at the same time. Tasks share nothing: values are copied when they go in and when they come out,
-//! so two tasks can never spoil each other's data, and a mistake in one ends only that one.
-use crate::{rt::*, run::Loaded};
-use std::{collections::{HashMap, VecDeque}, sync::{Arc, Condvar, LazyLock, Mutex, atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::*}, mpsc}, time::{Duration, Instant}};
+//! Work at the same time. Tasks share nothing: values are copied when they go in and when they come out, so two tasks can
+//! never spoil each other's data, and a mistake in one ends only that one. Tasks are light (`sched.rs`); only the reference
+//! engine gives each a machine thread.
+use crate::{rt::*, run::Loaded, sched::{self, Next}, wait::*};
+use std::{collections::{BTreeMap, HashMap, VecDeque}, sync::{Arc, LazyLock, Mutex, atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering::*}}, time::{Duration, Instant}};
 const STACK: usize = 8 << 20;
 static NEXT: AtomicI64 = AtomicI64::new(1);
 
-fn pack(c: &Ctx, v: u64) -> P { c.pack(v) }
-fn unpack(c: &mut Ctx, p: &P) -> u64 { c.h.unpack(p) }
-type Prov = Vec<(usize, P)>;
-fn provided(c: &Ctx) -> Prov { let mut at: HashMap<usize, usize> = HashMap::new(); c.prov_stack.iter().map(|o| { let i = at.entry(*o).or_default(); *i += 1; (*o, pack(c, c.prov[*o][*i - 1])) }).collect() }
-fn child(l: &Loaded, capture: bool, prov: &Prov, cancel: Arc<AtomicBool>) -> Box<Ctx> { let mut c = l.ctx(); c.set_cancel(cancel); if capture { c.capture = Some(String::new()) } for (o, p) in prov { let v = unpack(&mut c, p); c.prov[*o].push(v); c.prov_stack.push(*o) } c }
+type Prov = Arc<Vec<(usize, P)>>;
+fn provided(c: &Ctx) -> Prov { let mut at: HashMap<usize, usize> = HashMap::new(); Arc::new(c.prov_stack.iter().map(|o| { let i = at.entry(*o).or_default(); *i += 1; (*o, c.pack(c.prov[*o][*i - 1])) }).collect()) }
+fn child(l: &Loaded, capture: bool, prov: &Prov, stop: &Arc<Stop>) -> Box<Ctx> { let mut c = l.ctx(); c.set_stop(stop.clone()); if capture { c.capture = Some(String::new()) } if !prov.is_empty() { c.prov = vec![vec![]; l.prog.ops.len()] } for (o, p) in prov.iter() { let v = c.h.unpack(p); c.prov[*o].push(v); c.prov_stack.push(*o) } c }
 fn loaded(c: &Ctx) -> &'static Loaded { unsafe { &*(c.engine as *const Loaded) } }
-fn run(c: &mut Ctx, f: u64, a: &[u64]) -> Result<P, String> { let mut v = vec![f]; v.extend(a); let r = (c.call)(c, tag(f) as u32, &v); if c.trap != 0 { return Err(format!("{} ({})", c.msg, c.place())) } let p = pack_ty(c, r); c.after(); if c.trap != 0 { return Err(c.msg.clone()) } if !c.plain { c.release(r) } Ok(p) }
-// whether a result is a pointer is known from its type; the caller passes it along
-fn pack_ty(c: &Ctx, r: u64) -> P { if c.plain { P::Raw(r) } else { pack(c, r) } }
+/// Starts a task that makes the calls `next` asks for. False: this system does not allow one more.
+pub fn launch(l: &'static Loaded, capture: bool, prov: Prov, stop: Arc<Stop>, mut next: Next) -> bool {
+    if l.code.is_some() { sched::start(Box::new(move || (child(l, capture, &prov, &stop), stop)), next); return true }
+    std::thread::Builder::new().stack_size(STACK).spawn(move || { let mut c = child(l, capture, &prov, &stop); c.stack(STACK - (64 << 10)); let _ = c.waker(); let mut r = None; while let Some((f, a)) = next(&mut c, r) { let v = (c.call)(&mut c, f, &a); c.flush(); r = Some(if c.trap != 0 { 0 } else { v }) } }).is_ok()
+}
 
 type Out = (Result<P, String>, String);
-struct Task { rx: Mutex<Option<mpsc::Receiver<Out>>>, cancel: Arc<AtomicBool> }
-static TASKS: LazyLock<Mutex<HashMap<i64, Arc<Task>>>> = LazyLock::new(Default::default);
-fn start(c: &mut Ctx, f: u64, plain: bool, tx: mpsc::Sender<Out>) -> Arc<AtomicBool> {
-    let (l, p, prov, cap) = (loaded(c), pack(c, f), provided(c), c.capture.is_some()); let cancel = Arc::new(AtomicBool::new(false)); let k = cancel.clone(); let t2 = tx.clone();
-    let r = std::thread::Builder::new().stack_size(STACK).spawn(move || { let mut c = child(l, cap, &prov, k); c.stack(STACK - (64 << 10)); c.plain = plain; let f = unpack(&mut c, &p); let r = run(&mut c, f, &[]); c.flush(); let _ = tx.send((r, c.capture.take().unwrap_or_default())); });
-    if r.is_err() { let _ = t2.send((Err("this system does not allow another thread".into()), String::new())); } cancel
+/// What a call gave, and what it printed.
+fn result(c: &mut Ctx, v: u64, plain: bool) -> Out {
+    let r = if c.trap != 0 { Err(format!("{} ({})", c.msg, c.place())) } else { let p = if plain { P::Raw(v) } else { c.pack(v) }; c.after(); if c.trap != 0 { Err(c.msg.clone()) } else { if !plain { c.release(v) } Ok(p) } }; c.flush(); (r, c.capture.as_mut().map(std::mem::take).unwrap_or_default())
+}
+/// Where tasks put their results, and who waits for them.
+#[derive(Default)] struct Basket { m: Mutex<(VecDeque<(usize, Out)>, usize, Vec<Waker>)> }
+impl Basket {
+    fn put(&self, i: usize, o: Out) { let w = { let mut g = self.m.lock().unwrap(); g.0.push_back((i, o)); std::mem::take(&mut g.2) }; w.iter().for_each(|w| w.wake()) }
+    /// One worker has nothing left to do.
+    fn end(&self) { let w = { let mut g = self.m.lock().unwrap(); g.1 += 1; std::mem::take(&mut g.2) }; w.iter().for_each(|w| w.wake()) }
+    /// The next result; when there is none, `w` is woken for it. Also how many workers have ended.
+    fn get(&self, w: &Waker) -> (Option<(usize, Out)>, usize) { let mut g = self.m.lock().unwrap(); let r = g.0.pop_front(); if r.is_none() && !g.2.iter().any(|x| x.id == w.id) { g.2.push(w.clone()) } (r, g.1) }
+}
+/// Tasks that end when nobody waits for them any more.
+struct Kids { b: Arc<Basket>, stops: Vec<Arc<Stop>> }
+impl Drop for Kids { fn drop(&mut self) { self.stops.iter().for_each(|s| s.set()) } }
+const FULL: &str = "this system does not allow another thread";
+fn start(c: &mut Ctx, f: u64, plain: bool, b: &Arc<Basket>, i: usize) -> Arc<Stop> {
+    let stop = Arc::new(Stop::default()); let (p, b2) = (c.pack(f), b.clone());
+    if !launch(loaded(c), c.capture.is_some(), provided(c), stop.clone(), Box::new(move |c, r| match r { None => { let f = c.h.unpack(&p); Some((tag(f) as u32, vec![f])) } Some(v) => { b2.put(i, result(c, v, plain)); None } })) { b.put(i, (Err(FULL.into()), String::new())) } stop
 }
 fn printed(c: &mut Ctx, s: String) { if let Some(o) = &mut c.capture { o.push_str(&s) } }
-
-struct Chan { q: VecDeque<P>, cap: usize, closed: bool }
-static CHANS: LazyLock<Mutex<HashMap<i64, Chan>>> = LazyLock::new(Default::default);
-static BELL: Condvar = Condvar::new();
-/// Waits until `f` gives something; ends early when the task is cancelled.
-fn wait<T>(c: &mut Ctx, mut f: impl FnMut(&mut HashMap<i64, Chan>) -> Option<T>) -> Option<T> { let mut g = CHANS.lock().unwrap(); loop { if let Some(r) = f(&mut g) { BELL.notify_all(); return Some(r) } if c.cancelled() { return None } g = BELL.wait_timeout(g, Duration::from_millis(100)).unwrap().0 } }
-fn chan(v: u64) -> i64 { fields(v)[0] as i64 }
 fn is_ref(c: &Ctx, t: u64) -> bool { c.prog().types[t as usize].is_ref() }
-fn pull(g: &mut HashMap<i64, Chan>, id: i64) -> Option<Option<P>> { let Some(h) = g.get_mut(&id) else { return Some(None) }; if let Some(p) = h.q.pop_front() { return Some(Some(p)) } if h.closed { g.remove(&id); return Some(None) } None }
 
+struct Known { b: Arc<Basket>, stop: Arc<Stop> }
+static TASKS: LazyLock<Mutex<HashMap<i64, Arc<Known>>>> = LazyLock::new(Default::default);
+/// Somebody waits for a task: when that ends without a result, the task is not needed either.
+struct Waits { t: Option<Arc<Known>>, done: bool }
+impl Drop for Waits { fn drop(&mut self) { if !self.done { if let Some(t) = &self.t { t.stop.set() } } } }
+
+/// Those who wait at a channel, in the order in which they came; leaving is quick however many there are.
+#[derive(Default)] struct Line { by: BTreeMap<u64, Waker>, at: HashMap<u64, u64>, n: u64 }
+impl Line {
+    fn add(&mut self, w: &Waker) { if !self.at.contains_key(&w.id) { self.n += 1; self.at.insert(w.id, self.n); self.by.insert(self.n, w.clone()); } }
+    fn leave(&mut self, id: u64) { if let Some(k) = self.at.remove(&id) { self.by.remove(&k); } }
+    fn call(&mut self) -> bool { let Some((_, w)) = self.by.pop_first() else { return false }; self.at.remove(&w.id); w.wake(); true }
+}
+struct Chan { q: VecDeque<P>, cap: usize, closed: bool, takers: Line, givers: Line }
+impl Chan {
+    /// After every change: whoever can go on now is woken. A taker who found his value elsewhere passes the call on like this.
+    fn nudge(&mut self) { if self.closed { while self.takers.call() {} while self.givers.call() {} return } if !self.q.is_empty() { self.takers.call(); } if self.q.len() < self.cap { self.givers.call(); } }
+}
+type Door = Arc<Mutex<Chan>>;
+static CHANS: LazyLock<Mutex<HashMap<i64, Door>>> = LazyLock::new(Default::default);
+fn door(id: i64) -> Option<Door> { CHANS.lock().unwrap().get(&id).cloned() }
+struct Gives { d: Option<Door>, p: Option<P>, id: u64 } impl Drop for Gives { fn drop(&mut self) { if let Some(d) = &self.d { let mut g = d.lock().unwrap(); g.givers.leave(self.id); g.nudge() } } }
+struct Takes { d: Vec<Option<(i64, Door)>>, w: Waker } impl Drop for Takes { fn drop(&mut self) { for (_, d) in self.d.iter().flatten() { let mut g = d.lock().unwrap(); g.takers.leave(self.w.id); g.nudge() } } }
+impl Takes {
+    /// `Some(None)`: all are closed and empty.
+    fn look(&mut self) -> Option<Option<(usize, P)>> {
+        let mut open = false; for (i, s) in self.d.iter_mut().enumerate() { let Some((id, d)) = s else { continue }; let mut g = d.lock().unwrap(); if let Some(p) = g.q.pop_front() { g.nudge(); return Some(Some((i, p))) } if g.closed { let id = *id; drop(g); CHANS.lock().unwrap().remove(&id); *s = None } else { g.takers.add(&self.w); open = true } } if open { None } else { Some(None) }
+    }
+}
+fn takes(c: &mut Ctx, ids: Vec<i64>) -> Takes { Takes { d: ids.into_iter().map(|i| door(i).map(|d| (i, d))).collect(), w: c.waker() } }
+fn chan(v: u64) -> i64 { fields(v)[0] as i64 }
+
+struct Many { k: Kids, out: Vec<Option<P>>, text: Vec<String>, workers: usize, bad: Option<String> }
 pub const TABLE: &[(&str, F)] = &[
-    ("List.par_map", |c, a| {
-        let n = len(a[0]); let cores = std::thread::available_parallelism().map_or(4, |x| x.get()); let w = if (a[1] as i64) < 1 { cores } else { a[1] as usize }.min(n);
-        let (il, plain) = (c.ty(a[3]).is_ref(), !is_ref(c, a[4])); let (f, prov, l, cap) = (pack(c, a[2]), provided(c), loaded(c), c.capture.is_some()); let (next, stop) = (AtomicUsize::new(0), c.cancel_flag()); let bad = Mutex::new(None::<String>); let failed = AtomicBool::new(false);
-        let xs: Vec<P> = elems(a[0]).map(|x| if il { pack(c, x) } else { P::Raw(x) }).collect(); let mut out: Vec<Option<P>> = (0..n).map(|_| None).collect(); let mut text = vec![String::new(); n];
-        std::thread::scope(|s| {
-            let hs: Vec<_> = (0..w).filter_map(|_| std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, || { let mut c = child(l, cap, &prov, stop.clone()); c.stack(STACK - (64 << 10)); c.plain = plain; let f = unpack(&mut c, &f); let mut got = vec![];
-                loop { let i = next.fetch_add(1, SeqCst); if i >= n || failed.load(Relaxed) { break } let x = unpack(&mut c, &xs[i]); match run(&mut c, f, &[x]) { Ok(p) => got.push((i, p, c.capture.as_mut().map(std::mem::take).unwrap_or_default())), Err(m) => { failed.store(true, Relaxed); bad.lock().unwrap().get_or_insert(m); break } } if il { c.release(x) } } c.flush(); got }).ok()).collect();
-            if hs.is_empty() && n > 0 { *bad.lock().unwrap() = Some("this system does not allow another thread".into()) }
-            for h in hs { for (i, p, t) in h.join().unwrap_or_default() { out[i] = Some(p); text[i] = t } }
-        });
-        for t in text { printed(c, t) } if let Some(m) = bad.into_inner().unwrap() { return c.fail(m) } let l: Vec<u64> = out.into_iter().map(|p| unpack(c, &p.unwrap_or(P::Raw(0)))).collect(); c.typed(a[4], &l)
-    }),
-    ("spawn", |c, a| { let (tx, rx) = mpsc::channel(); let plain = !is_ref(c, a[1]); let cancel = start(c, a[0], plain, tx); let id = NEXT.fetch_add(1, Relaxed); TASKS.lock().unwrap().insert(id, Arc::new(Task { rx: Mutex::new(Some(rx)), cancel })); c.rec(0, 0, &[id as u64]) }),
-    ("Task.wait", |c, a| { let id = fields(a[0])[0] as i64; let t = TASKS.lock().unwrap().remove(&id); let Some(rx) = t.as_ref().and_then(|t| t.rx.lock().unwrap().take()) else { return c.bad("this task was already waited for".into()) };
-        loop { match rx.recv_timeout(Duration::from_millis(100)) { Ok((r, s)) => { printed(c, s); return match r { Ok(p) => { let v = unpack(c, &p); let r = is_ref(c, a[1]); c.ok(v, r) } Err(m) => c.bad(m) } } Err(mpsc::RecvTimeoutError::Disconnected) => return c.bad("the task ended without a result".into()), _ => if c.cancelled() { t.unwrap().cancel.store(true, Relaxed); return c.fail("cancelled") } } } }),
-    ("Task.cancel", |_, a| { if let Some(t) = TASKS.lock().unwrap().get(&(fields(a[0])[0] as i64)) { t.cancel.store(true, Relaxed) } 0 }),
-    ("race", |c, a| { let fs = items(a[0]).to_vec(); if fs.is_empty() { return c.fail("race: nothing to run") } let (tx, rx) = mpsc::channel(); let plain = !is_ref(c, a[1]); let ks: Vec<_> = fs.iter().map(|f| start(c, *f, plain, tx.clone())).collect(); drop(tx); let mut last = String::new();
-        let r = loop { match rx.recv_timeout(Duration::from_millis(100)) { Ok((Ok(p), s)) => { printed(c, s); break unpack(c, &p) } Ok((Err(m), _)) => last = m, Err(mpsc::RecvTimeoutError::Disconnected) => break c.fail(format!("race: every task stopped, the last one: {last}")), _ => if c.cancelled() { break c.fail("cancelled") } } }; ks.iter().for_each(|k| k.store(true, Relaxed)); r }),
-    ("within", |c, a| { let (tx, rx) = mpsc::channel(); let r = is_ref(c, a[2]); let k = start(c, a[1], !r, tx); let end = Instant::now() + Duration::from_millis((a[0] as i64).max(0) as u64);
-        loop { let left = end.saturating_duration_since(Instant::now()).min(Duration::from_millis(100)); match rx.recv_timeout(left) { Ok((Ok(p), s)) => { printed(c, s); let v = unpack(c, &p); return c.some(v, r) } Ok((Err(m), _)) => return c.fail(m), Err(_) if Instant::now() >= end || c.cancelled() => { k.store(true, Relaxed); return 1 } _ => {} } } }),
-    ("channel", |c, a| { let id = NEXT.fetch_add(1, Relaxed); CHANS.lock().unwrap().insert(id, Chan { q: VecDeque::new(), cap: (a[0] as i64).max(1) as usize, closed: false }); c.rec(0, 0, &[id as u64]) }),
-    ("Channel.send", |c, a| { let id = chan(a[0]); let mut p = Some(if is_ref(c, a[2]) { pack(c, a[1]) } else { P::Raw(a[1]) }); wait(c, |g| match g.get_mut(&id) { None => Some(0), Some(h) if h.closed => Some(0), Some(h) if h.q.len() < h.cap => { h.q.push_back(p.take().unwrap()); Some(1) } _ => None }).unwrap_or(0) }),
-    ("Channel.receive", |c, a| { let id = chan(a[0]); match wait(c, |g| pull(g, id)).flatten() { Some(p) => { let v = unpack(c, &p); let r = is_ref(c, a[1]); c.some(v, r) } None => 1 } }),
-    ("Channel.close", |_, a| { let mut g = CHANS.lock().unwrap(); let id = chan(a[0]); if let Some(h) = g.get_mut(&id) { h.closed = true; if h.q.is_empty() { g.remove(&id); } } BELL.notify_all(); 0 }),
+    ("List.par_map", |c, a| c.waiting(|c| {
+        let n = len(a[0]); let cores = std::thread::available_parallelism().map_or(4, |x| x.get()); let w = if (a[1] as i64) < 1 { cores } else { a[1] as usize }.min(n); let (il, plain) = (c.ty(a[3]).is_ref(), !is_ref(c, a[4]));
+        let xs: Arc<Vec<P>> = Arc::new(elems(a[0]).map(|x| if il { c.pack(x) } else { P::Raw(x) }).collect()); let f = Arc::new(c.pack(a[2])); let (at, over) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false))); let mut m = Many { k: Kids { b: Default::default(), stops: vec![] }, out: (0..n).map(|_| None).collect(), text: vec![String::new(); n], workers: w, bad: None }; let prov = provided(c);
+        for _ in 0..w {
+            let (xs, f, at, over, b, stop) = (xs.clone(), f.clone(), at.clone(), over.clone(), m.k.b.clone(), Arc::new(Stop::default())); m.k.stops.push(stop.clone()); let mut now = (0u64, 0usize, 0u64); // function, place, element
+            let ok = launch(loaded(c), c.capture.is_some(), prov.clone(), stop, Box::new(move |c, r| {
+                match r { None => now.0 = c.h.unpack(&f), Some(v) => { let o = result(c, v, plain); let bad = o.0.is_err(); if il && !bad { c.release(now.2) } b.put(now.1, o); if bad { over.store(true, SeqCst); b.end(); return None } } }
+                let i = at.fetch_add(1, SeqCst); if i >= xs.len() || over.load(SeqCst) { b.end(); return None } now.1 = i; now.2 = c.h.unpack(&xs[i]); Some((tag(now.0) as u32, vec![now.0, now.2]))
+            })); if !ok { m.workers -= 1 }
+        } if m.workers == 0 && n > 0 { m.bad = Some(FULL.into()) } m
+    }, |c, m| {
+        let w = c.waker(); let done = loop { let (r, ended) = m.k.b.get(&w); match r { Some((i, (Ok(p), t))) => { m.out[i] = Some(p); m.text[i] = t } Some((_, (Err(e), _))) => { m.bad.get_or_insert(e); } None => break ended } };
+        if m.bad.is_none() && done < m.workers { return None } if let Some(e) = m.bad.take() { return Some(c.fail(e)) } for t in std::mem::take(&mut m.text) { printed(c, t) } let l: Vec<u64> = std::mem::take(&mut m.out).into_iter().map(|p| c.h.unpack(&p.unwrap_or(P::Raw(0)))).collect(); Some(c.typed(a[4], &l))
+    })),
+    ("spawn", |c, a| { let b: Arc<Basket> = Default::default(); let plain = !is_ref(c, a[1]); let stop = start(c, a[0], plain, &b, 0); let id = NEXT.fetch_add(1, Relaxed); TASKS.lock().unwrap().insert(id, Arc::new(Known { b, stop })); c.rec(0, 0, &[id as u64]) }),
+    ("Task.wait", |c, a| { let id = fields(a[0])[0] as i64; c.waiting(|_| Waits { t: TASKS.lock().unwrap().get(&id).cloned(), done: false }, |c, s| {
+        let w = c.waker(); let known = TASKS.lock().unwrap().contains_key(&id); let Some(t) = s.t.as_ref().filter(|_| known) else { s.done = true; return Some(c.bad("this task was already waited for".into())) };
+        let (r, _) = t.b.get(&w); let (_, (r, text)) = r?; s.done = true; TASKS.lock().unwrap().remove(&id); t.b.end(); printed(c, text); Some(match r { Ok(p) => { let v = c.h.unpack(&p); let r = is_ref(c, a[1]); c.ok(v, r) } Err(m) => c.bad(m) }) }) }),
+    ("Task.cancel", |_, a| { let t = TASKS.lock().unwrap().get(&(fields(a[0])[0] as i64)).cloned(); if let Some(t) = t { t.stop.set() } 0 }),
+    ("race", |c, a| { if len(a[0]) == 0 { return c.fail("race: nothing to run") } c.waiting(|c| { let b: Arc<Basket> = Default::default(); let plain = !is_ref(c, a[1]); let stops = items(a[0]).to_vec().into_iter().enumerate().map(|(i, f)| start(c, f, plain, &b, i)).collect(); (Kids { b, stops }, 0usize) },
+        |c, (k, lost)| { let w = c.waker(); loop { match k.b.get(&w).0? { (_, (Ok(p), s)) => { printed(c, s); return Some(c.h.unpack(&p)) } (_, (Err(m), _)) => { *lost += 1; if *lost == k.stops.len() { return Some(c.fail(format!("race: every task stopped, the last one: {m}"))) } } } } }) }),
+    ("within", |c, a| c.waiting(|c| { let end = Instant::now() + Duration::from_millis((a[0] as i64).max(0) as u64); let b: Arc<Basket> = Default::default(); let plain = !is_ref(c, a[2]); let s = start(c, a[1], plain, &b, 0); let w = c.waker(); sched::alarm(&w, end); (Kids { b, stops: vec![s] }, end) },
+        |c, (k, end)| { let w = c.waker(); match k.b.get(&w).0 { Some((_, (Ok(p), s))) => { printed(c, s); let v = c.h.unpack(&p); let r = is_ref(c, a[2]); Some(c.some(v, r)) } Some((_, (Err(m), _))) => Some(c.fail(m)), None => if Instant::now() >= *end { Some(1) } else { None } } })),
+    ("channel", |c, a| { let id = NEXT.fetch_add(1, Relaxed); CHANS.lock().unwrap().insert(id, Arc::new(Mutex::new(Chan { q: VecDeque::new(), cap: (a[0] as i64).max(1) as usize, closed: false, takers: Line::default(), givers: Line::default() }))); c.rec(0, 0, &[id as u64]) }),
+    ("Channel.send", |c, a| { let r = is_ref(c, a[2]); c.waiting(|c| Gives { d: door(chan(a[0])), p: Some(if r { c.pack(a[1]) } else { P::Raw(a[1]) }), id: c.waker().id }, |c, s| { let Some(d) = &s.d else { return Some(0) }; let w = c.waker(); let mut g = d.lock().unwrap(); if g.closed { return Some(0) } if g.q.len() < g.cap { g.q.push_back(s.p.take().unwrap()); g.nudge(); return Some(1) } g.givers.add(&w); None }) }),
+    ("Channel.receive", |c, a| c.waiting(|c| takes(c, vec![chan(a[0])]), |c, s| Some(match s.look()? { Some((_, p)) => { let v = c.h.unpack(&p); let r = is_ref(c, a[1]); c.some(v, r) } None => 1 }))),
+    ("Channel.close", |_, a| { let id = chan(a[0]); if let Some(d) = door(id) { let mut g = d.lock().unwrap(); g.closed = true; g.nudge(); if g.q.is_empty() { drop(g); CHANS.lock().unwrap().remove(&id); } } 0 }),
     // takes from the first channel that has something; nothing is ever taken from the others
-    ("Channel.select", |c, a| { let ids: Vec<i64> = items(a[0]).iter().map(|x| chan(*x)).collect(); let r = is_ref(c, a[1]); let got = wait(c, |g| { let mut open = false; for (i, id) in ids.iter().enumerate() { match pull(g, *id) { Some(Some(p)) => return Some(Some((i, p))), Some(None) => {} None => open = true } } if open { None } else { Some(None) } }).flatten(); match got { Some((i, p)) => { let v = unpack(c, &p); let x = c.rec(0, (r as u64) << 1, &[i as u64, v]); c.some(x, true) } None => 1 } }),
+    ("Channel.select", |c, a| c.waiting(|c| { let l = items(a[0]).iter().map(|x| chan(*x)).collect(); takes(c, l) }, |c, s| Some(match s.look()? { Some((i, p)) => { let r = is_ref(c, a[1]); let v = c.h.unpack(&p); let x = c.rec(0, (r as u64) << 1, &[i as u64, v]); c.some(x, true) } None => 1 }))),
 ];

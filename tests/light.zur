@@ -1,0 +1,59 @@
+// Light tasks: many at the same time, fair, and every message exactly once.
+test "ten thousand tasks wait at the same time" {
+    let gate: Channel<i64> = channel(1)
+    let done: Channel<i64> = channel(100)
+    var tasks: List<Task<bool>> = []
+    for i in 0..10000 { tasks.push(spawn(|| { let _ = gate.receive(); done.send(i) })) }
+    gate.close()
+    var sum = 0
+    for _ in 0..10000 { sum += done.receive() ?? 0 }
+    assert sum == 49995000
+    for t in tasks { assert t.wait()? }
+}
+test "every message arrives exactly once, through two doors" {
+    let a: Channel<i64> = channel(3)
+    let b: Channel<i64> = channel(1)
+    let out: Channel<i64> = channel(50)
+    let makers = (0).until(8).map(|k| spawn(|| { for i in 0..500 { let v = k * 500 + i; if i % 2 == 0 { let _ = a.send(v) } else { let _ = b.send(v) } } }))
+    let takers = (0).until(6).map(|_| spawn(|| { while let Some(p) = Channel.select([a, b]) { let _ = out.send(p.value) } }))
+    let closer = spawn(|| { for m in makers { let _ = m.wait() }; a.close(); b.close(); for t in takers { let _ = t.wait() }; out.close() })
+    var got: List<i64> = []
+    while let Some(v) = out.receive() { got.push(v) }
+    closer.wait()?
+    assert got.sorted() == (0).until(4000)
+}
+test "long calculations make room" needs { Clock } {
+    let busy = (0).until(64).map(|k| spawn(|| { var n = k; while true { n = (n * 7 + 1) % 1000003 }; n }))
+    Clock.sleep_ms(30)
+    var worst = 0
+    for _ in 0..20 { let t = Clock.now_ms(); assert spawn(|| 1).wait()? == 1; worst = max(worst, Clock.now_ms() - t) }
+    for b in busy { b.cancel() }
+    assert worst < 400
+}
+fn deep(n: i64) -> i64 { if n == 0 { 0 } else { 1 + deep(n - 1) } }
+fn spin(n: i64) -> i64 { if n < 2 { n } else { spin(n - 1) + spin(n - 2) } }
+test "a small stack grows, and has an end" {
+    assert spawn(|| deep(3000)).wait()? == 3000
+    let bad = spawn(|| deep(100000000)).wait() catch e { if e.message.contains("too many nested calls") { -1 } else { -2 } }
+    assert bad == -1
+    assert (0).until(200).par_map(200, |i| deep(i * 10)).sum() == 199000
+}
+test "calls without any loop can be stopped too" needs { Clock } {
+    let t0 = Clock.now_ms()
+    assert within(50, || spin(80)) == None && Clock.now_ms() - t0 < 1500
+    let many = (0).until(40).map(|_| spawn(|| spin(80)))
+    assert spawn(|| 5).wait()? == 5
+    for m in many { m.cancel() }
+}
+test "sleeping costs no thread" needs { Clock } {
+    let t0 = Clock.now_ms()
+    let r = (0).until(3000).par_map(3000, |i| { Clock.sleep_ms(100); i })
+    assert r.sum() == 4498500 && Clock.now_ms() - t0 < 4000
+}
+test "values with many parameters survive an interruption" {
+    let busy = (0).until(40).map(|_| spawn(|| spin(80)))
+    let r = (0).until(40).par_map(40, |k| wide(24, k, 1, 2, 3, 4, 5, 6, 7, 8, 9))
+    for b in busy { b.cancel() }
+    assert r == (0).until(40).map(|k| wide(24, k, 1, 2, 3, 4, 5, 6, 7, 8, 9))
+}
+fn wide(n: i64, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64, j: i64) -> i64 { if n < 2 { a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 + g * 7 + h * 8 + i * 9 + j * 10 } else { wrap_add(wide(n - 1, b, a, c, d, e, f, g, h, i, j), wide(n - 2, a, c, b, e, d, g, f, i, h, j)) % 1000003 } }

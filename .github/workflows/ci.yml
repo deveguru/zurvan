@@ -1,5 +1,5 @@
 name: check
-on: { push: { branches: [main] }, pull_request: {} }
+on: { push: { branches: [main, step4] }, pull_request: {} }
 permissions: { contents: read }
 jobs:
   check:

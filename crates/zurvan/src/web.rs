@@ -39,7 +39,7 @@ unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> { let mut v = unsafe { Vec::fro
 fn give(s: String) -> usize { let g = page(); g.out = s.into_bytes(); g.out.len() }
 
 // ---- what the code of the program calls
-#[unsafe(no_mangle)] pub extern "C" fn z_rt(f: u32, n: usize, site: u32) -> u64 { let g = page(); let c = c(); c.site = site; let a: Vec<u64>; let mut few = [0u64; 8]; let a = if n <= 8 { few[..n].copy_from_slice(&g.buf[..n]); &few[..n] } else { a = g.buf[..n].to_vec(); &a[..] }; let (name, f) = &g.f[f as usize]; match f { Some(f) => c.native(*f, a) None => c.fail(format!("`{name}` does not work in a web page")) } }
+#[unsafe(no_mangle)] pub extern "C" fn z_rt(f: u32, n: usize, site: u32) -> u64 { let g = page(); let c = c(); c.site = site; let a: Vec<u64>; let mut few = [0u64; 8]; let a = if n <= 8 { few[..n].copy_from_slice(&g.buf[..n]); &few[..n] } else { a = g.buf[..n].to_vec(); &a[..] }; let (name, f) = &g.f[f as usize]; match f { Some(f) => c.native(*f, a), None => c.fail(format!("`{name}` does not work in a web page")) } }
 #[unsafe(no_mangle)] pub extern "C" fn z_new(tag: u32, mask: u64, n: usize) -> u64 { c().h.rec(tag, mask, &page().buf[..n]) }
 #[unsafe(no_mangle)] pub extern "C" fn z_end(v: u64) { c().h.end(v) }
 #[unsafe(no_mangle)] pub extern "C" fn z_uniq(v: u64) -> u64 { c().h.uniq(v) }

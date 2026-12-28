@@ -1,6 +1,6 @@
 //! Memory of one task. Small blocks live in pages of one size, big ones stand alone; ending the task gives everything
 //! back at once, in whatever state the program stopped. An empty page goes back while the program still runs.
-use crate::obj::*;
+use crate::{obj::*, pages::{self, Piece}};
 use alloc::{alloc::{alloc, dealloc, handle_alloc_error, realloc}, vec::Vec};
 use core::{alloc::Layout, ptr::null_mut};
 
@@ -19,13 +19,13 @@ pub const fn class(size: usize) -> usize {
     17 + (up as usize - 7) * 4 + ((size - 1) >> (up - 2) & 3)
 }
 
-#[repr(C)] pub struct Page { pub free: *mut u8, pub used: u32, class: u16, state: u16, fresh: usize, next: *mut Page, prev: *mut Page, all_next: *mut Page, all_prev: *mut Page }
+#[repr(C)] pub struct Page { pub free: *mut u8, pub used: u32, class: u16, state: u16, fresh: usize, next: *mut Page, prev: *mut Page, all_next: *mut Page, all_prev: *mut Page, from: *mut Piece }
 /// Where a page is: the one that gives memory now, full, or waiting in the list of its size.
 const NOW: u16 = 0; const FULL: u16 = 1; const WAIT: u16 = 2;
 struct Never(Page);
 unsafe impl Sync for Never {}
 /// Stands for "no page yet", so that taking a block needs only one test.
-static NONE: Never = Never(Page { free: null_mut(), used: 0, class: 0, state: FULL, fresh: PAGE, next: null_mut(), prev: null_mut(), all_next: null_mut(), all_prev: null_mut() });
+static NONE: Never = Never(Page { free: null_mut(), used: 0, class: 0, state: FULL, fresh: PAGE, next: null_mut(), prev: null_mut(), all_next: null_mut(), all_prev: null_mut(), from: null_mut() });
 #[repr(C)] struct Big { prev: *mut Big, next: *mut Big, size: usize, _pad: usize }
 const BIG: usize = size_of::<Big>();
 
@@ -36,7 +36,6 @@ const BIG: usize = size_of::<Big>();
     /// Secret numbers for the hashes of this task's maps.
     pub seed: (u64, u64),
 }
-fn page_layout() -> Layout { unsafe { Layout::from_size_align_unchecked(PAGE, PAGE) } }
 fn big_layout(size: usize) -> Layout { match Layout::from_size_align(size + BIG, 16) { Ok(l) => l, Err(_) => panic!("a value is too large for this machine") } }
 /// The page of a small block.
 #[inline(always)] fn page_of(p: *mut u8) -> *mut Page { p.map_addr(|a| a & !(PAGE - 1)) as *mut Page }
@@ -69,8 +68,8 @@ impl Heap {
     }
     unsafe fn page(&mut self, c: usize) -> *mut Page {
         unsafe {
-            let p = self.spare.pop().unwrap_or_else(|| { let p = alloc(page_layout()) as *mut Page; if p.is_null() { handle_alloc_error(page_layout()) } p });
-            *p = Page { free: null_mut(), used: 0, class: c as u16, state: NOW, fresh: HEAD, next: null_mut(), prev: null_mut(), all_next: self.all, all_prev: null_mut() };
+            let (p, from) = match self.spare.pop() { Some(p) => (p, (*p).from), None => { let (p, s) = pages::take(); (p as *mut Page, s) } };
+            *p = Page { free: null_mut(), used: 0, class: c as u16, state: NOW, fresh: HEAD, next: null_mut(), prev: null_mut(), all_next: self.all, all_prev: null_mut(), from };
             if !self.all.is_null() { (*self.all).all_prev = p } self.all = p; p
         }
     }
@@ -91,7 +90,7 @@ impl Heap {
             } else if (*p).state == FULL { let c = (*p).class as usize; (*p).state = WAIT; (*p).prev = null_mut(); (*p).next = self.wait[c]; if !self.wait[c].is_null() { (*self.wait[c]).prev = p } self.wait[c] = p }
         }
     }
-    unsafe fn drop_page(&mut self, p: *mut Page) { if self.spare.len() < KEEP { self.spare.push(p) } else { unsafe { dealloc(p as *mut u8, page_layout()) } } }
+    unsafe fn drop_page(&mut self, p: *mut Page) { if self.spare.len() < KEEP { self.spare.push(p) } else { unsafe { pages::give(p as *mut u8, (*p).from) } } }
 
     fn alloc_big(&mut self, size: usize) -> *mut u8 { unsafe { let l = big_layout(size); let b = alloc(l) as *mut Big; if b.is_null() { handle_alloc_error(l) } self.bigs += 1; self.link(b, size) } }
     unsafe fn link(&mut self, b: *mut Big, size: usize) -> *mut u8 { unsafe { *b = Big { prev: null_mut(), next: self.big, size, _pad: 0 }; if !self.big.is_null() { (*self.big).prev = b } self.big = b; (b as *mut u8).add(BIG) } }
@@ -144,4 +143,4 @@ impl Heap {
         }
     }
 }
-impl Drop for Heap { fn drop(&mut self) { self.clear(); for p in self.spare.drain(..) { unsafe { dealloc(p as *mut u8, page_layout()) } } } }
+impl Drop for Heap { fn drop(&mut self) { self.clear(); for p in self.spare.drain(..) { unsafe { pages::give(p as *mut u8, (*p).from) } } } }

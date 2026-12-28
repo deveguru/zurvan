@@ -4,7 +4,7 @@
 #![no_std]
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::too_many_arguments)]
 extern crate alloc;
-pub mod heap;
+pub mod heap; mod pages;
 pub mod map;
 pub mod obj;
 pub mod parcel;

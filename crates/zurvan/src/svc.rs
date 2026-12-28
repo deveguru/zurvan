@@ -1,29 +1,36 @@
 //! Services that reach the outside world: AI, HTTP, the database and the web server.
-use crate::{cgi, native::decode, rt::*, run::Loaded};
-use std::{cell::RefCell, collections::HashMap, io::Write, sync::{LazyLock, Mutex}, time::Duration};
+use crate::{cgi, native::decode, rt::*, run::Loaded, wait::Stop};
+use std::{collections::HashMap, io::Write, sync::{Arc, LazyLock, Mutex}, time::Duration};
 
 pub static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(WEB_STACK).max_blocking_threads(std::env::var("ZURVAN_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(64)).enable_all().build().expect("async runtime"));
 #[allow(deprecated)] // `ring` keeps the build free of extra C tools; post-quantum keys can come later
 pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| { let _ = rustls::crypto::ring::default_provider().install_default(); reqwest::Client::builder().timeout(Duration::from_secs(120)).connect_timeout(Duration::from_secs(15)).user_agent("zurvan").build().expect("http client") });
 const WEB_STACK: usize = 8 << 20;
 type Pairs = Vec<(String, String)>;
-fn send(method: &str, url: &str, headers: Pairs, body: String) -> Result<(u16, Pairs, String), String> {
+/// Waits for the network without keeping a thread, when the task is a light one.
+fn soon<T: Send + 'static>(c: &mut Ctx, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Ctx, T) -> u64) -> u64 {
+    if c.native == 0 { let r = RT.block_on(work); return then(c, r) } type Slot<T> = Arc<Mutex<Option<T>>>; let mut then = Some(then);
+    c.waiting(|c| { let s: Slot<T> = Default::default(); let (k, w) = (s.clone(), c.waker()); let h = RT.spawn(async move { let r = work.await; *k.lock().unwrap() = Some(r); w.wake() }); (s, Ends(h.abort_handle())) }, |c, (s, _)| { let r = s.lock().unwrap().take()?; Some(then.take().unwrap()(c, r)) })
+}
+/// A request that nobody waits for any more is not finished.
+struct Ends(tokio::task::AbortHandle); impl Drop for Ends { fn drop(&mut self) { self.0.abort() } }
+async fn send(method: String, url: String, headers: Pairs, body: String) -> Result<(u16, Pairs, String), String> {
     let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| format!("unknown method {method}"))?;
     // the address without its query: queries may hold secrets
     let shown = url.split('?').next().unwrap_or("").to_string();
-    RT.block_on(async { let mut r = WEB.request(m, url).body(body); for (k, v) in headers { r = r.header(k, v) } let r = r.send().await.map_err(|e| format!("{shown}: {}", if e.is_timeout() { "no answer in time" } else if e.is_connect() { "cannot connect" } else { "the request failed" }))?;
-        let s = r.status().as_u16(); let h = r.headers().iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(); Ok((s, h, r.text().await.map_err(|_| format!("{shown}: the answer broke off"))?)) })
+    let mut r = WEB.request(m, url).body(body); for (k, v) in headers { r = r.header(k, v) } let r = r.send().await.map_err(|e| format!("{shown}: {}", if e.is_timeout() { "no answer in time" } else if e.is_connect() { "cannot connect" } else { "the request failed" }))?;
+    let s = r.status().as_u16(); let h = r.headers().iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(); Ok((s, h, r.text().await.map_err(|_| format!("{shown}: the answer broke off"))?))
 }
 fn text_pairs(v: u64) -> Pairs { pairs(v).map(|(k, x)| (text(k).to_string(), text(x).to_string())).collect() }
 fn str_map(c: &mut Ctx, p: impl IntoIterator<Item = (String, String)>) -> u64 { let m = c.h.map(true, true, 0); for (k, v) in p { let s = c.str(&v); if let Some(o) = c.h.map_put_with(m, Key::S(k.as_bytes()), s, |h| h.str(&k)) { c.release(o) } } m }
 fn response(c: &mut Ctx, (s, h, b): (u16, Pairs, String)) -> u64 { let h = str_map(c, h); let b = c.str(&b); c.rec(0, 0b110, &[s as u64, h, b]) }
 
 /// Lemura is the default AI. ZURVAN_RECORD=file keeps every call; ZURVAN_REPLAY=file answers from it without any cost.
-fn chat(req: &str) -> Result<String, String> {
+async fn chat(req: String) -> Result<String, String> {
     static LOG: Mutex<()> = Mutex::new(());
-    if let Ok(f) = std::env::var("ZURVAN_REPLAY") { let t = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?; return t.lines().filter_map(|l| serde_json::from_str::<(String, String)>(l).ok()).find(|x| x.0 == req).map(|x| x.1).ok_or("this question is not in the recording".into()) }
+    if let Ok(f) = std::env::var("ZURVAN_REPLAY") { let t = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?; return t.lines().filter_map(|l| serde_json::from_str::<(String, String)>(l).ok()).find(|x| x.0 == *req).map(|x| x.1).ok_or("this question is not in the recording".into()) }
     let key = std::env::var("LEMURA_API_KEY").map_err(|_| "set LEMURA_API_KEY to a key from https://lemura.ir/developers")?; let base = std::env::var("LEMURA_API_BASE").unwrap_or("https://lemura.ir/wp-json/lemuraai/v1".into());
-    let (s, _, b) = send("POST", &format!("{base}/chat/completions"), vec![("authorization".into(), format!("Bearer {key}")), ("content-type".into(), "application/json".into())], req.into())?;
+    let (s, _, b) = send("POST".into(), format!("{base}/chat/completions"), vec![("authorization".into(), format!("Bearer {key}")), ("content-type".into(), "application/json".into())], req.clone()).await?;
     if s >= 400 { let j: serde_json::Value = serde_json::from_str(&b).unwrap_or_default(); let m = j["error"]["message"].as_str().or(j["message"].as_str()).unwrap_or("no details"); return Err(format!("Lemura answered {s}: {m}")) }
     if let Ok(f) = std::env::var("ZURVAN_RECORD") { let _g = LOG.lock(); std::fs::OpenOptions::new().append(true).create(true).open(&f).and_then(|mut o| writeln!(o, "{}", serde_json::to_string(&(req, &b)).unwrap())).map_err(|e| format!("{f}: {e}"))? }
     Ok(b)
@@ -31,7 +38,17 @@ fn chat(req: &str) -> Result<String, String> {
 
 enum Conn { Lite(rusqlite::Connection), /// the flag: inside a transaction
     My(Box<mysql::Conn>, bool) }
-thread_local! { static DBS: RefCell<HashMap<String, Conn>> = RefCell::new(HashMap::new()); }
+/// Connections that nobody uses now, by address.
+static REST: LazyLock<Mutex<HashMap<String, Vec<Conn>>>> = LazyLock::new(Default::default);
+impl Conn { fn busy(&self) -> bool { match self { Conn::Lite(c) => !c.is_autocommit(), Conn::My(_, open) => *open } } }
+/// A connection in the hand of a task. When the task ends in the middle of a transaction, the connection is closed, which undoes it.
+struct Held { at: String, conn: Option<Conn> }
+impl Drop for Held { fn drop(&mut self) { if let Some(c) = self.conn.take().filter(|c| !c.busy()) { let mut g = REST.lock().unwrap(); let l = g.entry(std::mem::take(&mut self.at)).or_default(); if l.len() < 16 { l.push(c) } } } }
+fn ask(c: &mut Ctx, a: &[u64], then: impl FnOnce(&mut Ctx, Result<(String, u64, u64), String>) -> u64) -> u64 {
+    let at = db_name(); let sql = text(a[0]).to_string(); let args = db_args(a[1]); let have = if c.op.is_none() { c.db.take().and_then(|h| h.downcast::<Held>().ok()).filter(|h| h.at == at) } else { None };
+    // a light task gives the connection back after every question, unless a transaction is open
+    c.away(move || { let mut h = have.unwrap_or_else(|| { let conn = REST.lock().unwrap().get_mut(&at).and_then(|l| l.pop()); Box::new(Held { at, conn }) }); let r = db(&mut h, &sql, args); (h, r) }, |c, (h, r)| { if c.native == 0 || h.conn.as_ref().is_some_and(|c| c.busy()) { c.db = Some(h) } then(c, r) })
+}
 fn db_name() -> String { std::env::var("ZURVAN_DB").unwrap_or("app.db".into()) }
 /// New tables also get InnoDB: with the old MyISAM a transaction that fails would silently keep half of its work.
 /// Many hosts still create databases with an old alphabet that turns Persian into `???`.
@@ -50,11 +67,9 @@ fn open(at: &str) -> Result<Conn, String> {
 enum A { Null, Int(i64), Num(f64), Text(String) }
 fn db_args(v: u64) -> Vec<A> { items(v).iter().map(|x| match tag(*x) { 0 => A::Null, 2 => A::Num(f64::from_bits(fields(*x)[0])), 3 => A::Text(text(fields(*x)[0]).into()), _ => A::Int(fields(*x)[0] as i64) }).collect() }
 /// Rows as JSON, changed rows, last new id.
-fn db(sql: &str, args: Vec<A>) -> Result<(String, u64, u64), String> {
-    use serde_json::Value as J; let at = db_name();
-    DBS.with(|d| {
-        let mut d = d.borrow_mut(); if !d.contains_key(&at) { d.insert(at.clone(), open(&at)?); }
-        let r = match d.get_mut(&at).unwrap() {
+fn db(h: &mut Held, sql: &str, args: Vec<A>) -> Result<(String, u64, u64), String> {
+    use serde_json::Value as J; if h.conn.is_none() { h.conn = Some(open(&h.at)?) }
+        let r = match h.conn.as_mut().unwrap() {
             Conn::Lite(c) => {
                 use rusqlite::types::{Value as V, ValueRef as R}; let args = args.into_iter().map(|a| match a { A::Null => V::Null, A::Int(i) => V::Integer(i), A::Num(n) => V::Real(n), A::Text(t) => V::Text(t) }); let mut out = vec![];
                 { let mut q = c.prepare_cached(sql).map_err(|e| e.to_string())?; let names: Vec<String> = q.column_names().into_iter().map(|s| s.to_string()).collect(); let mut rows = q.query(rusqlite::params_from_iter(args)).map_err(|e| e.to_string())?;
@@ -66,17 +81,16 @@ fn db(sql: &str, args: Vec<A>) -> Result<(String, u64, u64), String> {
                 fn row(r: mysql::Row, out: &mut Vec<J>) { let cs = r.columns(); let mut o = serde_json::Map::new(); for (k, v) in cs.iter().zip(r.unwrap()) { let bin = k.character_set() == 63 && k.column_type().is_character_type(); o.insert(k.name_str().into_owned(), match v { V::NULL => J::Null, V::Int(x) => x.into(), V::UInt(x) => x.into(), V::Float(x) => (x as f64).into(), V::Double(x) => x.into(), V::Bytes(b) => if bin { crate::native::b64(&b).into() } else { String::from_utf8_lossy(&b).into() }, V::Date(y, m, d, h, i, s, _) => format!("{y:04}-{m:02}-{d:02} {h:02}:{i:02}:{s:02}").into(), V::Time(n, d, h, i, s, _) => format!("{}{:02}:{i:02}:{s:02}", if n { "-" } else { "" }, d * 24 + h as u32).into() }); } out.push(J::Object(o)) }
                 let e = |e: mysql::Error| match e { mysql::Error::MySqlError(e) => if e.code == 1213 || e.code == 1205 { format!("%again{}", e.message) } else { e.message }, mysql::Error::IoError(_) => "%lost".into(), e => e.to_string() };
                 // transaction words cannot be prepared
-                if ["BEGIN", "COMMIT", "ROLLBACK", "START"].contains(&word.as_str()) && args.is_empty() { let r = c.query_drop(sql).map_err(e); *open = word == "BEGIN" || word == "START"; if r.is_err() { d.remove(&at); } r?; return Ok(("[]".into(), 0, 0)) }
+                if ["BEGIN", "COMMIT", "ROLLBACK", "START"].contains(&word.as_str()) && args.is_empty() { let r = c.query_drop(sql).map_err(e); *open = word == "BEGIN" || word == "START"; if r.is_err() { h.conn = None; } r?; return Ok(("[]".into(), 0, 0)) }
                 // two writers blocked each other: the server undid this statement and asks to repeat it.
                 // Inside a transaction everything before it is undone too, so there the program has to decide.
                 let mut tries = 0; let r = loop {
                     out.clear(); let r = c.exec_iter(sql, args.clone()).map_err(e).and_then(|mut q| { let n = (q.affected_rows(), q.last_insert_id().unwrap_or(0)); for r in q.by_ref() { row(r.map_err(e)?, &mut out) } Ok(n) });
                     match r { Err(m) if m.starts_with("%again") => { if *open || tries == 8 { *open = false; break Err(m[6..].to_string()) } tries += 1; std::thread::sleep(Duration::from_millis(5 << tries.min(6))) } r => break r }
                 };
-                match r { Ok((n, i)) => (J::Array(out).to_string(), n, i), Err(m) => { if m == "%lost" { d.remove(&at); return Err("the connection to the database was lost".into()) } return Err(m) } }
+                match r { Ok((n, i)) => (J::Array(out).to_string(), n, i), Err(m) => { if m == "%lost" { h.conn = None; return Err("the connection to the database was lost".into()) } return Err(m) } }
             }
         }; Ok(r)
-    })
 }
 
 /// The CGI request that `main` already read while looking for a copy in memory.
@@ -85,16 +99,26 @@ struct Req { method: String, path: String, query: String, headers: Pairs, body: 
 /// A body that is no text travels as base64, with the header `%bytes`, which nobody can send from outside.
 fn body(b: Vec<u8>, h: &mut Pairs) -> String { h.retain(|h| !h.0.starts_with('%')); String::from_utf8(b).unwrap_or_else(|e| { h.push(("%bytes".into(), "1".into())); crate::native::b64(e.as_bytes()) }) }
 /// One request on its own memory: a mistake in it ends only this request.
-fn answer(l: &Loaded, f: u32, r: Req) -> (u16, Pairs, Vec<u8>) {
-    let mut c = l.ctx(); c.stack(if cgi::is_cgi() { 1 << 20 } else { WEB_STACK - (64 << 10) }); let q: Pairs = r.query.split('&').filter(|x| !x.is_empty()).map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (decode(k, true), decode(v, true)) }).collect();
-    let line = format!("{} {}", r.method, r.path); let (m, p) = (c.str(&r.method), c.str(&r.path)); let q = str_map(&mut c, q); let h = str_map(&mut c, r.headers); let b = c.str(&r.body); let req = c.rec(0, 0b11111, &[m, p, q, h, b]);
-    let o = (c.call)(&mut c, f, &[0, req]); c.flush();
-    if c.trap != 0 { cgi::log(&format!("{line}: stopped at {}: {}", c.place(), c.msg)); return (500, vec![("content-type".into(), "application/json".into())], "{\"error\":\"internal error\"}".into()) }
+fn request(c: &mut Ctx, r: Req) -> (String, u64) {
+    let q: Pairs = r.query.split('&').filter(|x| !x.is_empty()).map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (decode(k, true), decode(v, true)) }).collect();
+    let line = format!("{} {}", r.method, r.path); let (m, p) = (c.str(&r.method), c.str(&r.path)); let q = str_map(c, q); let h = str_map(c, r.headers); let b = c.str(&r.body); (line, c.rec(0, 0b11111, &[m, p, q, h, b]))
+}
+type Reply = (u16, Pairs, Vec<u8>);
+fn reply(c: &mut Ctx, line: &str, o: u64) -> Reply {
+    c.flush(); if c.trap != 0 { cgi::log(&format!("{line}: stopped at {}: {}", c.place(), c.msg)); return (500, vec![("content-type".into(), "application/json".into())], "{\"error\":\"internal error\"}".into()) }
     let v = fields(o); let s = v[0] as i64; let mut h = text_pairs(v[1]); let n = h.len(); h.retain(|h| h.0 != "%bytes"); let b = if h.len() < n { crate::native::unb64(text(v[2])).unwrap_or_default() } else { text(v[2]).into() }; (if (100..1000).contains(&s) { s as u16 } else { 500 }, h, b)
 }
-fn serve(c: &mut Ctx, port: i64, h: u64) -> Result<(), String> {
-    if !fields(h).is_empty() || !c.prov_stack.is_empty() { return Err("serve: the handler must be a plain function, outside of `provide`; every request runs on its own memory".into()) }
-    let f = tag(h) as u32; let l: &'static Loaded = unsafe { &*(c.engine as *const Loaded) }; let max = 16 << 20;
+fn answer(l: &Loaded, f: u32, r: Req) -> Reply { let mut c = l.ctx(); c.stack(if cgi::is_cgi() { 1 << 20 } else { WEB_STACK - (64 << 10) }); let (line, q) = request(&mut c, r); let o = (c.call)(&mut c, f, &[0, q]); reply(&mut c, &line, o) }
+/// The same as a light task: thousands of visitors may wait at the same time.
+async fn answered(l: &'static Loaded, f: u32, r: Req) -> Option<Reply> {
+    if l.code.is_none() { return tokio::task::spawn_blocking(move || answer(l, f, r)).await.ok() }
+    let (tx, rx) = tokio::sync::oneshot::channel(); let (mut tx, mut r, mut line) = (Some(tx), Some(r), String::new()); let stop = Arc::new(Stop::default()); let _gone = Gone(stop.clone());
+    crate::task::launch(l, false, Default::default(), stop, Box::new(move |c, o| match o { None => { let (n, q) = request(c, r.take()?); line = n; Some((f, vec![0, q])) } Some(o) => { let a = reply(c, &line, o); let _ = tx.take()?.send(a); None } })); rx.await.ok()
+}
+/// A visitor who went away needs no answer.
+struct Gone(Arc<Stop>); impl Drop for Gone { fn drop(&mut self) { self.0.set() } }
+fn serve(l: &'static Loaded, f: u32, port: i64) -> Result<(), String> {
+    let max = 16 << 20;
     if cgi::is_cgi() {
         let mut r = PENDING.lock().unwrap().take().map_or_else(cgi::read, Ok)?; let body = body(r.body, &mut r.headers);
         let (s, h, b) = answer(l, f, Req { method: r.method, path: r.path, query: r.query, headers: r.headers, body }); cgi::write(s, &h, &b); return Ok(());
@@ -105,7 +129,7 @@ fn serve(c: &mut Ctx, port: i64, h: u64) -> Result<(), String> {
             let (p, b) = r.into_parts(); let plain = |s: u16, m: &str| axum::http::Response::builder().status(s).body(axum::body::Body::from(m.to_string())).unwrap();
             let Ok(b) = axum::body::to_bytes(b, max).await else { return plain(413, "too large") }; let mut headers: Pairs = p.headers.iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(); let body = body(b.to_vec(), &mut headers);
             let q = Req { method: p.method.to_string(), path: decode(p.uri.path(), false), query: p.uri.query().unwrap_or("").into(), headers, body };
-            let Ok((s, h, b)) = tokio::task::spawn_blocking(move || answer(l, f, q)).await else { return plain(500, "internal error") };
+            let Some((s, h, b)) = answered(l, f, q).await else { return plain(500, "internal error") };
             let mut o = axum::http::Response::builder().status(s); for (k, v) in h { if let (Ok(k), Ok(v)) = (axum::http::HeaderName::try_from(k), axum::http::HeaderValue::from_str(&v)) { o = o.header(k, v) } } o.body(axum::body::Body::from(b)).unwrap_or_else(|_| plain(500, "internal error"))
         });
         #[cfg(unix)] if let Some(p) = std::env::var_os("ZURVAN_SOCKET") {
@@ -119,11 +143,11 @@ fn serve(c: &mut Ctx, port: i64, h: u64) -> Result<(), String> {
 }
 
 pub const TABLE: &[(&str, F)] = &[
-    ("Http.send", |c, a| { let r = send(text(a[0]), text(a[1]), text_pairs(a[2]), text(a[3]).into()); c.res(r, |c, r| (response(c, r), true)) }),
-    ("Ai.chat", |c, a| { let r = chat(text(a[0])); c.res(r, |c, s| (c.str(&s), true)) }),
-    ("Db.run", |c, a| { let r = db(text(a[0]), db_args(a[1])); c.res(r, |c, s| (c.str(&s.0), true)) }),
-    ("Db.change", |c, a| { let r = db(text(a[0]), db_args(a[1])); c.res(r, |c, s| (c.rec(0, 0, &[s.1, s.2]), true)) }),
+    ("Http.send", |c, a| { let w = send(text(a[0]).into(), text(a[1]).into(), text_pairs(a[2]), text(a[3]).into()); soon(c, w, |c, r| c.res(r, |c, r| (response(c, r), true))) }),
+    ("Ai.chat", |c, a| { let w = chat(text(a[0]).into()); soon(c, w, |c, r| c.res(r, |c, s| (c.str(&s), true))) }),
+    ("Db.run", |c, a| ask(c, a, |c, r| c.res(r, |c, s| (c.str(&s.0), true)))),
+    ("Db.change", |c, a| ask(c, a, |c, r| c.res(r, |c, s| (c.rec(0, 0, &[s.1, s.2]), true)))),
     ("Db.kind", |c, _| c.str(if db_name().starts_with("mysql://") { "mysql" } else { "sqlite" })),
-    ("serve", |c, a| { c.flush(); let r = serve(c, a[0] as i64, a[1]); c.res(r, |_, _| (0, false)) }),
+    ("serve", |c, a| { c.flush(); if !fields(a[1]).is_empty() || !c.prov_stack.is_empty() { return c.bad("serve: the handler must be a plain function, outside of `provide`; every request runs on its own memory".into()) } let l: &'static Loaded = unsafe { &*(c.engine as *const Loaded) }; let (f, p) = (tag(a[1]) as u32, a[0] as i64); c.away(move || serve(l, f, p), |c, r| c.res(r, |_, _| (0, false))) }),
     ("path_match_", |c, a| { let (p, q) = (text(a[0]), text(a[1])); let (p, q): (Vec<_>, Vec<_>) = (p.trim_matches('/').split('/').collect(), q.trim_matches('/').split('/').collect()); let mut m = vec![]; let rest = p.last().is_some_and(|x| x.ends_with("...}")); if if rest { q.len() < p.len() } else { p.len() != q.len() } { return 1 } if rest { let n = p.len() - 1; if q[n..].iter().all(|x| x.is_empty()) { return 1 } m.push((p[n][1..p[n].len() - 4].to_string(), q[n..].join("/"))) } for (x, y) in p.iter().take(p.len() - rest as usize).zip(q) { if let Some(n) = x.strip_prefix('{').and_then(|x| x.strip_suffix('}')) { if y.is_empty() { return 1 } m.push((n.to_string(), y.to_string())) } else if *x != y { return 1 } } let m = str_map(c, m); c.some(m, true) }),
 ];

@@ -20,7 +20,8 @@ extern "sysv64" fn h_rt(c: &mut Ctx, f: u64, a: *const u64, n: u64, s: u64) -> u
 /// Somebody poked, or (`deep`) the stack is used up.
 extern "sysv64" fn h_poke(c: &mut Ctx, deep: u64) {
     use std::sync::atomic::Ordering::SeqCst; if c.poke.swap(0, SeqCst) != 0 { let at = c.floor; c.deepest(at); if c.cancelled() { c.fail("cancelled"); } else if c.native != 0 { c.parked = crate::wait::ROOM } return }
-    if deep == 0 { return } let s = c.stack as *const crate::stacks::Stack; if !s.is_null() && unsafe { (*s).more() } { let at = unsafe { (*s).limit() }; c.deepest(at) } else { c.fail(TOO_DEEP); }
+    // the limit was closed by a poke that has been answered already
+    if c.limit.load(SeqCst) == u64::MAX { let at = c.floor; c.deepest(at); return } if deep == 0 { return } let s = c.stack as *const crate::stacks::Stack; if !s.is_null() && unsafe { (*s).more() } { let at = unsafe { (*s).limit() }; c.deepest(at) } else { c.fail(TOO_DEEP); }
 }
 extern "sysv64" fn h_new(c: &mut Ctx, tag: u64, mask: u64, a: *const u64, n: u64) -> u64 { c.rec(tag as u32, mask, args(a, n)) }
 extern "sysv64" fn h_end(c: &mut Ctx, v: u64) { c.h.end(v) }
@@ -235,7 +236,7 @@ impl<'a> Gen<'a> {
         // calls want the stack at a multiple of 16; the return address is there already
         let mut words = self.buf + self.slots.len() as u32; if (words + self.saved.len() as u32) % 2 == 0 { words += 1 } self.frame = 8 * words as i32;
         self.blk = f.blocks.iter().map(|_| self.a.label()).collect(); self.out = self.a.label(); let deep = self.a.label();
-        let look = !self.leaf || self.frame > WIDE; let first = self.a.label(); self.a.here(first); if look { if self.frame > WIDE { self.a.q(0x8D, AX, M::B(SP, -self.frame)); self.a.alu(7, true, AX, M::B(CTX, C_LIMIT)) } else { self.a.alu(7, true, SP, M::B(CTX, C_LIMIT)) } self.a.jc(B, deep) }
+        let look = !self.leaf || self.frame > WIDE; let retry = self.a.label(); self.a.here(retry); if look { if self.frame > WIDE { self.a.q(0x8D, AX, M::B(SP, -self.frame)); self.a.alu(7, true, AX, M::B(CTX, C_LIMIT)) } else { self.a.alu(7, true, SP, M::B(CTX, C_LIMIT)) } self.a.jc(B, deep) }
         for r in self.saved.clone() { push(self.a, r) } self.a.alu_i(5, true, M::R(SP), self.frame); let mut k = 4096; while k < self.frame { self.a.alu_i(1, true, M::B(SP, self.frame - k), 0); k += 4096 }
         let mut mv = vec![]; for p in 0..f.params { let l = self.at(p); if self.uses[p as usize] == 0 || matches!(l, L::K(_)) { continue } match PASS.get(p as usize) { Some(r) => mv.push((l, L::R(*r))), None => {} } } self.puts(mv);
         for p in PASS.len() as u32..f.params { if self.uses[p as usize] == 0 { continue } let l = self.at(p); let m = M::B(CTX, C_MORE + 8 * (p as i32 - PASS.len() as i32)); match l { L::R(r) => self.a.load(r, m), l => { self.a.load(AX, m); self.put(l, L::R(AX)) } } }
@@ -259,7 +260,7 @@ impl<'a> Gen<'a> {
         if traps { self.a.here(trap); self.a.mov(DI, CTX); self.a.help(H_TRAP) }
         let out = self.out; self.a.here(out); self.a.alu_i(0, true, M::R(SP), self.frame); self.a.b.push(0xF9); for r in self.saved.clone().into_iter().rev() { pop(self.a, r) } self.a.b.push(0xC3);
         if look { // no room, or somebody poked: the parameters wait meanwhile
-            self.a.here(deep); for r in PASS { push(self.a, r) } self.a.imm(SI, 1); self.a.mov(DI, CTX); self.a.help(H_POKE); for r in PASS.iter().rev() { pop(self.a, *r) } self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); self.a.jc(E, first); self.a.b.extend([0xF9, 0xC3]) }
+            self.a.here(deep); for r in PASS { push(self.a, r) } self.a.imm(SI, 1); self.a.mov(DI, CTX); self.a.help(H_POKE); for r in PASS.iter().rev() { pop(self.a, *r) } self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); self.a.jc(E, retry); self.a.b.extend([0xF9, 0xC3]) }
         // ---- numbers and jumps
         for (pos, l) in &self.a.fix { let d = self.a.labels[*l as usize] as i64 - (*pos as i64 + 4); debug_assert!(self.a.labels[*l as usize] != usize::MAX); self.a.b[*pos..*pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) }
         for (pos, base, l) in std::mem::take(&mut self.a.tables) { let d = self.a.labels[l as usize] as i64 - base as i64; self.a.b[pos..pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) }

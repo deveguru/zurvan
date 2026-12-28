@@ -91,6 +91,7 @@ pub fn used(p: &IProg) -> Vec<bool> {
 }
 fn size(f: &IFn) -> usize { f.blocks.iter().map(|b| b.len()).sum() }
 fn function(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], w: &World) {
+    if f.blocks.is_empty() { return } // left out of a built program, because only its tests need it
     expand(f, w); tidy(&mut f.blocks); let mut selfish = true;
     for round in 0..6 {
         let mut put = round < 5 && !without("inline") && inline(f, id, p, done, called, std::mem::take(&mut selfish)); if put { tidy(&mut f.blocks) }

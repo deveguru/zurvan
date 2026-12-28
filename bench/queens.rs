@@ -8,4 +8,4 @@ fn place(row: i64, n: i64, cols: &mut Vec<i64>) -> i64 {
     }
     found
 }
-fn main() { let mut cols = vec![0; 10]; println!("{}", place(0, 10, &mut cols)) }
+fn main() { let mut cols = vec![0; 11]; println!("{}", place(0, 11, &mut cols)) }

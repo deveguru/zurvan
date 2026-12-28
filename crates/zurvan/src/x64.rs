@@ -102,7 +102,7 @@ fn join(a: &Seg, b: &Seg) -> Seg { let mut v: Seg = Vec::with_capacity(a.len() +
 /// Something that stands behind the function.
 enum Late { Trap(u32, u32, L, L, i64, Site), Slow { from: u32, back: u32, live: Vec<(L, u32)>, call: usize, a: Vec<(L, L)>, buf: Vec<L>, extra: Vec<(u8, i64)>, to: Option<L> } }
 struct Gen<'a> { f: &'a IFn, a: &'a mut Asm, loc: Vec<L>, order: Vec<u32>, start: Vec<u32>, depth: Vec<u32>, seg: Vec<Seg>, up: Vec<u32>, home: HashMap<u32, u32>, slots: Vec<Seg>, late: Vec<Late>, saved: Vec<u8>, buf: u32, frame: i32, leaf: bool, fused: Vec<bool>, blk: Vec<u32>, out: u32, uses: Vec<u32>, keep: HashMap<u32, Vec<(L, u32)>>, to: Vec<u32> }
-fn real_call(i: &I) -> bool { matches!(i, I::Call(..) | I::CallV(..) | I::Rt(..) | I::Arith(Op::Rem, NK::F, ..)) }
+fn real_call(i: &I) -> bool { matches!(i, I::Call(..) | I::CallV(..) | I::Rt(..) | I::Pack(_) | I::Arith(Op::Rem, NK::F, ..)) }
 /// Whether it needs DX for itself.
 fn takes_dx(i: &I) -> bool { matches!(i, I::Arith(Op::Div | Op::Rem, NK::I(_), ..) | I::Arith(Op::Mul, NK::I(IK::U64), ..)) }
 
@@ -204,7 +204,7 @@ impl<'a> Gen<'a> {
     fn run(mut self) {
         self.assign(); self.spare(); let f = self.f;
         self.leaf = !f.blocks.iter().flatten().any(|i| matches!(i, I::Call(..) | I::CallV(..)));
-        self.buf = f.blocks.iter().flatten().map(|i| match i { I::Rt(_, _, a, _) | I::New(_, _, _, a) => a.len() as u32, _ => 0 }).max().unwrap_or(0);
+        self.buf = f.blocks.iter().flatten().map(|i| match i { I::Rt(_, _, a, _) | I::New(_, _, _, a) => a.len() as u32, I::Pack(p) => p.args.len() as u32 + 2, _ => 0 }).max().unwrap_or(0);
         // calls want the stack at a multiple of 16; the return address is there already
         let mut words = self.buf + self.slots.len() as u32; if (words + self.saved.len() as u32) % 2 == 0 { words += 1 } self.frame = 8 * words as i32;
         self.blk = f.blocks.iter().map(|_| self.a.label()).collect(); self.out = self.a.label(); let deep = self.a.label();
@@ -392,13 +392,14 @@ impl<'a> Gen<'a> {
                 let r = match o {
                     BO::Shl | BO::Shr => {
                         let r = self.d(*d); let left = *o == BO::Shl; let code = if left { 4 } else if nk.signed() { 7 } else { 5 }; let w = !left || w; // to the right it is a full number already
-                        if let L::K(c) = self.at(*y) { let l = self.at(*x); self.put(L::R(r), l); self.shift(code, w, r, (c & (n as i64 - 1)) as u8) } else { let r = if self.at(*y) == L::R(r) && self.at(*x) != L::R(r) { AX } else { r }; let (lx, ly) = (self.at(*x), self.at(*y)); self.put(L::R(CX), ly); if n < 64 { self.a.alu_i(4, false, M::R(CX), n as i32 - 1) } if let L::S(_) = lx { let L::S(s) = lx else { unreachable!() }; let m = self.s(s); self.a.load(r, m) } else { self.put(L::R(r), lx) } self.a.op(0, w, &[0xD3], code, M::R(r), false); if r == AX && self.d(*d) != AX { let e = self.d(*d); if left && n < 64 { self.wide(e, AX, *nk) } else { self.a.mov(e, AX) } return self.fin(*d, e) } } r
+                        if let L::K(c) = self.at(*y) { let l = self.at(*x); self.put(L::R(r), l); self.shift(code, w, r, (c & (n as i64 - 1)) as u8) } else { let r = if self.at(*y) == L::R(r) && self.at(*x) != L::R(r) { AX } else { r }; let (lx, ly) = (self.at(*x), self.at(*y)); self.put(L::R(CX), ly); if n < 64 { self.a.alu_i(4, false, M::R(CX), n as i32 - 1) } if let L::S(_) = lx { let L::S(s) = lx else { unreachable!() }; let m = self.s(s); self.a.load(r, m) } else { self.put(L::R(r), lx) } self.a.op(0, w, &[0xD3], code, M::R(r), false); if r == AX && self.d(*d) != AX { let e = self.d(*d); if left && n < 64 && *nk != IK::U32 { self.wide(e, AX, *nk) } else { self.a.mov(e, AX) } return self.fin(*d, e) } } r
                     }
-                    BO::Mul => self.two(*d, *x, *y, true, |g, r, m| g.times(r, m)),
+                    BO::Mul if self.small(*y).is_some() && matches!(self.at(*x), L::R(_)) => { let (r, L::R(a), Some(v)) = (self.d(*d), self.at(*x), self.small(*y)) else { unreachable!() }; self.a.op(0, w, &[0x69], r, M::R(a), false); self.a.i32(v); r }
+                    BO::Mul => self.two(*d, *x, *y, true, |g, r, m| match m { Ok(v) => { g.a.op(0, w, &[0x69], r, M::R(r), false); g.a.i32(v) } Err(m) => g.a.op(0, w, &[0x0F, 0xAF], r, m, false) }),
                     BO::Add | BO::Step if matches!((self.at(*x), self.at(*d), self.small(*y)), (L::R(a), L::R(b), Some(_)) if a != b) && w => { let (r, L::R(a), Some(v)) = (self.d(*d), self.at(*x), self.small(*y)) else { unreachable!() }; self.a.q(0x8D, r, M::B(a, v)); r }
-                    o => { let c = match o { BO::And => 4, BO::Or => 1, BO::Xor => 6, BO::Sub => 5, _ => 0 }; self.two(*d, *x, *y, *o != BO::Sub, |g, r, m| match m { Ok(v) => g.a.alu_i(c, true, M::R(r), v), Err(m) => g.a.alu(c, true, r, m) }) }
+                    o => { let c = match o { BO::And => 4, BO::Or => 1, BO::Xor => 6, BO::Sub => 5, _ => 0 }; self.two(*d, *x, *y, *o != BO::Sub, |g, r, m| match m { Ok(v) => g.a.alu_i(c, w || c == 4 || c == 1 || c == 6, M::R(r), v), Err(m) => g.a.alu(c, w || c == 4 || c == 1 || c == 6, r, m) }) }
                 };
-                if !matches!(o, BO::And | BO::Or | BO::Xor | BO::Shr) && n < 64 { self.wide(r, r, *nk) } self.fin(*d, r)
+                if !matches!(o, BO::And | BO::Or | BO::Xor | BO::Shr) && n < 64 && *nk != IK::U32 { self.wide(r, r, *nk) } self.fin(*d, r)
             }
             I::Float(o, d, x) => { let r = self.dx(*d); let m = self.mx(*x, X14); match o { FO::Sqrt => self.a.sse(0xF2, 0x51, r, m), o => { let s = match m { M::R(s) => s, m => { self.a.sse(0xF2, 0x10, X14, m); X14 } }; self.a.op(0x66, false, &[0x0F, 0x3A, 0x0B], r, M::R(s), false); self.a.b.push(if *o == FO::Floor { 9 } else { 10 }) } } self.finx(*d, r) }
             I::Switch(x, lo, to, no) => {
@@ -407,6 +408,7 @@ impl<'a> Gen<'a> {
                 let table = self.a.label(); self.a.b.extend([0x48, 0x8D, 0x0D]); self.a.fix.push((self.a.b.len(), table)); self.a.i32(0); self.a.op(0, true, &[0x63], AX, M::I(CX, AX, 2, 0), false); self.a.alu(0, true, AX, M::R(CX)); self.a.b.extend([0xFF, 0xE0]); self.a.here(table); let base = self.a.b.len();
                 for t in to { self.a.tables.push((self.a.b.len(), base, self.blk[self.to[*t as usize] as usize])); self.a.i32(0) }
             }
+            I::Pack(p) => self.pack(p, k),
             I::Out(i, v) => self.write(*v, M::B(CTX, C_OUT + 8 * *i as i32), ek::W8), I::In(d, i) => self.read(*d, M::B(CTX, C_OUT + 8 * *i as i32), ek::W8),
             I::Poll => { self.a.load(AX, M::B(CTX, C_STOP)); self.a.op(0, false, &[0x80], 7, M::B(AX, 0), false); self.a.b.push(0); self.stop(T_STOP, NE, L::K(0), L::K(0), 0, 0) }
             I::Jmp(t) => { let t = self.to[*t as usize]; if t != after { let l = self.blk[t as usize]; self.a.jmp(l) } }
@@ -414,6 +416,28 @@ impl<'a> Gen<'a> {
             I::Ret(v) => { let l = self.at(*v); self.put(L::R(AX), l); self.a.alu_i(0, true, M::R(SP), self.frame); for r in self.saved.clone().into_iter().rev() { pop(self.a, r) } self.a.b.push(0xC3) }
             I::At(..) | I::AtPut(..) => unreachable!("taken apart by the optimizer"),
         }
+    }
+    /// Two pairs of numbers in every turn. When a place would be outside, two lists are one, or little is to do, the ordinary loop does it all.
+    fn pack(&mut self, p: &Pack, k: u32) {
+        let live = self.keep.get(&k).cloned().unwrap_or_default(); self.save(&live); let all: Vec<V> = p.args.iter().copied().chain([p.from, p.to]).collect(); for (i, v) in all.iter().enumerate() { let l = self.at(*v); let m = M::B(SP, 8 * i as i32); match l { L::R(r) => self.a.store(r, m), l => { self.put(L::R(AX), l); self.a.store(AX, m) } } }
+        let word = |i: usize| M::B(SP, 8 * i as i32); let n = p.args.len(); let (no, top) = (self.a.label(), self.a.label()); self.a.load(AX, word(n)); self.a.load(11, word(n + 1));
+        for (b, len) in &p.inside { self.a.mov(DX, AX); if let Some(b) = b { self.a.alu(0, true, DX, word(*b as usize)); self.a.jc(O, no) } self.a.test(DX); self.a.jc(8, no); self.a.mov(DX, 11); if let Some(b) = b { self.a.alu(0, true, DX, word(*b as usize)); self.a.jc(O, no) } self.a.alu(7, true, DX, word(*len as usize)); self.a.jc(GT, no) }
+        for (a, b) in &p.apart { self.a.load(DX, word(*a as usize)); self.a.alu(7, true, DX, word(*b as usize)); self.a.jc(E, no) }
+        // the last few turns always stay for the ordinary loop, so it ends as it always does
+        self.a.alu_i(5, true, M::R(11), 4); self.a.jc(O, no); self.a.alu(7, true, AX, M::R(11)); self.a.jc(GE, no);
+        let regs = [DI, SI, DX, 8, 9, 10]; let mut spots: Vec<(u8, Option<u8>)> = vec![]; let mut spot = |g: &mut Self, q: u8, at: Option<u8>| match spots.iter().position(|s| *s == (q, at)) { Some(i) => regs[i], None => { spots.push((q, at)); let r = regs[spots.len() - 1]; g.a.load(r, word(q as usize)); if let Some(at) = at { g.a.load(CX, word(at as usize)); g.a.q(0x8D, r, M::I(r, CX, 3, 0)) } r } };
+        let mut steps: Vec<(u8, u8)> = vec![]; for s in &p.steps { match s { PS::Load(q, at) | PS::Store(q, at, _) => steps.push((spot(self, *q, *at), 0)), _ => steps.push((0, 0)) } }
+        // numbers from outside fill both halves of a register
+        let mut wide: Vec<(u8, u8)> = vec![]; let mut last = vec![0usize; p.steps.len()]; for (i, s) in p.steps.iter().enumerate() { let mut see = |v: &PV| match v { PV::T(t) => last[*t as usize] = i, PV::A(a) => if !wide.iter().any(|w| w.0 == *a) { wide.push((*a, 15 - wide.len() as u8)) } }; match s { PS::Store(_, _, v) | PS::Sqrt(v) => see(v), PS::Op(_, a, b) => { see(a); see(b) } _ => {} } }
+        let plan = |lanes: u8| -> Option<Vec<u8>> { let mut free: Vec<u8> = (0..(14 - wide.len() as u8) / lanes).rev().collect(); let mut at = vec![0u8; p.steps.len()]; for (i, s) in p.steps.iter().enumerate() { if !matches!(s, PS::Store(..)) { at[i] = free.pop()? } for t in 0..i { if last[t] == i && !matches!(p.steps[t], PS::Store(..)) { free.push(at[t]) } } } Some(at) };
+        let Some((lanes, at)) = (if wide.len() > 10 { None } else { plan(2).map(|a| (2u8, a)).or_else(|| plan(1).map(|a| (1, a))) }) else { self.a.here(no); self.a.load(AX, word(n)); self.back(&live); return self.fin(p.d, AX) };
+        for (a, r) in &wide { self.a.sse(0xF2, 0x10, *r, word(*a as usize)); self.a.sse(0x66, 0x14, *r, M::R(*r)) } let tmp = 15 - wide.len() as u8;
+        while self.a.b.len() % 16 != 0 { self.a.b.push(0x90) } self.a.here(top);
+        for (i, s) in p.steps.iter().enumerate() { for l in 0..lanes {
+            let reg = |v: &PV| match v { PV::T(t) => at[*t as usize] * lanes + l, PV::A(a) => wide.iter().find(|w| w.0 == *a).unwrap().1 }; let d = at[i] * lanes + l; let m = M::I(steps[i].0, AX, 3, 16 * l as i32);
+            match s { PS::Load(..) => self.a.sse(0x66, 0x10, d, m), PS::Store(_, _, v) => self.a.sse(0x66, 0x11, reg(v), m), PS::Sqrt(v) => self.a.sse(0x66, 0x51, d, M::R(reg(v))), PS::Op(op, x, y) => { let (x, mut y) = (reg(x), reg(y)); if y == d && x != d { self.a.fmov(tmp, y); y = tmp } self.a.fmov(d, x); self.a.sse(0x66, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, d, M::R(y)) } }
+        } }
+        self.a.alu_i(0, true, M::R(AX), 2 * lanes as i32); self.a.alu(7, true, AX, M::R(11)); self.a.jc(LT, top); self.a.here(no); self.back(&live); self.fin(p.d, AX)
     }
     /// After a call: a set carry flag says that the program is stopping.
     fn result(&mut self, d: V, live: &[(L, u32)]) { let o = self.out; self.a.jc(B, o); self.back(live); self.fin(d, AX) }

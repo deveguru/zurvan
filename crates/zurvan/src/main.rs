@@ -1,5 +1,5 @@
-use std::{io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}, process::exit};
-use zurvan::{ir::IProg, run::{self, Engine, Loaded}};
+use std::{io::Write, path::{Path, PathBuf}, process::exit};
+use zurvan::{image, ir::IProg, run::{self, Engine, Loaded}};
 
 const HELP: &str = "Zurvan - the programming language for agents and the modern web. By Guru DragonBlood, https://zurvan.guru
 
@@ -19,26 +19,18 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
 
   --json    messages for tools and agents     --vm    use the reference engine
   PATH is a .zur file or a folder; without it, the current folder.";
-const MARK: &[u8; 16] = b"ZURVAN-PROGRAM-1";
-
-/// A built program is this same file with the compiled code at its end.
-fn payload(p: &Path) -> Option<IProg> {
-    let mut f = std::fs::File::open(p).ok()?; let n = f.metadata().ok()?.len(); if n < 24 { return None } f.seek(SeekFrom::Start(n - 24)).ok()?; let mut t = [0; 24]; f.read_exact(&mut t).ok()?;
-    if &t[8..] != MARK { return None } let len = u64::from_le_bytes(t[..8].try_into().unwrap()); f.seek(SeekFrom::Start(n - 24 - len)).ok()?; let mut b = vec![0; len as usize]; f.read_exact(&mut b).ok()?; serde_json::from_slice(&b).ok()
-}
-/// The program file for `target`: the matching runtime with the code at its end.
+/// The program file for `target`: the matching runtime with the machine code at its end.
 fn pack(p: IProg, target: &str) -> Vec<u8> {
     let me = std::env::current_exe().unwrap(); let own = if cfg!(windows) { "windows" } else { "linux" }; let base = if target == own { me.clone() } else { match target { "linux" => me.with_file_name("zurvan-linux-x64"), "windows" => me.with_file_name("zurvan-windows-x64.exe"), _ => die(format!("unknown target `{target}`: linux or windows")) } };
-    let mut b = std::fs::read(&base).unwrap_or_else(|_| die(format!("{} is missing; it comes with the full download", base.display()))); let d = serde_json::to_vec(&IProg { tests: vec![], ..p }).unwrap(); b.extend(&d); b.extend((d.len() as u64).to_le_bytes()); b.extend(MARK); b
+    let b = std::fs::read(&base).unwrap_or_else(|_| die(format!("{} is missing; it comes with the full download", base.display()))); image::write(b, p).unwrap_or_else(|e| die(e))
 }
-fn engine_or_vm(p: IProg) -> Loaded { match Loaded::new(p.clone(), Engine::Jit) { Ok(l) => l, Err(_) => Loaded::new(p, Engine::Vm).unwrap() } }
 fn die(m: String) -> ! { eprintln!("error: {m}"); exit(2) }
 
 #[global_allocator] static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn main() {
     if let Err(e) = zurvan::cgi::load_env() { eprintln!("error: {e}"); if zurvan::cgi::is_cgi() { zurvan::cgi::write(500, &[], b"internal error") } exit(2) }
     if zurvan::cgi::is_cgi() { match zurvan::cgi::read() { Ok(r) => { if zurvan::cgi::forward(&r).is_some() { return } *zurvan::svc::PENDING.lock().unwrap() = Some(r) } Err(_) => { zurvan::cgi::write(413, &[], b"too large"); return } } }
-    if let Some(p) = std::env::current_exe().ok().or_else(|| std::env::args_os().next().map(PathBuf::from)).and_then(|p| payload(&p)) { exit(run::main(&engine_or_vm(p), std::env::args().skip(1).collect())) }
+    if let Some(p) = std::env::current_exe().ok().or_else(|| std::env::args_os().next().map(PathBuf::from)).and_then(|p| image::read(&p)) { exit(run::main(&p.unwrap_or_else(|e| die(e)), std::env::args().skip(1).collect())) }
     let mut a: Vec<String> = std::env::args().skip(1).collect(); let cmd = if a.is_empty() { "help".into() } else { a.remove(0) };
     let mut flag = |n: &str, val: bool| -> Option<String> { let end = if cmd == "run" { a.iter().position(|x| !x.starts_with("--")).unwrap_or(a.len()) } else { a.len() }; let i = a[..end].iter().position(|x| x == n)?; a.remove(i); if val { if i >= a.len() { die(format!("{n} needs a value")) } Some(a.remove(i)) } else { Some(String::new()) } };
     let json = flag("--json", false).is_some(); let vm = flag("--vm", false).is_some(); let engine = if vm { Engine::Vm } else { Engine::Jit };

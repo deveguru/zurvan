@@ -8,4 +8,4 @@ fn place(row: i64, n: i64, mut cols: List<i64>) -> i64 {
     }
     found
 }
-fn main() { var cols = List.filled(10, 0); print(place(0, 10, mut cols)) }
+fn main() { var cols = List.filled(11, 0); print(place(0, 11, mut cols)) }

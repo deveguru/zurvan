@@ -7,7 +7,7 @@ use crate::{ast::Op, ir::*, lower::INSIDE, rt::{self, IK}, vm};
 use std::collections::{HashMap, HashSet};
 
 /// Every pass can be switched off by name, `ZURVAN_WITHOUT=inline,values`, so that a wrong answer shows which one is to blame.
-pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "alloc", "push", "uniq", "switch"];
+pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch"];
 pub fn without(n: &str) -> bool { static W: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| std::env::var("ZURVAN_WITHOUT").unwrap_or_default().split(',').map(String::from).collect()); W.iter().any(|x| x == n || x == "all") }
 
 type Blocks = Vec<Vec<I>>;
@@ -90,12 +90,12 @@ pub fn used(p: &IProg) -> Vec<bool> {
 fn size(f: &IFn) -> usize { f.blocks.iter().map(|b| b.len()).sum() }
 fn function(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], w: &World) {
     expand(f, w); tidy(&mut f.blocks); let mut selfish = true;
-    for round in 0..5 {
-        let put = !without("inline") && inline(f, id, p, done, called, std::mem::take(&mut selfish)); if put { tidy(&mut f.blocks) }
-        if round > 0 && !put { break }
-        if !without("thread") { turn(f); for _ in 0..3 { if !thread(f) { break } } }
+    for round in 0..6 {
+        let mut put = round < 5 && !without("inline") && inline(f, id, p, done, called, std::mem::take(&mut selfish)); if put { tidy(&mut f.blocks) }
+        if !without("thread") { turn(f); for _ in 0..3 { if !thread(f) { break } put = true } }
         if without("values") { break }
-        Ssa::new(f, w).run(f); tidy(&mut f.blocks)
+        // when nothing is left to put in place, one last time with the loops in their final form
+        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { break }
     }
 }
 /// Built-in things that are better as several small steps.
@@ -201,11 +201,11 @@ impl<'a> Ssa<'a> {
         me
     }
     fn konst(&mut self, v: i64) -> V { number(&mut self.konst, &mut self.n, v) }
-    fn run(mut self, f: &mut IFn) {
+    fn run(mut self, f: &mut IFn, last: bool) {
         self.values(); self.values();
         if !without("hoist") && self.hoist_uniq() { self.values(); for _ in 0..4 { if !self.hoist_uniq() { break } self.values() } self.values() }
         if !without("count") { self.count() } if !without("hoist") { self.hoist() }
-        self.values(); self.sweep(); self.out(f)
+        self.values(); self.sweep(); if last && !without("pack") { self.pack() } self.out(f)
     }
     fn index(&mut self) { let mut d = vec![None; self.n as usize]; for (v, r) in &self.konst { d[*r as usize] = Some((0, I::Const(*r, *v))) } for (b, c) in self.b.iter().enumerate() { for i in c { if let Some(x) = i.def() { d[x as usize] = Some((b as u32, i.clone())) } } } self.def = d }
     fn d(&self, v: V) -> Option<&I> { self.def.get(v as usize)?.as_ref().map(|x| &x.1) }
@@ -303,7 +303,10 @@ impl<'a> Ssa<'a> {
             }
             self.b[bi] = out; vout[bi] = Some(m)
         }
-        for c in &mut self.b { for i in c { i.change(|u| *u = find(&rep, *u), |_| {}) } } for p in self.phi.iter_mut().flatten() { for a in &mut p.a { *a = find(&rep, *a) } }
+        for c in &mut self.b { for i in c { i.change(|u| *u = find(&rep, *u), |_| {}) } }
+        for b in 0..nb { let mut ph = std::mem::take(&mut self.phi[b]); for p in &mut ph { for (a, q) in p.a.iter_mut().zip(&self.s.preds[b]) { *a = find(&rep, *a);
+            // the condition of the branch that leads here
+            let mut k = facts.get(a).and_then(|l| l.iter().rev().find(|x| self.s.dom(x.0, *q)).map(|x| x.1)); if let Some(I::Br(c, y, n)) = self.b[*q as usize].last() { if c == a && y != n { k = Some(*y == b as u32) } } if let Some(k) = k { *a = number(&mut self.konst, &mut self.n, k as i64) } } } self.phi[b] = ph }
     }
     /// The object before it was made unshared: its tag is the same.
     fn root(&self, mut v: V, rep: &[V]) -> V { while let Some(I::Uniq(_, x, _)) = self.d(v) { v = *x; while rep[v as usize] != v { v = rep[v as usize] } } v }
@@ -379,6 +382,41 @@ impl<'a> Ssa<'a> {
         for c in &mut self.b { c.retain(|i| !matches!(i, I::Dup(x, _) | I::Drop(x, _) if *x >= self.params && lent[*x as usize] && !fixed[*x as usize])) }
         // one more and at once one less
         for c in &mut self.b { let mut i = 0; while i < c.len() { if let I::Dup(x, _) = c[i] { let mut j = i + 1; while j < c.len() { match &c[j] { I::Drop(y, _) if *y == x => { c.remove(j); c.remove(i); i = i.wrapping_sub(1); break } I::Get(..) | I::Ld(..) | I::Tag(..) | I::Len(..) | I::Ptr(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Arith(..) | I::Not(..) | I::Neg(..) | I::Conv(..) | I::Str(..) | I::Chk(..) | I::Dup(..) => j += 1, _ => break } } } i = i.wrapping_add(1) } }
+    }
+    /// Loops that only calculate with decimal numbers in lists, each turn for itself, work on several elements at once.
+    fn pack(&mut self) {
+        self.index(); let mut plan = vec![]; let nb = self.b.len();
+        'loops: for l in &self.s.loops {
+            let h = l.head as usize; if self.phi[h].len() != 1 || l.latch.len() != 1 { continue } // the way back may have a block of its own, with nothing in it
+            let back = l.latch[0]; let size = l.body.iter().filter(|b| **b).count(); if !(back == l.head && size == 1 || size == 2 && back != l.head && self.phi[back as usize].is_empty() && matches!(self.b[back as usize][..], [I::Jmp(_)])) { continue } let Some(pre) = self.pre(l) else { continue };
+            let pk = self.s.preds[h].iter().position(|p| *p == pre).unwrap(); let (i, from, again) = (self.phi[h][0].d, self.phi[h][0].a[pk], self.phi[h][0].a[1 - pk]);
+            if matches!(self.d(from), Some(I::Pack(_))) { continue } // done when it still was in a function of its own
+            let here: HashSet<V> = self.b[h].iter().filter_map(|x| x.def()).collect(); let fixed = |v: V| v != i && !here.contains(&v);
+            let mut p = Pack { d: 0, from, to: 0, args: vec![], inside: vec![], apart: vec![], steps: vec![] }; let mut place: HashMap<V, Option<u8>> = HashMap::from([(i, None)]); let mut val: HashMap<V, u8> = HashMap::new(); let (mut lists, mut wrote): (Vec<(u8, Option<u8>)>, Vec<(u8, Option<u8>)>) = (vec![], vec![]);
+            fn arg(p: &mut Pack, v: V) -> u8 { p.args.iter().position(|x| *x == v).unwrap_or_else(|| { p.args.push(v); p.args.len() - 1 }) as u8 }
+            let (mut step, mut cmp) = (None, None);
+            for x in &self.b[h] {
+                if p.steps.len() > 14 || p.args.len() > 12 { continue 'loops }
+                let get = |p: &mut Pack, val: &HashMap<V, u8>, v: V| if let Some(t) = val.get(&v) { Some(PV::T(*t)) } else if fixed(v) { Some(PV::A(arg(p, v))) } else { None };
+                match x {
+                    I::Poll => {} I::Bits(BO::Step, IK::I64, d, a, one) if *a == i && self.k(*one) == Some(1) && step.is_none() => step = Some(*d),
+                    I::Arith(Op::Add, NK::I(IK::I64), d, a, b, _) if *a == i && fixed(*b) => { let k = arg(&mut p, *b); place.insert(*d, Some(k)); } I::Arith(Op::Add, NK::I(IK::I64), d, b, a, _) if *a == i && fixed(*b) => { let k = arg(&mut p, *b); place.insert(*d, Some(k)); }
+                    I::Chk(a, n, _) if fixed(*n) => { let Some(q) = place.get(a) else { continue 'loops }; let k = arg(&mut p, *n); p.inside.push((*q, k)) }
+                    I::Ld(d, q, a, 0) if fixed(*q) => { let Some(at) = place.get(a) else { continue 'loops }; let k = arg(&mut p, *q); val.insert(*d, p.steps.len() as u8); lists.push((k, *at)); p.steps.push(PS::Load(k, *at)) }
+                    I::St(q, a, v, 0) if fixed(*q) => { let Some(at) = place.get(a) else { continue 'loops }; let Some(v) = get(&mut p, &val, *v) else { continue 'loops }; let k = arg(&mut p, *q); wrote.push((k, *at)); p.steps.push(PS::Store(k, *at, v)) }
+                    I::Arith(op, NK::F, d, a, b, _) if *op != Op::Rem => { let (Some(a), Some(b)) = (get(&mut p, &val, *a), get(&mut p, &val, *b)) else { continue 'loops }; val.insert(*d, p.steps.len() as u8); p.steps.push(PS::Op(*op, a, b)) }
+                    I::Float(FO::Sqrt, d, a) => { let Some(a) = get(&mut p, &val, *a) else { continue 'loops }; val.insert(*d, p.steps.len() as u8); p.steps.push(PS::Sqrt(a)) }
+                    I::Cmp(Op::Lt, NK::I(IK::I64), d, a, n) if Some(*a) == step && fixed(*n) => { p.to = *n; cmp = Some(*d) } I::Br(c, y, _) if Some(*c) == cmp && *y == back => {} _ => continue 'loops,
+                }
+            }
+            if step != Some(again) || cmp.is_none() || wrote.is_empty() { continue }
+            // nothing but the counter is needed after the loop
+            let own: HashSet<V> = here.iter().copied().filter(|v| Some(*v) != step && Some(*v) != cmp).collect(); if (0..nb).filter(|b| *b != h).any(|b| { let mut u = false; for x in &self.b[b] { x.uses(|v| u |= own.contains(&v)) } u || self.phi[b].iter().any(|p| p.a.iter().any(|a| own.contains(a))) }) { continue }
+            // a list that is written may only be used at the very same places
+            for (w, at) in &wrote { for (q, b) in lists.iter().chain(&wrote) { if q == w { if at != b { continue 'loops } } else if !p.apart.contains(&(*w, *q)) { p.apart.push((*w, *q)) } } }
+            let mut spots = lists.clone(); spots.extend(&wrote); spots.sort_unstable(); spots.dedup(); if spots.len() > 6 { continue } plan.push((h, pk, pre, p))
+        }
+        for (h, pk, pre, mut p) in plan { p.d = self.n; self.n += 1; self.phi[h][0].a[pk] = p.d; let c = &mut self.b[pre as usize]; let at = c.len() - 1; c.insert(at, I::Pack(Box::new(p))) }
     }
     /// Leaves out what nobody asks for.
     fn sweep(&mut self) {

@@ -12,6 +12,14 @@ pub enum FO { Sqrt, Floor, Ceil }
 /// `Shl` and `Shr` count modulo the size of the number.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum BO { And, Or, Xor, Add, Sub, Mul, Shl, Shr, /* one more, in a loop that has just looked at its end */ Step }
+/// Steps of `Pack`: `A` is a value from outside the loop (by its place in `args`), `T` the result of an earlier step.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum PV { A(u8), T(u8) }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum PS { /** list, first place (none: the counter itself) */ Load(u8, Option<u8>), Store(u8, Option<u8>, PV), Op(Op, PV, PV), Sqrt(PV) }
+/// `inside`: places that must fit in a length; `apart`: lists that must not be the same one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pack { pub d: V, pub from: V, pub to: V, pub args: Vec<V>, pub inside: Vec<(Option<u8>, u8)>, pub apart: Vec<(u8, u8)>, pub steps: Vec<PS> }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum I {
     Const(V, i64), Str(V, u32), Mov(V, V),
@@ -31,6 +39,8 @@ pub enum I {
     Float(FO, V, V),
     /// Goes to the block that belongs to the value, else to the last one: (value, first case, cases, else).
     Switch(V, i64, Vec<u32>, u32),
+    /// Several turns of a simple loop at once; gives the counter from which the ordinary loop goes on. Doing nothing is a right answer too.
+    Pack(Box<Pack>),
     Out(u32, V), In(V, u32),
     /// At the end of every loop: stops here when the task was cancelled.
     Poll,
@@ -56,7 +66,12 @@ macro_rules! operands { ($me:expr, $u:ident, $d:ident) => { match $me {
     I::Put(a, _, b) | I::Push(a, b, _) | I::Chk(a, b, _) => { $u(a); $u(b) }
     I::AtPut(a, b, c, _) | I::St(a, b, c, _) => { $u(a); $u(b); $u(c) }
     I::Poll | I::Jmp(_) => {}
+    I::Pack(p) => { let Pack { d, from, to, args, .. } = p.at(); $u(from); $u(to); for a in args { $u(a) } $d(d) }
 } } }
+/// Looks through the box with the same words for reading and for changing.
+trait At { type T; fn at(self) -> Self::T; }
+impl<'a> At for &'a Box<Pack> { type T = &'a Pack; fn at(self) -> &'a Pack { self } }
+impl<'a> At for &'a mut Box<Pack> { type T = &'a mut Pack; fn at(self) -> &'a mut Pack { self } }
 impl I {
     pub fn look(&self, mut u: impl FnMut(V), mut d: impl FnMut(V)) { let mut u = |x: &V| u(*x); let mut d = |x: &V| d(*x); operands!(self, u, d) }
     pub fn change(&mut self, mut u: impl FnMut(&mut V), mut d: impl FnMut(&mut V)) { operands!(self, u, d) }

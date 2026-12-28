@@ -240,9 +240,11 @@ fn Sql.first<T>(sql: str, args: List<Value>) -> T? fails needs { Db } { let rows
 fn Sql.exec(sql: str, args: List<Value>) fails needs { Db } { let _ = Db.change(sql, args)? }
 /// Number of changed rows and the id of a new row.
 fn Sql.change(sql: str, args: List<Value>) -> Changed fails needs { Db } { Db.change(sql, args)? }
+/// Takes the right to write at once: a SQLite transaction that asks for it later fails when somebody else was faster.
+fn Sql.begin_() fails needs { Db } { Sql.exec(if Db.kind() == "sqlite" { "BEGIN IMMEDIATE" } else { "BEGIN" }, [])? }
 /// All or nothing: when `work` fails, nothing of it stays.
 fn Sql.transaction<T>(work: fn() -> Result<T, Error>) -> T fails needs { Db } {
-    Sql.exec("BEGIN", [])?
+    Sql.begin_()?
     match work() {
         Ok(v) => { Sql.exec("COMMIT", [])?; v }
         Err(e) => { Sql.exec("ROLLBACK", [])?; fail e }
@@ -252,7 +254,7 @@ fn Sql.transaction<T>(work: fn() -> Result<T, Error>) -> T fails needs { Db } {
 // ---- documents: search with sources, the base of RAG
 struct DocHit { source: str, text: str, score: f64 }
 fn Docs.setup() fails needs { Db } {
-    if Db.kind() == "mysql" { return Sql.exec("CREATE TABLE IF NOT EXISTS docs_(id INT AUTO_INCREMENT PRIMARY KEY, source VARCHAR(500) NOT NULL, text TEXT NOT NULL, FULLTEXT(text)) DEFAULT CHARSET utf8mb4", [])? }
+    if Db.kind() == "mysql" { return Sql.exec("CREATE TABLE IF NOT EXISTS docs_(id INT AUTO_INCREMENT PRIMARY KEY, source VARCHAR(500) NOT NULL, part INT NOT NULL, text TEXT NOT NULL, UNIQUE(source, part), FULLTEXT(text)) DEFAULT CHARSET utf8mb4", [])? }
     Sql.exec("CREATE VIRTUAL TABLE IF NOT EXISTS docs_ USING fts5(source UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2')", [])?
 }
 /// Splits a text at paragraphs into parts of about `size` characters.
@@ -269,11 +271,23 @@ fn split_text(text: str, size: i64) -> List<str> {
     if !now.is_empty() { parts.push(now) }
     parts
 }
+fn Docs.put_(source: str, parts: List<str>) fails needs { Db } {
+    Sql.exec("DELETE FROM docs_ WHERE source = ?", [Text(source)])?
+    for p in parts { Sql.exec("INSERT INTO docs_(source, text) VALUES(?, ?)", [Text(source), Text(p)])? }
+}
 fn Docs.add(source: str, text: str) -> i64 fails needs { Db } {
     Docs.setup()?
-    Sql.exec("DELETE FROM docs_ WHERE source = ?", [Text(source)])?
     let parts = split_text(text, 800)
-    for p in parts { Sql.exec("INSERT INTO docs_(source, text) VALUES(?, ?)", [Text(source), Text(p)])? }
+    // two copies of a program may add the same document at the same moment: it must still be there exactly once
+    if Db.kind() == "mysql" {
+        for i in 0..parts.len() { Sql.exec("REPLACE INTO docs_(source, part, text) VALUES(?, ?, ?)", [Text(source), Int(i), Text(parts[i])])? }
+        Sql.exec("DELETE FROM docs_ WHERE source = ? AND part >= ?", [Text(source), Int(parts.len())])?
+        return parts.len()
+    }
+    // inside a transaction of the program this simply belongs to it
+    let own = match Sql.begin_() { Ok(_) => true, Err(e) => if e.message.contains("within a transaction") { false } else { fail e } }
+    Docs.put_(source, parts) catch e { if own { Sql.exec("ROLLBACK", []) catch _ { } }; fail e }
+    if own { Sql.exec("COMMIT", [])? }
     parts.len()
 }
 /// Rare words count more, long texts a little less.

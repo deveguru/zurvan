@@ -1,0 +1,105 @@
+// The parts every page of zurvan.guru is made of. The style is called Katibeh, "inscription": stepped corners like the walls
+// of Persepolis, numbers in Old Persian cuneiform, wedges as marks, and faces cut with a single line.
+const REPO: str = "https://github.com/deveguru/zurvan"
+const VERSION: str = "12"
+const ZURVAN: str = "0.5.2"
+
+/// The words of a page in its language.
+fn say(l: str, en: str, fa: str) -> str { if l == "fa" { fa } else { en } }
+/// The address of a page in the same language.
+fn at(l: str, path: str) -> str { if l == "fa" { if path == "/" { "/fa" } else { "/fa{path}" } } else { path } }
+fn doc(f: str) -> str { "{REPO}/blob/main/{f}" }
+fn file(f: str) -> str { "{REPO}/releases/latest/download/{f}" }
+
+/// 1 to 39 as Darius would have cut it into the rock: ones in pairs, tens as an angle.
+fn cuneiform(n: i64) -> str { "𐏓".repeat(n / 10) + "𐏒".repeat(n % 10 / 2) + "𐏑".repeat(n % 2) }
+fn mark(n: i64) -> El { El.of("span").class("num").set("aria-hidden", "true").say(cuneiform(n)) }
+
+/// Colours for code: texts, remarks and the words of the language.
+fn paint(code: str) -> El {
+    var out = ""
+    var at = 0
+    for m in Regex.all(r#""(?:[^"\\]|\\.)*"|//[^\n]*|\b(?:fn|let|var|const|struct|enum|tool|agent|route|service|test|assert|provide|match|if|else|for|while|in|return|fails|fail|needs|catch|mut|self|POST|GET)\b"#, code) {
+        out += code.slice(at, m.at).escape()
+        out += "<span class={if m.text.starts_with("\"") { "s" } else if m.text.starts_with("//") { "c" } else { "k" }}>{m.text.escape()}</span>"
+        at = m.at + m.text.len()
+    }
+    El.of("code").add(El.raw(out + code.slice(at, code.len()).escape()))
+}
+fn code(text: str) -> El { El.of("pre").set("tabindex", "0").set("dir", "ltr").add(paint(text)) }
+/// A command with a button that copies it.
+fn command(l: str, text: str) -> El { El.of("div").class("cmd").set("dir", "ltr").add(El.of("code").say(text)).add(El.of("button").class("copy").set("type", "button").set("data-copy", text).say(say(l, "copy", "کپی"))) }
+/// Golden letters; the style sheet puts light behind them.
+fn gilt(tag: str, s: str) -> El { El.of(tag).class("gilt").set("data-say", s).say(s) }
+fn p(s: str) -> El { El.of("p").say(s) }
+fn small(s: str) -> El { El.of("p").class("small").say(s) }
+fn points(words: List<List<str>>) -> El { El.of("ul").class("points").all(words.map(|w| El.of("li").add(El.of("b").say(w[0])).say(" ").add(ticks(w[1])))) }
+/// A face drawn with one line; it draws itself when it comes into view.
+fn seal(face: str, about: str) -> El { El.of("canvas").class("seal").set("data-face", face).set("role", "img").set("aria-label", about) }
+fn slab(inside: List<El>) -> El { El.of("div").class("slab").all(inside) }
+
+/// One part of a page: number, title, a sentence, and what belongs to it.
+fn part(n: i64, id: str, title: str, lead: str, inside: List<El>) -> El {
+    El.of("section").class("part").id(id).add(El.of("header").add(mark(n)).add(gilt("h2", title)).add(El.of("p").class("lead").say(lead))).all(inside)
+}
+/// Tabs: names, and what each one shows. Without a script all of it is shown.
+fn tabs(id: str, names: List<str>, shown: List<El>) -> El {
+    var row = El.of("div").class("tabs").set("role", "tablist")
+    var all: List<El> = []
+    for i in 0..names.len() {
+        row = row.add(El.of("button").set("type", "button").set("role", "tab").id("{id}-t{i}").set("aria-controls", "{id}-p{i}").set("aria-selected", if i == 0 { "true" } else { "false" }).say(names[i]))
+        all.push(El.of("div").class("pane").set("role", "tabpanel").id("{id}-p{i}").set("aria-labelledby", "{id}-t{i}").add(shown[i]))
+    }
+    El.of("div").class("tabbed").add(row).all(all)
+}
+struct Try { name: str, title: str }
+fn tries(l: str) -> List<Try> {
+    [Try { name: "start", title: say(l, "Basics", "شروع") }, Try { name: "agent", title: say(l, "Agent", "ایجنت") }, Try { name: "web", title: say(l, "Web service", "سرویس وب") }, Try { name: "learn", title: say(l, "Neural network", "شبکهٔ عصبی") }, Try { name: "rule", title: say(l, "Rule tests", "آزمون قاعده") }, Try { name: "wrong", title: say(l, "Mistakes", "اشتباه‌ها") }, Try { name: "effects", title: say(l, "Effects", "اثرها") }, Try { name: "data", title: say(l, "Tables", "جدول") }, Try { name: "science", title: say(l, "Science", "علم") }, Try { name: "path", title: say(l, "Maze", "هزارتو") }, Try { name: "persian", title: say(l, "Persian", "فارسی") }, Try { name: "todo", title: say(l, "App", "برنامه") }, Try { name: "pong", title: say(l, "Game", "بازی") }, Try { name: "orbit", title: say(l, "3D", "سه‌بعدی") }]
+}
+/// Code that can be changed and run: the compiler is in the page.
+fn bench(l: str, id: str, names: List<str>) -> El {
+    let mine = names.map(|n| tries(l).find(|t| t.name == n) ?? Try { name: n, title: n })
+    var row = El.of("div").class("tabs").set("role", "group").set("aria-label", say(l, "Samples", "نمونه‌ها"))
+    var kept: List<El> = []
+    for i in 0..mine.len() {
+        row = row.add(El.of("button").set("type", "button").set("data-sample", mine[i].name).set("aria-pressed", if i == 0 { "true" } else { "false" }).say(mine[i].title))
+        kept.push(El.of("template").set("data-code", mine[i].name).say(sample(mine[i].name)))
+    }
+    El.of("div").class("bench slab").id(id).add(row).add(
+        El.of("div").class("desk").set("dir", "ltr")
+            .add(El.of("div").class("edit").add(El.of("pre").set("aria-hidden", "true").add(paint(sample(names[0])))).add(El.of("textarea").set("spellcheck", "false").set("autocapitalize", "off").set("autocomplete", "off").set("aria-label", say(l, "Code", "کد")).say(sample(names[0]))))
+            .add(El.of("div").class("said").add(El.of("div").class("acts").set("dir", if l == "fa" { "rtl" } else { "ltr" })
+                .add(El.of("button").class("run main").set("type", "button").say(say(l, "Run", "اجرا")))
+                .add(El.of("button").class("tests").set("type", "button").say(say(l, "Test", "آزمون")))
+                .add(El.of("button").class("stop").set("type", "button").set("hidden", "").say(say(l, "Stop", "توقف")))
+                .add(El.of("span").class("took").set("aria-live", "polite")))
+                .add(El.of("pre").class("out").set("tabindex", "0").set("aria-live", "polite").say(say(l, "Press Run. The compiler loads once (1 MB) and works inside this page.", "اجرا را بزنید. کامپایلر یک بار بارگذاری می‌شود (۱ مگابایت) و داخل همین صفحه کار می‌کند."))))
+    ).all(kept)
+}
+
+/// The language of the page: one choice.
+fn tongue(l: str, lang: str, url: str, name: str) -> El { let e = El.link(url, name).set("lang", lang).set("hreflang", lang); if l == lang { e.set("aria-current", "true") } else { e } }
+struct Place { path: str, name: str }
+fn places(l: str) -> List<Place> { [Place { path: "/workshop", name: say(l, "Workshop", "کارگاه") }, Place { path: "/libraries", name: say(l, "Libraries", "کتابخانه‌ها") }, Place { path: "/commands", name: say(l, "Commands", "دستورها") }, Place { path: "/guide", name: say(l, "Guide", "راهنما") }, Place { path: "/compare", name: say(l, "Compare", "مقایسه") }, Place { path: "/download", name: say(l, "Download", "دانلود") }] }
+
+/// A whole page with its head, its top and its foot.
+fn page(l: str, path: str, title: str, about: str, inside: List<El>) -> Html {
+    let here = |x: str| "https://zurvan.guru{if at(x, path) == "/" { "/" } else { at(x, path) }}"
+    let nav = El.of("nav").class("way").set("aria-label", say(l, "Pages", "صفحه‌ها")).all(places(l).map(|x| { let e = El.link(at(l, x.path), x.name); if x.path == path { e.set("aria-current", "page") } else { e } })).add(El.link(REPO, "GitHub"))
+    let top = El.of("header").class("top").add(El.link(at(l, "/"), say(l, "Zurvan", "زُروان")).class("name")).add(El.of("span").class("old").set("lang", "ae").set("title", say(l, "Zurvan in Avestan letters", "زُروان به خط اوستایی")).say("𐬰𐬭𐬎𐬎𐬀𐬥")).add(nav).add(El.of("nav").class("tongue").set("aria-label", "Language / زبان").add(tongue(l, "en", path, "English")).add(tongue(l, "fa", at("fa", path), "فارسی")))
+    let links = |name: str, all: List<El>| El.of("div").add(El.of("b").say(name)).all(all)
+    let foot = El.of("footer").class("foot").add(El.of("div").class("wall")).add(El.of("div").class("in")
+        .add(El.of("div").class("maker").add(El.of("img").set("src", "/static/guru-photo.webp").set("alt", "Guru DragonBlood").set("width", "640").set("height", "640").set("loading", "lazy")).add(El.of("div").add(gilt("div", "Guru DragonBlood").class("sign").set("lang", "en")).add(small(say(l, "The maker of Zurvan. This site is a Zurvan program too.", "سازندهٔ زُروان. این سایت هم خودش برنامه‌ای به زبان زُروان است.")))))
+        .add(links(say(l, "Begin", "شروع"), [El.link(at(l, "/download"), say(l, "Download", "دانلود")), El.link(at(l, "/guide"), say(l, "The language in one page", "زبان در یک صفحه")), El.link(at(l, "/workshop"), say(l, "Try it here", "همین‌جا امتحان کنید"))]))
+        .add(links(say(l, "Look up", "مرجع"), [El.link(at(l, "/libraries"), say(l, "Libraries", "کتابخانه‌ها")), El.link(at(l, "/commands"), say(l, "Commands", "دستورها")), El.link(at(l, "/compare"), say(l, "Next to other languages", "کنار زبان‌های دیگر"))]))
+        .add(links(say(l, "Project", "پروژه"), [El.link(REPO, "GitHub"), El.link(doc("CHANGELOG.md"), say(l, "What is new", "تازه‌ها")), El.link(doc("docs/ROADMAP.md"), say(l, "Roadmap (Persian)", "نقشهٔ راه")), El.link("{REPO}/issues", say(l, "Report a mistake", "گزارش اشتباه")), El.link("/pictures", say(l, "The pictures", "تصویرها"))])))
+    var s = Site.of(l, title)
+    s.about = about
+    s.head = Seo { title, about, url: here(l), image: "https://zurvan.guru/static/card.jpg", kind: "website" }.tags().concat([
+        El.of("link").set("rel", "alternate").set("hreflang", "en").set("href", here("en")), El.of("link").set("rel", "alternate").set("hreflang", "fa").set("href", here("fa")),
+        El.of("link").set("rel", "icon").set("href", "/static/icon.svg"), El.of("meta").set("name", "theme-color").set("content", "#15062b"),
+        El.of("link").set("rel", "preload").set("as", "font").set("type", "font/woff2").set("crossorigin", "").set("href", say(l, "/static/fonts/IMFellDoublePica400.woff2", "/static/fonts/Gulzar400.woff2")),
+        El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}"), El.of("script").set("type", "module").set("src", "/static/page.js?{VERSION}")
+    ])
+    s.page([El.link("#main", say(l, "To the content", "رفتن به محتوا")).class("skip"), top, El.of("main").id("main").all(inside), foot])
+}

@@ -29,7 +29,7 @@ unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> { let mut v = unsafe { Vec::fro
 /// Takes the head of a program; 1 when it is right.
 #[unsafe(no_mangle)] pub extern "C" fn z_load(p: *mut u8, n: usize) -> u32 {
     let Ok(h) = serde_json::from_slice::<Head>(&unsafe { taken(p, n) }) else { return 0 }; let prog = Box::new(h.prog); let strs = zurvan_core::Fixed::new(prog.strs.iter().map(|s| s.as_str()));
-    let f = h.names.into_iter().map(|n| { let f = crate::rt::TABLE.iter().find(|x| x.0 == n).map(|x| x.1); (n, f) }).collect(); unsafe { PAGE = Some(Page { prog, strs, f, buf: vec![0; h.room + 1], c: None, live: None, out: vec![] }) } let g = page(); g.c = Some(Ctx::new(&g.prog, g.strs.all.as_ptr(), call, std::ptr::null())); g.c.as_mut().unwrap().floor = 96 << 10; /* the stack of the runtime ends at address 0 */ 1
+    let f = h.names.into_iter().map(|n| { let f = crate::rt::TABLE.iter().find(|x| x.0 == n && !AWAY.contains(&x.0)).map(|x| x.1); (n, f) }).collect(); unsafe { PAGE = Some(Page { prog, strs, f, buf: vec![0; h.room + 1], c: None, live: None, out: vec![] }) } let g = page(); g.c = Some(Ctx::new(&g.prog, g.strs.all.as_ptr(), call, std::ptr::null())); g.c.as_mut().unwrap().floor = 96 << 10; /* the stack of the runtime ends at address 0 */ 1
 }
 #[unsafe(no_mangle)] pub extern "C" fn z_ctx() -> *const Ctx { &**page().c.as_ref().unwrap() }
 #[unsafe(no_mangle)] pub extern "C" fn z_strs() -> *const u64 { page().strs.all.as_ptr() }
@@ -72,6 +72,8 @@ fn show() { let Some(l) = page().live else { return }; let c = c(); let s = call
 fn live(c: &mut Ctx, a: &[u64], draw: u32) -> u64 { let (s, e) = (a[3 + (draw == DRAW) as usize], a[4 + (draw == DRAW) as usize]); for v in &a[1..3] { dup(*v); } let is_ref = c.ty(s).is_ref(); if is_ref { dup(a[0]); } page().live = Some(Live { state: a[0], show: a[1], step: a[2], event: e as u32, is_ref, draw }); 0 }
 fn say(c: &mut Ctx, what: u32, a: &[&str]) -> u64 { let _ = c; ask(what, serde_json::to_string(a).unwrap().as_bytes()); 0 }
 pub const TABLE: &[(&str, F)] = &[
+    // a page has one thread: the same result, one after the other
+    ("List.par_map", |c, a| { let (f, t) = (a[2], a[4]); let l: Vec<u64> = elems(a[0]).collect(); let refs = c.ty(a[3]).is_ref(); let mut out = Vec::with_capacity(l.len()); for x in l { if refs { dup(x); } let v = call(c, tag(f) as u32, &[f, x]); if c.trap != 0 { return 0 } if refs { c.release(x) } out.push(v) } c.typed(t, &out) }),
     ("App.start_", |c, a| live(c, a, SHOW)), ("Stage.play_", |c, a| { ask(PLAY, raw(a[3])); live(c, a, DRAW) }),
     ("Browser.keep", |c, a| say(c, KEEP, &[text(a[0]), text(a[1])])), ("Browser.load", |c, a| match ask(LOAD, raw(a[0])) { Some(v) => { let s = c.str(&String::from_utf8_lossy(&v)); c.some(s, true) } None => 1 }), ("Browser.forget", |c, a| say(c, FORGET, &[text(a[0])])),
     ("Browser.title", |c, a| say(c, TITLE, &[text(a[0])])), ("Browser.go", |c, a| say(c, GO, &[text(a[0])])), ("Browser.fetch", |c, a| say(c, FETCH, &[text(a[0]), text(a[1]), text(a[2]), text(a[3])])), ("Browser.after", |c, a| { let ms = (a[1] as i64).to_string(); say(c, AFTER, &[text(a[0]), &ms]) }),

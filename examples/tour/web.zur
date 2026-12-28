@@ -1,0 +1,27 @@
+// A small web service. `ask` sends requests to it right here, without a network.
+struct Note { id: i64, text: str }
+struct NewNote { text: str }
+
+route GET "/" () -> str { "notes 1.0" }
+route GET "/notes/{id}" (id: i64) -> Note fails HttpError {
+    if id == 1 { Note { id, text: "buy tea" } } else { fail HttpError { status: 404, message: "no note {id}" } }
+}
+route POST "/notes" (body: NewNote) -> Response {
+    if body.text.trim().is_empty() { return Response.error(422, "the text is empty") }
+    var r = Response.json(Note { id: 2, text: body.text })
+    r.status = 201
+    r
+}
+
+fn ask(method: str, path: str, body: str) {
+    let r = app(Request { method, path, query: [:], headers: [:], body })
+    print("{method} {path} {body}\n  {r.status} {r.body}")
+}
+fn main() {
+    ask("GET", "/", "")
+    ask("GET", "/notes/1", "")
+    ask("GET", "/notes/x", "")
+    ask("GET", "/notes/9", "")
+    ask("POST", "/notes", r#"{"text":"call Sara"}"#)
+    ask("POST", "/notes", r#"{"txt":"oops"}"#)
+}

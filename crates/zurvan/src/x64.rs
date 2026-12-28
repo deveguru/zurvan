@@ -10,7 +10,7 @@ use zurvan_core::{O_CAP, O_FIELDS, O_LEN, O_PTR, O_TAG, class, ek, rec_head, rec
 
 /// Machine code, where every function starts in it (`NONE` for functions that nobody calls), and the way in from outside.
 #[derive(Clone, Default)] pub struct Code { pub bytes: Vec<u8>, pub at: Vec<u32>, /** the way in, into a light task, its first step, and the ways to the built-in functions */ pub ways: Vec<u32> }
-pub const NONE: u32 = u32::MAX;
+pub use crate::opt::NONE;
 // what machine code calls, by its place in `Ctx::help`
 const H_RT: usize = 0; const H_NEW: usize = 1; const H_END: usize = 2; const H_UNIQ: usize = 3; const H_PUSH: usize = 4; const H_TRAP: usize = 5; const H_REM: usize = 6; const H_POKE: usize = 7;
 pub const W_ENTER: usize = 0; pub const W_RESUME: usize = 1; pub const W_START: usize = 2; pub const W_HELP: usize = 3;

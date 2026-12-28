@@ -1,0 +1,12 @@
+// Five mistakes. The compiler finds all of them before anything runs.
+enum State { Waiting, Paid, Sent }
+
+fn label(s: State) -> str {
+    match s { Waiting => "waiting", Paid => "paid" }
+}
+fn save(text: str) { Fs.write("note.txt", text) }
+
+fn main() {
+    let total: i64 = "12"
+    print("{label(Paid)} {totl}")
+}

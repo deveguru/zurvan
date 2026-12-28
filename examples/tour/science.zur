@@ -1,0 +1,10 @@
+// Two equations, a root, an area, and a falling ball.
+fn main() {
+    let m = Matrix.of([[2.0, 1.0], [1.0, 3.0]])
+    print("2x + y = 5, x + 3y = 10: {m.solve([5.0, 10.0]) ?? []}")
+    print("root of x^2 - 2: {(Solve.root(|x| x * x - 2.0, 0.0, 2.0) ?? 0.0).fixed(9)}")
+    print("area under sin: {Solve.area(|x| x.sin(), 0.0, 3.141592653589793, 100).fixed(6)}")
+    // height and speed; the ball loses speed to the air
+    let fall = Solve.follow(|_, s| [s[1], -9.81 - 0.1 * s[1]], [100.0, 0.0], 0.0, 4.0, 400)
+    for i in 0..5 { let s = fall[i * 100]; print("{i} s: {s[0].fixed(1)} m, {s[1].fixed(1)} m/s") }
+}

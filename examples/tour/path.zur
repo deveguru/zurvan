@@ -1,0 +1,20 @@
+// The shortest way through a maze.
+const MAZE: str = r#"
+S.#.......
+..#.####..
+..#....#..
+.####..#.#
+......##..
+.####....E"#
+
+fn main() {
+    let rows = MAZE.trim().split("\n")
+    let grid = Grid.from_text(MAZE.trim(), [".": 0, "S": 0, "E": 0, "#": 1])
+    let way = grid.path(Spot { x: 0, y: 0 }, Spot { x: 9, y: 5 }, false, |kind| if kind == 0 { Some(1.0) } else { None }) ?? []
+    for y in 0..rows.len() {
+        var line = ""
+        for x in 0..grid.width { line += if way.contains(Spot { x, y }) { "* " } else { "{rows[y].slice(x, x + 1)} " } }
+        print(line)
+    }
+    print("{way.len() - 1} steps")
+}

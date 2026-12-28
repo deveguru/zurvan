@@ -4,6 +4,8 @@
 
 - **Light tasks.** A task no longer takes a thread. Tens of thousands can wait at the same time, a long calculation makes room for others, and a call without any loop can be stopped too. `ZURVAN_CORES` and `ZURVAN_THREADS` set the limits.
 - **Answers that go on.** `Response.events` (server-sent events), `Response.live` (text piece by piece) and `Response.socket` (WebSocket). All of them are channels, so `Channel.select` waits for a visitor and for anything else at once. `Topic.join` and `Topic.send` reach everybody in a room. Sockets refuse pages of other sites.
+- **The compiler runs inside a web page** (`crates/play`, 0.5 MB packed): every sample on [zurvan.guru](https://zurvan.guru) can be changed and run there, without a server.
+- In a page, `List.par_map` works (one after the other) and routes can be tested; what needs a computer says so.
 - Memory pages are cut from larger pieces: the `trees` benchmark went from 277 to 242 ms, the others stayed the same.
 
 ## 0.5.2 — 29 December 2026

@@ -1,158 +1,206 @@
-// The home page of zurvan.guru, in English and Persian. zurvan deploy site --to zurvan
-struct Shelf { name: str, words: str }
-struct Target { name: str, words: str }
-struct Text {
-    lang: str, other: str, other_url: str, title: str, about: str, guide: str, books: str
-    hero: str, lead: str, get: str, read: str, caption: str
-    time_who: str, time: str, time_lead: str, time_note: str, bars: str
-    father_who: str, father: str, father_lead: str, father_note: str
-    light_who: str, light: str, light_lead: str, targets: List<Target>
-    socrates_who: str, socrates: str, socrates_lead: str, socrates_note: str
-    play: str, play_lead: str, play_note: str, start: str
-    shelves: str, shelf: List<Shelf>, all: str
-    take: str, take_lead: str, linux: str, windows: str, young: str
-    face: List<str>, made: str
-}
-fn english() -> Text {
-    Text {
-        lang: "en", other: "فارسی", other_url: "/fa", title: "Zurvan, a programming language for agents, the web, data and games", about: "Zurvan checks your program like Rust, reads almost like Python, and turns it into one file that runs on a server, on old shared hosting or in the browser."
-        guide: "The language in one page", books: "Libraries"
-        hero: "One language runs through everything you build", lead: "Agents, web services, data, games. Zurvan checks it like Rust, reads almost like Python, and hands you one file to run.", get: "Get Zurvan", read: "Read it in one page", caption: "The whole picture is a single line, from the middle outward. Touch it, then scroll."
-        time_who: "Zurvan, the old Persian word for endless time", time: "Nothing to wait for", time_lead: "A finished program is up in 2.2 milliseconds on Linux. No garbage collector ever stops it.", time_note: "Eight small tests, without start-up, next to Rust -O. On average Zurvan needs 0.76 times the time of Rust; where only numbers count it is up to 1.6 times slower.", bars: "Milliseconds, shorter is better. Light: Zurvan. Violet: Rust."
-        father_who: "The Father, for creation", father: "What you need is already there", father_lead: "Agents, routes, SQL and tests are words of the language. This is a whole service: a database, a tool, an agent that may use it, and a limit on what it may spend.", father_note: "The signature says what a function touches. In a test you swap any of it."
-        light_who: "Zarathustra, for light", light: "It forges its own machine code", light_lead: "From text to machine code, every step is ours: no LLVM, no linker, nothing to install. The same source becomes:"
-        targets: [Target { name: "One file for Linux", words: "also for old shared hosting without a terminal" }, Target { name: "One file for Windows", words: "built from Linux or Windows, the same bytes of code" }, Target { name: "A page in the browser", words: "WebAssembly, with apps, games and three.js" }, Target { name: "Next: phones, Mac, Zurvan OS", words: "on the roadmap, not there yet" }]
-        socrates_who: "Socrates, for questions", socrates: "It asks before your users do", socrates_lead: "A forgotten case does not compile. And a test goes looking for the mistake itself: here it tries a thousand numbers and hands you the smallest one that fails.", socrates_note: "Random programs also run on two engines, and both must give the same answer."
-        play: "This is Zurvan, playing", play_lead: "The game was written in Zurvan and runs here in your browser. You are on the left: hold the mouse and pull, or use the arrow keys.", play_note: "226 KB, packed, with everything.", start: "Play"
-        shelves: "Nothing to install", all: "The full list, with what is only half there"
-        shelf: [Shelf { name: "Agents", words: "Tools, budgets, workflows that survive a restart, answers from your own documents with their source. Lemura, OpenAI and Anthropic." }, Shelf { name: "The web", words: "Routes, pages, forms, sessions, uploads, safe headers, languages, SEO, apps that install." }, Shelf { name: "Data", words: "SQLite and MySQL, migrations, a job queue that loses nothing, CSV, JSON, YAML, TOML, XML, Excel, QR codes." }, Shelf { name: "Learning", words: "Neural networks, forests, boosting, clusters, and the marks to judge them." }, Shelf { name: "Science", words: "Matrices, Fourier, roots, integrals, differential equations, hypothesis tests." }, Shelf { name: "Games and space", words: "Physics, path finding, noise, meshes for printers and engines, canvas, three.js." }]
-        take: "Begin", take_lead: "It is one program. Put it somewhere, and type:", linux: "For Linux", windows: "For Windows"
-        young: "Version 0.5 is young. The language may still change, nobody outside has reviewed its security, and it is too early for a customer's shop."
-        face: ["God the Father with a raised hand, drawn with one spiral line", "Zarathustra looking up, drawn with one spiral line", "Socrates thinking, his chin on his hand, drawn with one spiral line", "Guru DragonBlood, half man and half dragon, drawn with one spiral line", "Guru DragonBlood with glasses, drawn with one spiral line"], made: "This page is a Zurvan program too."
-    }
-}
-fn persian() -> Text {
-    Text {
-        lang: "fa", other: "English", other_url: "/", title: "زُروان، زبان برنامه‌نویسی برای ایجنت، وب، داده و بازی", about: "زُروان برنامه را مثل Rust بررسی می‌کند، تقریباً مثل Python خوانده می‌شود و یک فایل می‌سازد که روی سرور، هاست اشتراکی قدیمی یا داخل مرورگر اجرا می‌شود."
-        guide: "زبان در یک صفحه", books: "کتابخانه‌ها"
-        hero: "یک زبان، برای هر چه می‌سازید", lead: "ایجنت، سرویس وب، داده و بازی. زُروان مثل Rust سخت‌گیر است، تقریباً مثل Python خوانده می‌شود و آخرش فقط یک فایل به شما می‌دهد.", get: "گرفتن زُروان", read: "خواندن زبان در یک صفحه", caption: "همهٔ این تصویر فقط یک خط است که از مرکز شروع می‌شود. لمسش کنید و پایین بروید."
-        time_who: "زُروان، یعنی زمان بی‌کران", time: "منتظر هیچ چیز نمی‌مانید", time_lead: "برنامهٔ ساخته‌شده روی لینوکس در ۲٫۲ هزارم ثانیه بالا می‌آید. زباله‌روبی هم نیست که وسط کار نگهش دارد.", time_note: "هشت آزمون کوچک، بدون زمان شروع، کنار Rust. زُروان به طور میانگین ۰٫۷۶ برابر زمان Rust لازم دارد. در کار عددی خالص تا ۱٫۶ برابر کندتر است.", bars: "هزارم ثانیه؛ کوتاه‌تر بهتر است. روشن: زُروان. بنفش: Rust."
-        father_who: "پدر، نشان آفرینش", father: "هر چه لازم دارید از پیش هست", father_lead: "ایجنت، مسیر وب، SQL و آزمون واژه‌های خود زبان‌اند. این یک سرویس کامل است: پایگاه داده، یک ابزار، ایجنتی که اجازهٔ استفاده از آن را دارد و سقفی برای خرجش.", father_note: "امضای تابع می‌گوید به چه چیزی دست می‌زند. در آزمون، هر کدام را می‌شود عوض کرد."
-        light_who: "زرتشت، نشان نور", light: "کد ماشین را خودش می‌سازد", light_lead: "از متن تا کد ماشین، همهٔ راه ساختهٔ خود ما است: بدون LLVM، بدون پیونددهنده، بدون نصب هیچ چیز. از یک متن این‌ها درمی‌آید:"
-        targets: [Target { name: "یک فایل برای لینوکس", words: "حتی برای هاست اشتراکی قدیمی بدون ترمینال" }, Target { name: "یک فایل برای ویندوز", words: "ساخته‌شده از هر دو سیستم، با همان بایت‌های کد" }, Target { name: "یک صفحه در مرورگر", words: "با WebAssembly؛ برنامه، بازی و three.js" }, Target { name: "بعدی: گوشی، مک و Zurvan OS", words: "در نقشهٔ راه است، هنوز نیست" }]
-        socrates_who: "سقراط، نشان پرسش", socrates: "پیش از کاربر، خودش می‌پرسد", socrates_lead: "حالتی که فراموش شود کامپایل نمی‌شود. آزمون هم خودش دنبال اشتباه می‌گردد: این‌جا میان هزار عدد می‌گردد و کوچک‌ترین عدد خراب را به شما می‌دهد.", socrates_note: "برنامه‌های تصادفی هم روی دو موتور اجرا می‌شوند و جواب هر دو باید یکی باشد."
-        play: "این خود زُروان است که بازی می‌کند", play_lead: "بازی با زُروان نوشته شده و همین‌جا در مرورگر شما اجرا می‌شود. شما سمت چپ هستید؛ ماوس را نگه دارید و بکشید، یا از کلیدهای جهت استفاده کنید.", play_note: "۲۲۶ کیلوبایت فشرده، با همه چیز.", start: "شروع بازی"
-        shelves: "چیزی نصب نمی‌کنید", all: "فهرست کامل، با آنچه نیمه‌کاره است"
-        shelf: [Shelf { name: "ایجنت", words: "ابزار، سقف خرج، گراف کاری که بعد از قطعی ادامه می‌دهد، پاسخ از روی سندهای خودتان با منبع. لمورا، OpenAI و Anthropic." }, Shelf { name: "وب", words: "مسیر، صفحه، فرم، نشست، بارگذاری، هدر امنیتی، چندزبانگی، سئو، برنامهٔ قابل نصب." }, Shelf { name: "داده", words: "SQLite و MySQL، مهاجرت، صف کاری که چیزی گم نمی‌کند، CSV، JSON، YAML، TOML، XML، اکسل و QR." }, Shelf { name: "یادگیری", words: "شبکهٔ عصبی، جنگل تصادفی، بوستینگ، خوشه‌بندی و سنجش آن‌ها." }, Shelf { name: "پژوهش", words: "ماتریس، فوریه، ریشه، انتگرال، معادلهٔ دیفرانسیل و آزمون فرض." }, Shelf { name: "بازی و سه‌بعدی", words: "فیزیک، مسیریابی، نویز، سطح برای چاپگر و موتور بازی، بوم و three.js." }]
-        take: "شروع کنید", take_lead: "زُروان یک برنامه است. جایی بگذاریدش و بنویسید:", linux: "برای لینوکس", windows: "برای ویندوز"
-        young: "نسخهٔ ۰٫۵ جوان است. زبان ممکن است عوض شود، کسی از بیرون امنیتش را بررسی نکرده و برای فروشگاه مشتری زود است."
-        face: ["خدای پدر با دست بالاگرفته؛ کشیده‌شده با یک خط مارپیچ", "زرتشت، نگاهش رو به بالا؛ کشیده‌شده با یک خط مارپیچ", "سقراط در فکر، دست زیر چانه؛ کشیده‌شده با یک خط مارپیچ", "گورو دراگون‌بلاد، نیمی انسان و نیمی اژدها؛ کشیده‌شده با یک خط مارپیچ", "گورو دراگون‌بلاد با عینک؛ کشیده‌شده با یک خط مارپیچ"], made: "این صفحه هم برنامه‌ای به زبان زُروان است."
-    }
+// zurvan.guru, in English and Persian. zurvan deploy site --to zurvan
+// data.zur is made by tools/scripts/site_data.py; parts.zur holds what every page uses.
+struct Speed { name: str, zurvan: f64, rust: f64 }
+fn speeds() -> List<Speed> { [Speed { name: "fib", zurvan: 66.0, rust: 128.0 }, Speed { name: "sieve", zurvan: 19.0, rust: 70.0 }, Speed { name: "words", zurvan: 56.0, rust: 89.0 }, Speed { name: "trees", zurvan: 93.0, rust: 306.0 }, Speed { name: "hash", zurvan: 54.0, rust: 47.0 }, Speed { name: "nbody", zurvan: 19.0, rust: 12.0 }, Speed { name: "matmul", zurvan: 20.0, rust: 14.0 }, Speed { name: "queens", zurvan: 18.0, rust: 11.0 }] }
+fn bars(l: str) -> El {
+    let bar = |v: f64| El.of("i").set("style", "--w:{(v / 3.06).fixed(1)}")
+    El.of("table").class("bars").set("dir", "ltr").add(El.of("caption").set("dir", if l == "fa" { "rtl" } else { "ltr" }).say(say(l, "Milliseconds, shorter is better. Gold: Zurvan. Violet: Rust -O.", "هزارم ثانیه؛ کوتاه‌تر بهتر است. طلایی: زُروان. بنفش: Rust -O."))).all(speeds().map(|s| El.of("tr").add(El.of("th").set("scope", "row").say(s.name)).add(El.of("td").add(bar(s.zurvan)).add(bar(s.rust))).add(El.of("td").say("{i64(s.zurvan)} / {i64(s.rust)}"))))
 }
 
-const REPO: str = "https://github.com/deveguru/zurvan"
-const SERVICE: str = r#"/// Finds the price of a product in toman.
+const LINUX: str = "curl -L -o zurvan https://github.com/deveguru/zurvan/releases/latest/download/zurvan-linux-x64 && chmod +x zurvan && ./zurvan version"
+const WINDOWS: str = "curl.exe -L -o zurvan.exe https://github.com/deveguru/zurvan/releases/latest/download/zurvan-windows-x64.exe; .\\zurvan.exe version"
+const FOR_AGENT: str = "Read https://raw.githubusercontent.com/deveguru/zurvan/main/docs/guide.md and write a small notes service in Zurvan, with tests."
+fn install(l: str, id: str) -> El { tabs(id, ["Linux", "Windows", say(l, "Coding agent", "ایجنت برنامه‌نویس")], [command(l, LINUX), command(l, WINDOWS), command(l, FOR_AGENT)]) }
+
+struct Fact { number: str, words: str }
+fn facts(l: str) -> El {
+    let ready = libraries().filter(|x| x.state == "ready").len()
+    let n = |s: str| if l == "fa" { Persian.to_persian(s) } else { s }
+    El.of("dl").class("facts").all([
+        Fact { number: n("2.2 ms"), words: say(l, "from start to work, on Linux", "از شروع تا کار، روی لینوکس") }, Fact { number: n("0.76×"), words: say(l, "the time of Rust, mean of 8 tests", "زمان Rust، میانگین ۸ آزمون") },
+        Fact { number: n("{ready} + 25"), words: say(l, "libraries ready, and in part", "کتابخانهٔ آماده، و بخشی") }, Fact { number: n("1"), words: say(l, "file to run, nothing to install", "فایل برای اجرا، بدون نصب") }
+    ].map(|f| El.of("div").add(El.of("dt").say(f.number)).add(El.of("dd").say(f.words))))
+}
+
+struct Command { line: str, words: str, more: str, shown: str }
+fn commands(l: str) -> List<Command> {
+    [
+        Command { line: "zurvan new shop", words: say(l, "Starts a project: a folder with `main.zur` and its first test.", "پروژه می‌سازد: یک پوشه با `main.zur` و اولین آزمون."), more: "", shown: "shop/main.zur is ready: cd shop, then `zurvan run` and `zurvan test`" },
+        Command { line: "zurvan run shop", words: say(l, "Runs a file or a folder. Everything after the path goes to the program.", "یک فایل یا پوشه را اجرا می‌کند. هر چه بعد از مسیر بیاید به برنامه می‌رسد."), more: "--vm", shown: "" },
+        Command { line: "zurvan check shop", words: say(l, "Finds mistakes without running. With `--json` for tools and agents.", "بدون اجرا اشتباه‌ها را پیدا می‌کند. با `--json` برای ابزارها و ایجنت‌ها."), more: "--json", shown: "no mistakes, 6 function(s)" },
+        Command { line: "zurvan test shop", words: say(l, "Runs the tests. What did not change is not run again.", "آزمون‌ها را اجرا می‌کند. چیزی که عوض نشده دوباره اجرا نمی‌شود."), more: "--only TEXT  --runs N  --seed N  --no-cache  --both", shown: "1 passed, 0 failed, 0 unchanged, 3ms" },
+        Command { line: "zurvan build shop -o shop-server --target linux", words: say(l, "Makes one program file that needs nothing else, also for the other system.", "یک فایل برنامه می‌سازد که به چیز دیگری نیاز ندارد؛ برای سیستم دیگر هم می‌شود."), more: "--target linux|windows", shown: "shop-server (12.2 MB, linux)" },
+        Command { line: "zurvan build game --target web -o out", words: say(l, "Makes a page: WebAssembly, a small script and an index.html in a folder.", "یک صفحه می‌سازد: WebAssembly، یک اسکریپت کوچک و index.html در یک پوشه."), more: "--target web", shown: "" },
+        Command { line: "zurvan deploy shop --to myhost", words: say(l, "Puts it on a cPanel host without a terminal. The account is in `~/.zurvan/hosts.json`.", "آن را بدون ترمینال روی هاست cPanel می‌گذارد. حساب در `~/.zurvan/hosts.json` است."), more: "--to NAME", shown: "" },
+        Command { line: "zurvan fmt shop", words: say(l, "Tidies the code. `--check` only looks.", "کد را مرتب می‌کند. `--check` فقط نگاه می‌کند."), more: "--check", shown: "" },
+        Command { line: "zurvan show shop price", words: say(l, "Shows what the compiler makes of a function, and writes its machine code to a file.", "نشان می‌دهد کامپایلر از یک تابع چه می‌سازد، و کد ماشینش را در فایل می‌نویسد."), more: "-o FILE", shown: "" },
+        Command { line: "zurvan guide lists", words: say(l, "The language in one page, or only the part about a word.", "زبان در یک صفحه، یا فقط بخش مربوط به یک واژه."), more: "", shown: "" },
+        Command { line: "zurvan update", words: say(l, "Gets the newest version. The signature is checked before anything is replaced.", "تازه‌ترین نسخه را می‌گیرد. پیش از هر جایگزینی امضا بررسی می‌شود."), more: "--check", shown: "" },
+        Command { line: "zurvan version", words: say(l, "Tells which version this is.", "می‌گوید این کدام نسخه است."), more: "", shown: "zurvan {ZURVAN}" }
+    ]
+}
+/// Words with `code` in them.
+fn ticks(s: str) -> El { var e = El.of("span"); let parts = s.split("`"); for i in 0..parts.len() { e = if i % 2 == 1 { e.add(El.of("code").set("dir", "ltr").say(parts[i])) } else { e.say(parts[i]) } }; e }
+
+struct Row { what: str, cells: List<str> }
+fn others(l: str) -> List<Row> {
+    let yes = say(l, "yes", "بله"); let no = say(l, "no", "نه"); let lib = say(l, "library", "کتابخانه"); let tool = say(l, "extra tool", "ابزار جدا")
+    [
+        Row { what: say(l, "Memory without a garbage collector", "حافظه بدون زباله‌روب"), cells: [yes, yes, no, no, no] },
+        Row { what: say(l, "You write lifetimes or borrow marks", "نوشتن طول عمر و نشان قرض"), cells: [no, yes, no, no, no] },
+        Row { what: say(l, "A forgotten case is found before running", "حالت فراموش‌شده پیش از اجرا پیدا می‌شود"), cells: [yes, yes, tool, tool, tool] },
+        Row { what: say(l, "A number that does not fit", "عددی که جا نمی‌شود"), cells: [say(l, "stops, always", "همیشه می‌ایستد"), say(l, "stops in debug builds", "در ساخت آزمایشی می‌ایستد"), say(l, "wraps silently", "بی‌صدا می‌چرخد"), say(l, "grows", "بزرگ می‌شود"), say(l, "loses digits", "رقم کم می‌کند")] },
+        Row { what: say(l, "The signature says what a function touches", "امضای تابع می‌گوید به چه دست می‌زند"), cells: [yes, no, no, no, no] },
+        Row { what: say(l, "Agents, tools and token limits", "ایجنت، ابزار و سقف توکن"), cells: [say(l, "in the language", "در خود زبان"), lib, lib, lib, lib] },
+        Row { what: say(l, "Tests that look for the smallest failing input", "آزمونی که کوچک‌ترین ورودی خراب را می‌یابد"), cells: [say(l, "in the language", "در خود زبان"), lib, say(l, "fuzzing built in", "فازینگ داخلی"), lib, lib] },
+        Row { what: say(l, "One program file", "یک فایل برنامه"), cells: [yes, yes, yes, tool, tool] },
+        Row { what: say(l, "The compiler also works inside a web page", "کامپایلر داخل صفحهٔ وب هم کار می‌کند"), cells: [say(l, "yes, 0.5 MB packed", "بله، ۰٫۵ مگابایت فشرده"), say(l, "not officially", "رسمی نه"), say(l, "possible", "ممکن است"), lib, yes] },
+        Row { what: say(l, "Age and people", "سن و آدم‌ها"), cells: [say(l, "2026, one maker", "۲۰۲۶، یک سازنده"), say(l, "2015, very many", "۲۰۱۵، بسیار زیاد"), say(l, "2009, very many", "۲۰۰۹، بسیار زیاد"), say(l, "1991, most of all", "۱۹۹۱، از همه بیشتر"), say(l, "2009, very many", "۲۰۰۹، بسیار زیاد")] },
+        Row { what: say(l, "Ready for a customer's shop today", "امروز آماده برای فروشگاه مشتری"), cells: [no, yes, yes, yes, yes] }
+    ]
+}
+fn against(l: str) -> El {
+    let head = El.of("tr").add(El.of("td")).all(["Zurvan", "Rust", "Go", "Python", "Node.js"].map(|n| El.of("th").set("scope", "col").say(n)))
+    let good = |c: str| c == say(l, "yes", "بله") || c == say(l, "in the language", "در خود زبان")
+    El.of("div").class("wide slab").set("tabindex", "0").add(El.of("table").class("against").add(El.of("thead").add(head)).add(El.of("tbody").all(others(l).map(|r| El.of("tr").add(El.of("th").set("scope", "row").say(r.what)).all(r.cells.map(|c| El.of("td").class(if good(c) { "yes" } else { "" }).say(c)))))))
+}
+
+fn state(l: str, s: str) -> str { match s { "ready" => say(l, "ready", "آماده"), "part" => say(l, "in part", "بخشی"), _ => say(l, "planned", "در نقشه") } }
+fn shelf(l: str, all: List<Library>) -> El {
+    El.of("table").class("shelf").add(El.of("thead").add(El.of("tr").all([say(l, "In Zurvan", "در زُروان"), say(l, "What for", "کار"), say(l, "Known as", "نام آشنا"), say(l, "State", "وضعیت")].map(|h| El.of("th").set("scope", "col").say(h)))))
+        .add(El.of("tbody").all(all.map(|x| El.of("tr").set("data-state", x.state).add(El.of("td").set("dir", "ltr").add(if x.name.is_empty() { El.of("span").say("·") } else { El.of("code").say(x.name) })).add(El.of("td").say(say(l, x.use, x.use_fa))).add(El.of("td").set("dir", "ltr").say(x.known)).add(El.of("td").add(El.of("span").class("state {x.state}").say(state(l, x.state)))))))
+}
+fn searcher(l: str) -> El {
+    let count = |s: str| libraries().filter(|x| s.is_empty() || x.state == s).len()
+    let n = |i: i64| if l == "fa" { Persian.to_persian("{i}") } else { "{i}" }
+    El.of("div").class("find").add(El.of("input").set("type", "search").set("placeholder", say(l, "Search: pandas, QR, date…", "جستجو: pandas، QR، تاریخ…")).set("aria-label", say(l, "Search the libraries", "جستجوی کتابخانه‌ها")))
+        .all([["", say(l, "all", "همه")], ["ready", say(l, "ready", "آماده")], ["part", say(l, "in part", "بخشی")], ["plan", say(l, "planned", "در نقشه")]].map(|x| El.of("button").set("type", "button").set("data-only", x[0]).set("aria-pressed", if x[0].is_empty() { "true" } else { "false" }).say("{x[1]} {n(count(x[0]))}")))
+}
+
+fn target_table(l: str) -> El {
+    El.of("table").class("plain").all([
+        [say(l, "Linux server or VPS", "سرور یا VPS لینوکس"), "--target linux", say(l, "one file, no glibc needed", "یک فایل، بدون نیاز به glibc")], [say(l, "Old shared hosting", "هاست اشتراکی قدیمی"), "zurvan deploy", say(l, "cPanel, without a terminal; it stays in memory between visits", "cPanel، بدون ترمینال؛ بین بازدیدها در حافظه می‌ماند")],
+        ["Windows", "--target windows", say(l, "one .exe, also built on Linux", "یک فایل exe؛ روی لینوکس هم ساخته می‌شود")], [say(l, "Browser", "مرورگر"), "--target web", say(l, "WebAssembly: apps, 2D games, three.js", "WebAssembly: برنامه، بازی دوبعدی، three.js")],
+        [say(l, "Android, macOS, Zurvan OS", "اندروید، مک، Zurvan OS"), "·", say(l, "on the roadmap, not there yet", "در نقشهٔ راه است، هنوز نیست")]
+    ].map(|r| El.of("tr").add(El.of("th").set("scope", "row").say(r[0])).add(El.of("td").add(El.of("code").set("dir", "ltr").say(r[1]))).add(El.of("td").say(r[2]))))
+}
+
+struct Asked { line: str, sent: str, status: i64, answer: str }
+fn requests(l: str) -> El {
+    let all = [Asked { line: "GET /notes/1", sent: "curl http://127.0.0.1:8080/notes/1", status: 200, answer: r#"{"id":1,"text":"buy tea"}"# }, Asked { line: "GET /notes/x", sent: "curl http://127.0.0.1:8080/notes/x", status: 400, answer: r#"{"error":"`id` is not a whole number"}"# }, Asked { line: "GET /notes/9", sent: "curl http://127.0.0.1:8080/notes/9", status: 404, answer: r#"{"error":"no note 9"}"# }, Asked { line: "POST /notes", sent: r#"curl -d '{"text":"call Sara"}' http://127.0.0.1:8080/notes"#, status: 201, answer: r#"{"id":2,"text":"call Sara"}"# }, Asked { line: "POST /notes", sent: r#"curl -d '{"txt":"oops"}' http://127.0.0.1:8080/notes"#, status: 400, answer: r#"{"error":"text: missing"}"# }]
+    El.of("ol").class("asked").set("dir", "ltr").all(all.map(|a| El.of("li").add(El.of("code").class("q").say(a.sent)).add(El.of("span").class(if a.status < 300 { "ok" } else { "bad" }).say("{a.status}")).add(El.of("code").say(a.answer))))
+}
+
+fn home(l: str) -> Html {
+    let ways = [["start", say(l, "Try it", "امتحان")], ["agents", say(l, "Agents", "ایجنت")], ["checks", say(l, "Checks", "بررسی")], ["web", say(l, "Web", "وب")], ["learning", say(l, "Data and learning", "داده و یادگیری")], ["screen", say(l, "Screen", "صفحه")], ["speed", say(l, "Speed", "سرعت")], ["targets", say(l, "Targets", "مقصدها")], ["books", say(l, "Libraries", "کتابخانه‌ها")], ["tools", say(l, "Commands", "دستورها")], ["others", say(l, "Compare", "مقایسه")], ["get", say(l, "Begin", "شروع")]]
+    var rail = El.of("nav").class("rail").set("aria-label", say(l, "On this page", "در این صفحه"))
+    for i in 0..ways.len() { rail = rail.add(El.link("#{ways[i][0]}", "").add(mark(i + 1)).add(El.of("span").say(ways[i][1]))) }
+    page(l, "/", say(l, "Zurvan, a programming language for agents, the web, data and games", "زُروان، زبان برنامه‌نویسی برای ایجنت، وب، داده و بازی"), say(l, "Zurvan checks your program like Rust, reads almost like Python, and turns it into one file that runs on a server, on old shared hosting or in the browser.", "زُروان برنامه را مثل Rust بررسی می‌کند، تقریباً مثل Python خوانده می‌شود و یک فایل می‌سازد که روی سرور، هاست اشتراکی قدیمی یا داخل مرورگر اجرا می‌شود."), [
+        rail,
+        El.of("section").class("hero").add(El.of("div").class("words")
+            .add(gilt("h1", say(l, "One language runs through everything you build", "یک زبان، برای هر چه می‌سازید")))
+            .add(El.of("p").class("lead").say(say(l, "Agents, web services, data, learning, games. Zurvan checks like Rust, reads almost like Python, and hands you one file. Its compiler is its own, down to the machine code.", "ایجنت، سرویس وب، داده، یادگیری و بازی. زُروان مثل Rust سخت‌گیر است، تقریباً مثل Python خوانده می‌شود و یک فایل به شما می‌دهد. کامپایلرش تا خود کد ماشین ساختهٔ خودش است.")))
+            .add(install(l, "hero"))
+            .add(facts(l))
+            .add(El.of("p").class("links").add(El.link("#start", say(l, "Run code now", "همین حالا کد اجرا کنید")).class("main")).add(El.link(at(l, "/guide"), say(l, "The language in one page", "زبان در یک صفحه"))).add(El.link(REPO, "GitHub")))
+            .add(small(say(l, "Version {ZURVAN} is young: the language may change, nobody outside has reviewed its security, and it is too early for a customer's shop.", "نسخهٔ {Persian.to_persian(ZURVAN)} جوان است: زبان ممکن است عوض شود، کسی از بیرون امنیتش را بررسی نکرده و برای فروشگاه مشتری زود است."))))
+            .add(El.of("div").class("face").add(seal("guru", say(l, "Guru DragonBlood, half man and half dragon, drawn with one spiral line", "گورو دراگون‌بلاد، نیمی انسان و نیمی اژدها؛ کشیده‌شده با یک خط مارپیچ"))).add(El.of("button").class("needle").set("type", "button").set("aria-label", say(l, "Listen to the line", "به این خط گوش بدهید")))),
+        El.of("div").class("wall"),
+        part(1, "start", say(l, "The whole compiler is in this page", "کل کامپایلر داخل همین صفحه است"), say(l, "Change the code and run it. No server takes part: your browser turns the text into WebAssembly, in a fraction of a second.", "کد را عوض کنید و اجرا بزنید. هیچ سروری در کار نیست: مرورگر شما متن را در کسری از ثانیه به WebAssembly تبدیل می‌کند."), [bench(l, "bench", tries(l).map(|t| t.name))]),
+        part(2, "agents", say(l, "Agents are words of the language", "ایجنت، واژه‌ای از خود زبان است"), say(l, "A tool is a function with a sentence above it. An agent has a limit it cannot cross. A test swaps the model for a made-up one.", "ابزار یک تابع است با یک جمله بالای آن. ایجنت سقفی دارد که از آن رد نمی‌شود. آزمون، مدل را با یک مدل ساختگی عوض می‌کند."), [El.of("div").class("two").add(code(r#"/// Finds the price of a product in toman.
 tool fn price_of(name: str) -> i64 fails needs { Db } {
     let sql = "SELECT name, price FROM products WHERE name = ?"
     let found: Product? = Sql.first(sql, [Text(name)])?
     let product = found ?? fail "there is no {name}"
     product.price
 }
-
 agent Seller {
     model: "gpt-5-mini", system: "You sell tea."
     tools: [price_of], budget: 5000
 }
-
 route POST "/ask" (body: Question) -> str fails needs { Db, Ai } {
     Seller.run(body.text)?
-}"#
-const WRONG: str = r#"fn pages(rows: i64) -> i64 { rows / 25 + 1 }
-
-test "no empty last page" (rows: i64 in 1..1000) {
-    assert (pages(rows) - 1) * 25 < rows
-}"#
-const SAID: str = "FAILED  no empty last page\n    assert failed: 25 < 25\n    smallest input that fails: (25)"
-const START: str = "zurvan new hello\nzurvan run hello\nzurvan test hello\nzurvan build hello -o hello-server --target linux"
-
-/// Colours for code: texts, remarks and the words of the language.
-fn paint(code: str) -> El {
-    var out = ""
-    var at = 0
-    for m in Regex.all(r#""(?:[^"\\]|\\.)*"|//[^\n]*|\b(?:fn|let|tool|agent|route|test|assert|fails|fail|needs|in|POST|GET)\b"#, code) {
-        out += code.slice(at, m.at).escape()
-        out += "<span class={if m.text.starts_with("\"") { "s" } else if m.text.starts_with("//") { "c" } else { "k" }}>{m.text.escape()}</span>"
-        at = m.at + m.text.len()
-    }
-    El.of("pre").set("tabindex", "0").add(El.of("code").add(El.raw(out + code.slice(at, code.len()).escape())))
-}
-struct Speed { name: str, zurvan: f64, rust: f64 }
-fn speeds() -> List<Speed> { [Speed { name: "fib", zurvan: 66.0, rust: 128.0 }, Speed { name: "sieve", zurvan: 19.0, rust: 70.0 }, Speed { name: "words", zurvan: 56.0, rust: 89.0 }, Speed { name: "trees", zurvan: 93.0, rust: 306.0 }, Speed { name: "hash", zurvan: 54.0, rust: 47.0 }, Speed { name: "nbody", zurvan: 19.0, rust: 12.0 }, Speed { name: "matmul", zurvan: 20.0, rust: 14.0 }, Speed { name: "queens", zurvan: 18.0, rust: 11.0 }] }
-fn bars(t: Text) -> El {
-    let bar = |v: f64| El.of("i").set("style", "--w:{(v / 3.06).fixed(1)}")
-    El.of("table").class("bars").add(El.of("caption").say(t.bars)).all(speeds().map(|s| El.of("tr").add(El.of("th").set("scope", "row").say(s.name)).add(El.of("td").add(bar(s.zurvan)).add(bar(s.rust))).add(El.of("td").say("{i64(s.zurvan)} / {i64(s.rust)}"))))
-}
-fn part(face: str, about: str, words: List<El>) -> El { El.of("section").set("data-face", face).set("data-about", about).add(El.of("div").class("words").all(words)) }
-/// Golden letters; the style sheet puts light behind them.
-fn gilt(tag: str, s: str) -> El { El.of(tag).class("gilt").set("data-say", s).say(s) }
-/// One choice of the language of the page.
-fn tongue(lang: str, url: str, name: str, t: Text) -> El { let e = El.link(url, name).set("lang", lang).set("hreflang", lang); if t.lang == lang { e.set("aria-current", "true") } else { e } }
-fn who(s: str) -> El { El.of("p").class("who").say(s) }
-fn lead(s: str) -> El { El.of("p").class("lead").say(s) }
-fn note(s: str) -> El { El.of("p").class("note").say(s) }
-
-fn home(t: Text) -> Html {
-    let doc = |f: str| "{REPO}/blob/main/{f}"
-    let file = |f: str| "{REPO}/releases/latest/download/{f}"
-    let top = El.of("header").class("top").add(El.of("b").add(El.link(if t.lang == "fa" { "/fa" } else { "/" }, if t.lang == "fa" { "زُروان" } else { "Zurvan" })).add(El.of("span").class("old").set("lang", "ae").set("title", if t.lang == "fa" { "زُروان به خط اوستایی" } else { "Zurvan in Avestan letters" }).say("𐬰𐬭𐬎𐬎𐬀𐬥"))).add(El.link(doc("docs/guide.md"), t.guide).class("wide")).add(El.link(doc("docs/libraries.md"), t.books).class("wide")).add(El.link(REPO, "GitHub")).add(El.of("nav").class("tongue").set("aria-label", "Language / زبان").add(tongue("en", "/", "English", t)).add(tongue("fa", "/fa", "فارسی", t)))
-    let stage = El.of("div").class("stage").add(El.of("canvas").set("role", "img").set("aria-label", t.face[3])).add(El.of("button").class("needle").set("type", "button").set("aria-label", if t.lang == "fa" { "به این خط گوش بدهید" } else { "Listen to the line" })).add(El.of("img").set("src", "/static/poster.webp").set("alt", "").set("loading", "lazy"))
-    let story = El.of("div").class("story").add(stage).all([
-        part("guru", t.face[3], [gilt("h1", t.hero), lead(t.lead), El.of("div").class("acts").add(El.link("#get", t.get).class("main")).add(El.link(doc("docs/guide.md"), t.read)), note(t.caption)]),
-        part("father", t.face[0], [who(t.father_who), gilt("h2", t.father), lead(t.father_lead), paint(SERVICE), note(t.father_note)]),
-        part("zarathustra", t.face[1], [who(t.light_who), gilt("h2", t.light), lead(t.light_lead), El.of("ul").class("targets").all(t.targets.map(|x| El.of("li").say(x.name).add(El.of("span").say(x.words))))]),
-        part("socrates", t.face[2], [who(t.socrates_who), gilt("h2", t.socrates), lead(t.socrates_lead), paint(WRONG), El.of("pre").add(El.of("code").class("e").say(SAID)), note(t.socrates_note)]),
-        part("mirror", t.face[4], [who(t.time_who), gilt("h2", t.time), lead(t.time_lead), bars(t), note(t.time_note)])
+}"#)).add(El.of("div").add(seal("father", say(l, "God the Father with a raised hand, drawn with one spiral line", "خدای پدر با دست بالاگرفته؛ کشیده‌شده با یک خط مارپیچ"))).add(points([
+            [say(l, "The schema", "طرح ابزار"), say(l, "for the model is made from the types of the function.", "برای مدل از روی نوع‌های تابع ساخته می‌شود.")], [say(l, "Workflows", "گراف کار"), say(l, "with `Flow` go on after a crash, from the last step that was kept.", "با `Flow` بعد از قطعی از آخرین گام نگه‌داشته‌شده ادامه می‌دهد.")], [say(l, "Your documents", "سندهای شما"), say(l, "answer with their source: `Docs.search`, `Rag.ask`.", "با ذکر منبع جواب می‌دهند: `Docs.search`، `Rag.ask`.")], [say(l, "Recorded talk", "گفتگوی ضبط‌شده"), say(l, "is played back in tests, so they cost nothing.", "در آزمون پخش می‌شود و خرجی ندارد.")], [say(l, "Models", "مدل‌ها"), say(l, "from Lemura, OpenAI and Anthropic, or any address in the same format.", "از لمورا، OpenAI و Anthropic، یا هر نشانی با همان قالب.")]
+        ])))]),
+        part(3, "checks", say(l, "It asks before your users do", "پیش از کاربر، خودش می‌پرسد"), say(l, "Five mistakes in one small program, all found before it runs. Press Run and read what the compiler says.", "پنج اشتباه در یک برنامهٔ کوچک، همه پیش از اجرا پیدا می‌شوند. اجرا را بزنید و حرف کامپایلر را بخوانید."), [El.of("div").class("with").add(bench(l, "wrong", ["wrong", "rule", "effects"])).add(El.of("div").add(seal("socrates", say(l, "Socrates thinking, his chin on his hand, drawn with one spiral line", "سقراط در فکر، دست زیر چانه؛ کشیده‌شده با یک خط مارپیچ"))).add(points([
+            [say(l, "Forgotten cases", "حالت فراموش‌شده"), say(l, "do not compile, also for ranges of numbers.", "کامپایل نمی‌شود، برای بازهٔ عددها هم.")], [say(l, "Ignored errors", "خطای نادیده"), say(l, "do not compile either: `?`, `??` or `catch`.", "هم کامپایل نمی‌شود: `?`، `??` یا `catch`.")], [say(l, "Numbers", "عددها"), say(l, "never change silently; one that does not fit stops the program.", "بی‌صدا عوض نمی‌شوند؛ عددی که جا نشود برنامه را نگه می‌دارد.")], [say(l, "Two engines", "دو موتور"), say(l, "ran more than 100,000 random programs and gave the same answers.", "بیش از ۱۰۰ هزار برنامهٔ تصادفی را اجرا کردند و جواب‌ها یکی بود.")]
+        ])))]),
+        part(4, "web", say(l, "A route is a function", "هر مسیر وب یک تابع است"), say(l, "Values from the path, the query and the body are parameters with types. Wrong input gets a clear answer before your code runs.", "مقدارهای مسیر، پرسش و بدنه پارامترهای نوع‌دارند. ورودی غلط پیش از رسیدن به کد شما جواب روشن می‌گیرد."), [bench(l, "service", ["web"]), El.of("h3").say(say(l, "The same requests from a terminal", "همان درخواست‌ها از ترمینال")), slab([requests(l)]), El.of("div").class("three").all([
+            points([[say(l, "Database", "پایگاه داده"), say(l, "SQLite and MySQL, typed rows, transactions, migrations.", "SQLite و MySQL، ردیف نوع‌دار، تراکنش، مهاجرت.")]]), points([[say(l, "Pages", "صفحه‌ها"), say(l, "sessions, forms, uploads, languages, safe headers, SEO.", "نشست، فرم، بارگذاری، چندزبانگی، هدر امن، سئو.")]]), points([[say(l, "Next version", "نسخهٔ بعد"), say(l, "live answers and WebSockets, 1,000 waiting visitors on 10 threads.", "پاسخ زنده و WebSocket؛ هزار بازدیدکنندهٔ منتظر روی ۱۰ رشته.")]])])]),
+        part(5, "learning", say(l, "It learns while you watch", "جلوی چشم شما یاد می‌گیرد"), say(l, "A neural network and a forest, trained in your browser. Tables, equations and path finding are in the same box.", "یک شبکهٔ عصبی و یک جنگل تصادفی که در مرورگر شما آموزش می‌بینند. جدول، معادله و مسیریابی هم همین‌جا هستند."), [bench(l, "learn", ["learn", "data", "science", "path", "persian"])]),
+        part(6, "screen", say(l, "Apps, games and 3D", "برنامه، بازی و سه‌بعدی"), say(l, "The same language on the visitor's screen. Play against it, then change the speed of the ball in the code.", "همان زبان روی صفحهٔ بازدیدکننده. با آن بازی کنید، بعد سرعت توپ را در کد عوض کنید."), [bench(l, "screen-bench", ["pong", "orbit", "todo"])]),
+        part(7, "speed", say(l, "Nothing to wait for", "منتظر هیچ چیز نمی‌مانید"), say(l, "Eight small tests next to Rust, without start-up. On average Zurvan needs 0.76 times the time; where only numbers count it is up to 1.6 times slower.", "هشت آزمون کوچک کنار Rust، بدون زمان شروع. زُروان به طور میانگین ۰٫۷۶ برابر زمان لازم دارد؛ در کار عددی خالص تا ۱٫۶ برابر کندتر است."), [El.of("div").class("two").add(slab([bars(l)])).add(El.of("div").add(seal("mirror", say(l, "Guru DragonBlood with glasses, drawn with one spiral line", "گورو دراگون‌بلاد با عینک؛ کشیده‌شده با یک خط مارپیچ"))).add(points([
+            [say(l, "Start on Linux", "شروع روی لینوکس"), say(l, "2.2 ms. Rust 1.0, Node.js 30.", "۲٫۲ هزارم ثانیه. Rust یک، Node.js سی.")], [say(l, "Own compiler", "کامپایلر خودمان"), say(l, "from text to x86-64 and WebAssembly; no LLVM, no linker.", "از متن تا x86-64 و WebAssembly؛ بدون LLVM و پیونددهنده.")], [say(l, "Measured", "اندازه‌گیری"), say(l, "with the programs in `bench/`; run them yourself.", "با برنامه‌های پوشهٔ `bench/`؛ خودتان هم اجرا کنید.")]
+        ])))]),
+        part(8, "targets", say(l, "It forges its own machine code", "کد ماشین را خودش می‌سازد"), say(l, "One text, many places. Nothing else has to be installed, neither here nor there.", "یک متن، چند مقصد. نه این‌جا و نه آن‌جا چیز دیگری نصب نمی‌شود."), [El.of("div").class("two").add(slab([target_table(l)])).add(seal("zarathustra", say(l, "Zarathustra looking up, drawn with one spiral line", "زرتشت، نگاهش رو به بالا؛ کشیده‌شده با یک خط مارپیچ")))]),
+        part(9, "books", say(l, "Known tools, already in the box", "ابزارهای آشنا، از پیش در جعبه"), say(l, "You know them by other names. Search for one and see what it is called here, and what is still missing.", "آن‌ها را با نام دیگری می‌شناسید. یکی را جستجو کنید تا ببینید این‌جا چه نام دارد و چه چیزی هنوز نیست."), [slab([searcher(l), El.of("div").class("roll").set("tabindex", "0").add(shelf(l, libraries()))]), El.of("p").add(El.link(at(l, "/libraries"), say(l, "All libraries by subject", "همهٔ کتابخانه‌ها به ترتیب موضوع")))]),
+        part(10, "tools", say(l, "One program, twelve commands", "یک برنامه، دوازده دستور"), say(l, "Compiler, test runner, formatter, deployer and updater are the same file.", "کامپایلر، آزمون‌گر، مرتب‌کننده، منتشرکننده و به‌روزرسان همه یک فایل‌اند."), [slab([El.of("dl").class("lines").all(commands(l).map(|c| El.of("div").add(El.of("dt").set("dir", "ltr").add(El.of("code").say(c.line))).add(El.of("dd").add(ticks(c.words)))))]), El.of("p").add(El.link(at(l, "/commands"), say(l, "Every command with its options", "همهٔ دستورها با گزینه‌هایشان")))]),
+        part(11, "others", say(l, "Next to the ones you know", "کنار زبان‌هایی که می‌شناسید"), say(l, "Where Zurvan is ahead, and where it is not.", "جایی که زُروان جلوتر است، و جایی که نیست."), [against(l), El.of("p").add(El.link(at(l, "/compare"), say(l, "The comparison in full", "مقایسهٔ کامل")))]),
+        part(12, "get", say(l, "Begin", "شروع کنید"), say(l, "Put one file somewhere, then:", "یک فایل را جایی بگذارید، بعد:"), [El.of("div").class("two").add(El.of("div").add(install(l, "end")).add(command(l, "zurvan new hello")).add(command(l, "zurvan run hello")).add(command(l, "zurvan test hello")).add(command(l, "zurvan build hello -o hello-server --target linux"))).add(points([
+            [say(l, "Signed updates", "به‌روزرسانی امضاشده"), say(l, "`zurvan update` checks the signature first.", "`zurvan update` اول امضا را بررسی می‌کند.")], [say(l, "Open source", "کد باز"), say(l, "on GitHub, with its tests and benchmarks.", "روی GitHub، با آزمون‌ها و سنجه‌هایش.")], [say(l, "For coding agents", "برای ایجنت برنامه‌نویس"), say(l, "messages as JSON and the language in one page.", "پیام‌ها به شکل JSON و زبان در یک صفحه.")]
+        ]))])
     ])
-    let day = El.of("div").class("day").all([
-        El.of("div").class("play").add(El.of("div").add(gilt("h2", t.play)).add(El.of("p").say(t.play_lead)).add(note(t.play_note))).add(El.of("div").class("box").add(El.of("button").set("type", "button").say(t.start))),
-        El.of("div").add(gilt("h2", t.shelves)).add(El.of("div").class("shelf").all(t.shelf.map(|s| El.of("div").add(El.of("h3").say(s.name)).add(El.of("span").say(s.words))))).add(El.of("p").add(El.link(doc("docs/libraries.md"), t.all))),
-        El.of("div").class("get").id("get").add(gilt("h2", t.take)).add(lead(t.take_lead)).add(El.of("pre").add(El.of("code").say(START))).add(El.of("div").class("files").add(El.link(file("zurvan-linux-x64"), t.linux).class("main")).add(El.link(file("zurvan-windows-x64.exe"), t.windows).class("main")).add(El.link("{REPO}/releases/latest", "SHA-256"))).add(note(t.young)),
-        El.of("footer").class("end").add(El.of("div").class("maker").add(El.of("img").set("src", "/static/guru-photo.webp").set("alt", "Guru DragonBlood").set("width", "640").set("height", "640").set("loading", "lazy")).add(El.of("div").add(gilt("div", "Guru DragonBlood").class("gilt sign").set("lang", "en")).add(El.of("small").say(t.made)))).add(El.of("nav").add(El.link(REPO, "GitHub")).add(El.link(doc("docs/ROADMAP.md"), if t.lang == "fa" { "نقشهٔ راه" } else { "Roadmap" })).add(El.link(doc("CHANGELOG.md"), if t.lang == "fa" { "تازه‌ها" } else { "What is new" })).add(El.link("/pictures", if t.lang == "fa" { "تصویرها" } else { "The pictures" })))
-    ])
-    let url = "https://zurvan.guru{if t.lang == "fa" { "/fa" } else { "/" }}"
-    var s = Site.of(t.lang, t.title)
-    s.about = t.about
-    s.head = Seo { title: t.title, about: t.about, url, image: "https://zurvan.guru/static/card.jpg", kind: "website" }.tags().concat([
-        El.of("link").set("rel", "alternate").set("hreflang", "en").set("href", "https://zurvan.guru/"),
-        El.of("link").set("rel", "alternate").set("hreflang", "fa").set("href", "https://zurvan.guru/fa"),
-        El.of("link").set("rel", "icon").set("href", "/static/icon.svg"), El.of("meta").set("name", "theme-color").set("content", "#15062b"),
-        El.of("link").set("rel", "preload").set("as", "font").set("type", "font/woff2").set("crossorigin", "").set("href", if t.lang == "fa" { "/static/fonts/Gulzar400.woff2" } else { "/static/fonts/IMFellDoublePica400.woff2" }),
-        El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}"), El.of("script").set("type", "module").set("src", "/static/page.js?{VERSION}")
-    ])
-    s.page([El.link("#get", t.get).class("skip"), top, El.of("main").add(story).add(day)])
 }
-const VERSION: str = "7"
+
+/// The head of an inner page.
+fn head(title: str, lead: str) -> El { El.of("header").class("head").add(gilt("h1", title)).add(El.of("p").class("lead").say(lead)) }
+fn workshop(l: str) -> Html { page(l, "/workshop", say(l, "Workshop: run Zurvan in your browser", "کارگاه: زُروان را در مرورگر اجرا کنید"), say(l, "Write and run Zurvan programs in the browser. The compiler works inside the page.", "برنامه‌های زُروان را در مرورگر بنویسید و اجرا کنید. کامپایلر داخل خود صفحه کار می‌کند."), [head(say(l, "Workshop", "کارگاه"), say(l, "Ctrl+Enter runs. Files, databases and the network need a real computer; everything else works here.", "Ctrl+Enter اجرا می‌کند. فایل، پایگاه داده و شبکه کامپیوتر واقعی می‌خواهند؛ بقیه همین‌جا کار می‌کند.")), El.of("div").class("tall").add(bench(l, "bench", tries(l).map(|t| t.name))), El.of("p").add(El.of("button").class("share").set("type", "button").set("data-done", say(l, "The address is copied", "نشانی کپی شد")).say(say(l, "Copy an address with this code", "کپی نشانی همراه این کد"))).add(small(say(l, "The code is in the part of the address after #, which is never sent to a server.", "کد در بخش بعد از # نشانی است و هرگز به سرور فرستاده نمی‌شود.")))]) }
+fn library_page(l: str) -> Html {
+    var groups: List<str> = []
+    for x in libraries() { if !groups.contains(x.group) { groups.push(x.group) } }
+    page(l, "/libraries", say(l, "Zurvan libraries, next to the ones you know", "کتابخانه‌های زُروان کنار نام‌های آشنا"), say(l, "113 well-known libraries and what Zurvan offers instead: ready, in part, or planned.", "۱۱۳ کتابخانهٔ معروف و جواب زُروان برای هر کدام: آماده، بخشی یا در نقشه."), [head(say(l, "Libraries", "کتابخانه‌ها"), say(l, "They are written in Zurvan and come with it. Only what a program uses gets into it. “Ready” means there are passing tests, not that everything of the original is there.", "با خود زُروان نوشته شده‌اند و همراهش هستند. فقط آنچه برنامه استفاده کند واردش می‌شود. «آماده» یعنی آزمونش پاس است، نه اینکه همهٔ امکانات کتابخانهٔ اصلی را دارد.")), searcher(l)].concat(groups.map(|g| { let all = libraries().filter(|x| x.group == g); El.of("section").class("group").add(El.of("h2").say(say(l, g, all[0].group_fa))).add(slab([shelf(l, all)])) })))
+}
+fn command_page(l: str) -> Html { page(l, "/commands", say(l, "Zurvan commands", "دستورهای زُروان"), say(l, "Every command of the zurvan program with its options and what it prints.", "همهٔ دستورهای برنامهٔ zurvan با گزینه‌ها و خروجی‌شان."), [head(say(l, "Commands", "دستورها"), say(l, "A path is a .zur file or a folder; without one, the current folder. All .zur files of a folder are one program.", "مسیر یک فایل ‎.zur یا یک پوشه است؛ اگر نیاید، پوشهٔ جاری. همهٔ فایل‌های ‎.zur یک پوشه یک برنامه‌اند."))].concat(commands(l).map(|c| El.of("section").class("one").add(command(l, c.line)).add(El.of("p").add(ticks(c.words))).add(if c.more.is_empty() { El.of("i") } else { El.of("p").class("small").say(say(l, "Options: ", "گزینه‌ها: ")).add(El.of("code").set("dir", "ltr").say(c.more)) }).add(if c.shown.is_empty() { El.of("i") } else { El.of("pre").set("dir", "ltr").say(c.shown) }))).concat([El.of("section").class("one").add(El.of("h2").say(say(l, "Settings from the surroundings", "تنظیم از محیط"))).add(slab([El.of("table").class("plain").all([["PORT", say(l, "where `serve` of the samples listens", "جایی که `serve` نمونه‌ها گوش می‌دهد")], ["ZURVAN_HOST", say(l, "the address to listen on; without it only this computer", "نشانی گوش دادن؛ اگر نباشد فقط همین کامپیوتر")], ["ZURVAN_DB", say(l, "a SQLite file, or `mysql://user:password@host/name`", "فایل SQLite، یا `mysql://user:password@host/name`")], ["LEMURA_API_KEY", say(l, "the key for the default AI", "کلید هوش مصنوعی پیش‌فرض")], ["ZURVAN_RECORD, ZURVAN_REPLAY", say(l, "keep the talk with a model, and play it back for free", "گفتگو با مدل را نگه می‌دارد و رایگان پخش می‌کند")], ["ZURVAN_ENV_FILE", say(l, "a file with KEY=VALUE lines, outside of the web folder", "فایلی با خط‌های KEY=VALUE، بیرون از پوشهٔ وب")]].map(|r| El.of("tr").add(El.of("th").set("scope", "row").set("dir", "ltr").add(El.of("code").say(r[0]))).add(El.of("td").add(ticks(r[1])))))]))])) }
+fn compare_page(l: str) -> Html { page(l, "/compare", say(l, "Zurvan next to Rust, Go, Python and Node.js", "زُروان کنار Rust، Go، Python و Node.js"), say(l, "What Zurvan does differently, how fast it is, and where the others are better.", "تفاوت‌های زُروان، سرعتش، و جاهایی که بقیه بهترند."), [head(say(l, "Compare", "مقایسه"), say(l, "Without the extra tools that every language has. “Library” means: possible, but not part of the language.", "بدون ابزارهای جانبی‌ای که هر زبان دارد. «کتابخانه» یعنی ممکن است، ولی بخشی از زبان نیست.")), against(l), El.of("section").class("group").add(El.of("h2").say(say(l, "Speed next to Rust", "سرعت کنار Rust"))).add(slab([bars(l)])).add(small(say(l, "Eight small programs, the same algorithm, without start-up, on one Windows PC. Geometric mean 0.76; worst case 1.61. Small programs say little about large ones: measure your own.", "هشت برنامهٔ کوچک با همان الگوریتم، بدون زمان شروع، روی یک کامپیوتر ویندوز. میانگین هندسی ۰٫۷۶؛ بدترین حالت ۱٫۶۱. برنامهٔ کوچک دربارهٔ برنامهٔ بزرگ کم می‌گوید: برنامهٔ خودتان را بسنجید."))), El.of("section").class("group").add(El.of("h2").say(say(l, "Better take another language when…", "بهتر است زبان دیگری بردارید وقتی…"))).add(points([[say(l, "it must be proven.", "باید امتحان‌پس‌داده باشد."), say(l, "Zurvan is new and has one maker.", "زُروان تازه است و یک سازنده دارد.")], [say(l, "you need a special library.", "کتابخانهٔ خاصی لازم دارید."), say(l, "Python and Node.js have hundreds of thousands.", "Python و Node.js صدها هزار دارند.")], [say(l, "you write for ARM, phones or a Mac.", "برای ARM، گوشی یا مک می‌نویسید."), say(l, "These targets are planned, not there.", "این مقصدها در نقشه‌اند و هنوز نیستند.")], [say(l, "money or lives depend on it.", "پول یا جان کسی به آن بند است."), say(l, "Nobody outside has reviewed the security yet.", "هنوز کسی از بیرون امنیتش را بررسی نکرده.")]]))]) }
+fn download_page(l: str) -> Html {
+    let box = |system: str, name: str, line: str| El.of("div").add(slab([El.of("h2").say(system), El.of("p").add(El.link(file(name), name).class("main").set("dir", "ltr")), command(l, line)]))
+    page(l, "/download", say(l, "Download Zurvan", "دانلود زُروان"), say(l, "Zurvan for Linux and Windows: one file, signed updates.", "زُروان برای لینوکس و ویندوز: یک فایل، به‌روزرسانی امضاشده."), [head(say(l, "Download", "دانلود"), say(l, "Version {ZURVAN}. One file that is compiler, library and everything else. There is nothing to install.", "نسخهٔ {Persian.to_persian(ZURVAN)}. یک فایل که کامپایلر، کتابخانه و بقیه چیزها در آن است. چیزی نصب نمی‌شود.")), El.of("div").class("two").add(box("Linux x86-64", "zurvan-linux-x64", LINUX)).add(box("Windows x86-64", "zurvan-windows-x64.exe", WINDOWS)),
+        El.of("section").class("group").add(El.of("h2").say(say(l, "Check what you got", "آنچه گرفتید بررسی کنید"))).add(p(say(l, "The sums are next to the files of every release.", "جمع‌های کنترلی کنار فایل‌های هر نسخه هستند."))).add(command(l, "sha256sum zurvan-linux-x64")).add(command(l, "certutil -hashfile zurvan-windows-x64.exe SHA256")).add(El.of("p").add(El.link(file("SHA256SUMS"), "SHA256SUMS").set("dir", "ltr"))),
+        El.of("section").class("group").add(El.of("h2").say(say(l, "Build it yourself", "خودتان بسازید"))).add(p(say(l, "You need Rust; nothing else.", "فقط Rust لازم است."))).add(command(l, "git clone {REPO} && cd zurvan && cargo build --release")),
+        El.of("section").class("group").add(El.of("h2").say(say(l, "On a shared host", "روی هاست اشتراکی"))).add(p(say(l, "Write the account into ~/.zurvan/hosts.json as the guide shows, then:", "حساب را همان‌طور که راهنما نشان می‌دهد در ‎~/.zurvan/hosts.json بنویسید، بعد:"))).add(command(l, "zurvan deploy shop --to myhost")),
+        El.of("section").class("group").add(El.of("h2").say(say(l, "Files", "فایل‌ها"))).add(points([[ "GitHub", say(l, "source, issues and all releases", "کد، گزارش اشتباه و همهٔ نسخه‌ها") ]])).add(El.of("p").class("links").add(El.link(REPO, say(l, "Repository", "مخزن"))).add(El.link("{REPO}/releases", say(l, "All versions", "همهٔ نسخه‌ها"))).add(El.link(doc("CHANGELOG.md"), say(l, "What is new", "تازه‌ها"))))])
+}
+fn guide_page(l: str) -> Html {
+    let titles = Regex.all(r"(?m)^## (.+)$", GUIDE).map(|m| m.groups[0])
+    var html = Markdown.to_html(GUIDE)
+    for t in titles { html = html.replace("<h2>{t.escape()}</h2>", "<h2 id=\"{Text.slug(t)}\">{t.escape()}</h2>") }
+    page(l, "/guide", say(l, "The Zurvan language in one page", "زبان زُروان در یک صفحه"), say(l, "The whole language on one page, for people and for coding agents. Every example is compiled by the tests.", "کل زبان در یک صفحه، برای آدم‌ها و ایجنت‌ها. همهٔ مثال‌ها در آزمون کامپایل می‌شوند."), [El.of("div").class("guide").add(El.of("nav").class("list").set("dir", "ltr").set("aria-label", say(l, "Parts of the guide", "بخش‌های راهنما")).all(titles.map(|t| El.link("#{Text.slug(t)}", t)))).add(El.of("article").set("lang", "en").set("dir", "ltr").add(if l == "fa" { El.of("p").class("small").set("lang", "fa").set("dir", "rtl").say("متن راهنما فعلاً انگلیسی است.") } else { El.of("i") }).add(El.raw(html)))])
+}
 fn pictures() -> Html {
-    let rows = [["Guru DragonBlood", "The first face, the last one and the photograph at the foot of the page are the maker of Zurvan. His own pictures; please do not use them elsewhere."], ["The Father", "Pompeo Batoni, God the Father and the Holy Spirit, 18th century. Public domain."], ["Zarathustra", "After the well-known painting of the prophet; the picture was given by the maker of this site."], ["Socrates", "Statue by Leonidas Drosis, 1885, Academy of Athens. Photograph: George E. Koronaios, CC BY-SA 4.0, Wikimedia Commons; the version drawn here is under the same licence."], ["The line", "The idea of drawing a face with one spiral line is from Claude Mellan, 1649. The drawing here is our own and is made while you look."], ["Letters", "IM Fell, Alegreya Sans, Sometype Mono, Gulzar, Markazi Text, Vazirmatn and Noto Sans Avestan, all under the SIL Open Font License."]]
-    var s = Site.of("en", "The pictures of zurvan.guru")
-    s.head = [El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}")]
-    s.page([El.of("main").class("day").add(El.of("div").add(gilt("h2", "The pictures")).all(rows.map(|r| El.of("p").add(El.of("b").say("{r[0]}. ")).say(r[1]))).add(El.of("p").add(El.link("/", "Back"))))])
+    let rows = [["Guru DragonBlood", "The first face, the one with glasses and the photograph at the foot of the page are the maker of Zurvan. His own pictures; please do not use them elsewhere."], ["The Father", "Pompeo Batoni, God the Father and the Holy Spirit, 18th century. Public domain."], ["Zarathustra", "After the well-known painting of the prophet; the picture was given by the maker of this site."], ["Socrates", "Statue by Leonidas Drosis, 1885, Academy of Athens. Photograph: George E. Koronaios, CC BY-SA 4.0, Wikimedia Commons; the version drawn here is under the same licence."], ["The line", "The idea of drawing a face with one spiral line is from Claude Mellan, 1649. The drawing here is our own and is made while you look."], ["Letters", "IM Fell, Alegreya Sans, Sometype Mono, Gulzar, Vazirmatn, Noto Sans Avestan and Noto Sans Old Persian, all under the SIL Open Font License."], ["3D", "three.js, MIT licence."]]
+    page("en", "/pictures", "The pictures of zurvan.guru", "Where the pictures and letters of this site come from.", [head("The pictures", "Where they come from."), points(rows)])
 }
+
 fn ready(h: Html) -> Response { var r = Response.html(h); r.guard([]); r.headers["cache-control"] = "public, max-age=300"; r }
-route GET "/" () -> Response { ready(home(english())) }
-route GET "/fa" () -> Response { ready(home(persian())) }
-route GET "/pictures" () -> Response { ready(pictures()) }
+fn show(l: str, name: str) -> Response {
+    match name { "workshop" => ready(workshop(l)), "libraries" => ready(library_page(l)), "commands" => ready(command_page(l)), "compare" => ready(compare_page(l)), "download" => ready(download_page(l)), "guide" => ready(guide_page(l)), "pictures" => ready(pictures()), _ => { var r = ready(page(l, "/", say(l, "Not found", "پیدا نشد"), "", [head(say(l, "There is no such page", "چنین صفحه‌ای نیست"), say(l, "Perhaps one of these:", "شاید یکی از این‌ها:")), El.of("p").class("links").all(places(l).map(|x| El.link(at(l, x.path), x.name)))])); r.status = 404; r } }
+}
+route GET "/" () -> Response { ready(home("en")) }
+route GET "/fa" () -> Response { ready(home("fa")) }
 route GET "/robots.txt" () -> str { Seo.robots([], "https://zurvan.guru/sitemap.xml") }
-route GET "/sitemap.xml" () -> Response { var r = Response.text(Sitemap.make(["https://zurvan.guru/", "https://zurvan.guru/fa"])); r.headers["content-type"] = "application/xml"; r }
+route GET "/sitemap.xml" () -> Response {
+    var all = ["https://zurvan.guru/", "https://zurvan.guru/fa"]
+    for x in places("en") { all.append(["https://zurvan.guru{x.path}", "https://zurvan.guru/fa{x.path}"]) }
+    var r = Response.text(Sitemap.make(all))
+    r.headers["content-type"] = "application/xml"
+    r
+}
 /// Only while working on the page here; on the server the web server hands these files out.
 route GET "/static/{path...}" (req: Request, path: str) -> Response needs { Fs } { Site.file(req, "site/static", path) }
+route GET "/fa/{name}" (name: str) -> Response { show("fa", name) }
+route GET "/{name}" (name: str) -> Response { show("en", name) }
 fn main() fails { serve((Env.get("PORT") ?? "8080").to_i64() ?? 8080, app)? }
 
-test "both pages have every part, in both languages" {
-    for t in [english(), persian()] {
-        let h = home(t).text
-        assert h.split("data-face=").len() == 6 && h.contains("Guru DragonBlood") && h.contains("hreflang=\"fa\"") && t.face.len() == 5 && t.shelf.len() == 6
-        assert h.contains("lang=\"{t.lang}\" dir=\"{if t.lang == "fa" { "rtl" } else { "ltr" }}\"")
+test "every page in both languages" {
+    for l in ["en", "fa"] {
+        for name in ["workshop", "libraries", "commands", "compare", "download", "guide"] {
+            let r = show(l, name)
+            assert r.status == 200 && r.body.contains("lang=\"{l}\" dir=\"{if l == "fa" { "rtl" } else { "ltr" }}\"") && r.body.contains("Guru DragonBlood") && r.body.contains("aria-current=\"page\"")
+        }
+        assert home(l).text.split("class=\"part\"").len() == 13 && show(l, "nothing").status == 404
     }
 }
-test "code keeps every letter" { for c in [SERVICE, WRONG] { assert Html.decode(Regex.replace("<[^>]*>", paint(c).html(), "")) == c } }
+test "code keeps every letter" { for t in tries("en") { assert Html.decode(Regex.replace("<[^>]*>", paint(sample(t.name)).html(), "")) == sample(t.name) && !sample(t.name).is_empty() } }
+test "numbers in cuneiform" { assert cuneiform(1) == "𐏑" && cuneiform(5) == "𐏒𐏒𐏑" && cuneiform(12) == "𐏓𐏒" }
+test "every library has a state" { for x in libraries() { assert ["ready", "part", "plan"].contains(x.state) && (x.state != "ready" || !x.name.is_empty()) } }

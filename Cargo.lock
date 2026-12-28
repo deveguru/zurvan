@@ -2221,3 +2221,10 @@ version = "0.5.2"
 dependencies = [
  "zurvan",
 ]
+
+[[package]]
+name = "zurvan-play"
+version = "0.5.2"
+dependencies = [
+ "zurvan",
+]

@@ -7,6 +7,8 @@ use crate::{ast::Op, ir::*, lower::INSIDE, rt::{self, IK}, vm};
 use std::collections::{HashMap, HashSet};
 
 /// Every pass can be switched off by name, `ZURVAN_WITHOUT=inline,values`, so that a wrong answer shows which one is to blame.
+/// A register that no value has.
+pub const NONE: u32 = u32::MAX;
 pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch"];
 pub fn without(n: &str) -> bool { static W: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| std::env::var("ZURVAN_WITHOUT").unwrap_or_default().split(',').map(String::from).collect()); W.iter().any(|x| x == n || x == "all") }
 
@@ -496,6 +498,8 @@ fn idle(i: &I) -> bool { match i { I::Const(..) | I::Str(..) | I::Mov(..) | I::C
     /// The optimizer must know every built-in function that changes something in place, or it would trust old values.
     #[test] fn the_list_of_changing_functions_is_complete() {
         let mut n = 0; for (_, src) in crate::run::LIBS { for l in src.lines() { let Some(r) = l.strip_prefix("extern fn ") else { continue }; let name = &r[..r.find(['<', '(']).unwrap()]; let head = &r[r.find('(').unwrap()..]; if head.contains("mut ") { assert!(CHANGES.contains(&name), "{name} takes something `mut`"); n += 1 } } } assert_eq!(n + 2, CHANGES.len());
+        // a page must know every name, or the compiler inside it stops
+        let page = include_str!("web.rs"); let far = [crate::svc::TABLE, crate::live::TABLE, crate::task::TABLE, crate::os::TABLE, crate::page::TABLE].concat(); for t in far { assert!(rt::AWAY.contains(&t.0) || page.contains(&format!("(\"{}\",", t.0)), "{} is missing in rt::AWAY", t.0) }
         for l in [CHANGES, KEEPS, CALM, READS, FRESH] { for x in l { /* `Push` is an instruction of its own */ assert!(*x == "List.push" || rt::TABLE.iter().any(|t| t.0 == *x), "there is no {x}"); assert!(CHANGES.contains(x) as u8 + READS.contains(x) as u8 <= 1) } }
     }
     #[test] fn dividing_by_a_known_number() { // every way of the code generator against the plain division

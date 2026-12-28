@@ -1,0 +1,17 @@
+// A table out of CSV, numbers out of the table, a line through the numbers.
+const SALES: str = r#"month,ads,sold
+1,10,118
+2,14,141
+3,9,109
+4,20,193
+5,17,170
+6,25,236"#
+
+fn main() {
+    let t = Table.from_csv(SALES)
+    let ads = t.numbers("ads")
+    let sold = t.numbers("sold")
+    print("middle {Stats.median(sold) ?? 0.0}, together {(Stats.correlation(ads, sold) ?? 0.0).fixed(3)}")
+    if let Some(l) = Stats.line(ads, sold) { print("each ad brings {l.slope.fixed(2)} sales") }
+    for r in Csv.records(SALES) { print("{r["month"]} {"#".repeat((r["sold"].to_i64() ?? 0) / 8)} {r["sold"]}") }
+}

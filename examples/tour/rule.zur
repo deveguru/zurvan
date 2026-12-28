@@ -1,0 +1,10 @@
+// The test tries many numbers and hands you the smallest one that fails. Press Test, then repair `pages`.
+fn pages(rows: i64) -> i64 { rows / 25 + 1 }
+
+test "no empty last page" (rows: i64 in 1..1000) {
+    assert (pages(rows) - 1) * 25 < rows
+}
+test "every row has a page" (rows: i64 in 1..1000) {
+    assert pages(rows) * 25 >= rows
+}
+fn main() { print("100 rows need {pages(100)} pages") }

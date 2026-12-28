@@ -1,0 +1,145 @@
+// Zurvan in a web page: starts the program, shows what it wants, and hands in what the visitor does.
+const text = new TextDecoder(), bytes = new TextEncoder();
+
+/// Loads runtime and program. `ask` answers what the program wants from the page. Also works in Node, for tests.
+export async function load(files, ask) {
+  let rt, prog, reply = null;
+  const mem = () => new Uint8Array(rt.memory.buffer);
+  const give = s => { const b = typeof s === "string" ? bytes.encode(s) : s, p = rt.z_alloc(b.length); mem().set(b, p); return [p, b.length] };
+  const js = {
+    js_now: () => Date.now(),
+    js_random: (p, n) => { for (let i = 0; i < n; i += 65536) crypto.getRandomValues(mem().subarray(p, Math.min(p + n, p + i + 65536)).subarray(i)) },
+    js_call: (f, a, n) => prog.enter(f, a, n),
+    js_ask: (what, p, n) => { const r = ask(what, text.decode(mem().slice(p, p + n))); if (r === undefined || r === null) return -1; reply = bytes.encode(r); return reply.length },
+    js_take: p => mem().set(reply, p),
+  };
+  rt = (await WebAssembly.instantiate(files.runtime, { js })).instance.exports;
+  if (!rt.z_load(...give(files.head))) throw new Error("the program was built for another runtime");
+  const place = v => new WebAssembly.Global({ value: "i32" }, v);
+  prog = (await WebAssembly.instantiate(files.app, { z: { ...rt, ctx: place(rt.z_ctx()), strs: place(rt.z_strs()), buf: place(rt.z_buf()) } })).instance.exports;
+  // the page itself ends a function that calls itself without end; after that nothing here can be trusted any more
+  let dead = false; const safe = f => { if (dead) return 101; try { return f() } catch (e) { dead = true; ask(4, e instanceof RangeError ? "stopped: too many nested calls (does a function call itself without end?)" : `stopped: ${e.message}`); return 101 } };
+  return {
+    main: () => safe(() => rt.z_main()), event: e => safe(() => rt.z_event(...give(JSON.stringify(e)))),
+    test: (i, runs, seed) => { const n = rt.z_test(i, runs, seed); return n ? JSON.parse(text.decode(mem().slice(rt.z_out(), rt.z_out() + n))) : null },
+  };
+}
+
+/// Changes only what is different, so that fields keep their text, their focus and the place of the cursor.
+function same(old, now) {
+  if (old.nodeType === 3) { if (old.data !== now.data) old.data = now.data; return }
+  for (const a of [...old.attributes]) if (!now.hasAttribute(a.name)) old.removeAttribute(a.name);
+  for (const a of now.attributes) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+  if (old.tagName === "INPUT") { const v = now.getAttribute("value"); if (v !== null && old.value !== v) old.value = v; old.checked = now.hasAttribute("checked") }
+  inside(old, now);
+  if (old.tagName === "TEXTAREA" && old.value !== now.textContent) old.value = now.textContent;
+}
+function inside(old, now) {
+  const named = new Map(); for (const k of old.children) if (k.id) named.set(k.id, k);
+  let at = old.firstChild;
+  for (const n of [...now.childNodes]) {
+    // the same thing at another place moves there
+    const known = n.id && named.get(n.id);
+    if (known && known !== at) { old.insertBefore(known, at); at = known }
+    if (at && at.nodeType === n.nodeType && at.nodeName === n.nodeName && (at.id || "") === (n.id || "")) { same(at, n); at = at.nextSibling }
+    else old.insertBefore(n, at);
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next }
+}
+
+const get = async u => { const r = await fetch(new URL(u, import.meta.url)); if (!r.ok) throw new Error(`${u}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()) };
+/// `given`: the three files, when the page has them already.
+export async function start(root, given) {
+  const [app, runtime, head] = given ?? await Promise.all([get("./app.wasm"), get("./runtime.wasm"), get("./app.json")]);
+  let p, stage = null, sound = null;
+  const later = e => queueMicrotask(() => p.event(e));
+  const event = (kind, id, value = "", key = "", x = 0, y = 0) => ({ kind, id, value: String(value), key, x, y });
+  const ask = (what, s) => {
+    const a = () => JSON.parse(s);
+    switch (what) {
+      case 0: console.log(s.replace(/\n$/, "")); return;
+      case 1: console.warn(s); return;
+      case 2: { const t = document.createElement("template"); t.innerHTML = s; inside(root, t.content); return }
+      case 3: stage.draw(JSON.parse(s)); return;
+      case 4: console.error(s); root.dispatchEvent(new CustomEvent("zurvan-stop", { detail: s, bubbles: true })); if (stage) stage.end(); return;
+      case 5: stage = s.startsWith("zurvan-three") ? space(root, JSON.parse(s.slice(12)), i => p.event(i)) : flat(root, i => p.event(i)); return;
+      case 6: { const [k, v] = a(); try { localStorage.setItem(k, v) } catch { console.warn("nothing can be kept here") } return }
+      case 7: try { return localStorage.getItem(s) } catch { return null }
+      case 8: try { localStorage.removeItem(a()[0]) } catch { } return;
+      case 9: document.title = a()[0]; return;
+      case 10: { const u = new URL(a()[0], location.href); if (/^(https?|mailto|tel):$/.test(u.protocol)) location.href = u.href; return }
+      case 11: { const [id, method, url, body] = a(); fetch(url, { method, body: method === "GET" ? undefined : body, headers: method === "GET" ? {} : { "content-type": "application/json" } }).then(async r => later(event("answer", id, await r.text(), "", r.status)), () => later(event("answer", id))); return }
+      case 12: { const [id, ms] = a(); setTimeout(() => p.event(event("timer", id)), Number(ms)); return }
+      case 13: navigator.clipboard?.writeText(a()[0]); return;
+      case 14: { const [f, s2, v, shape] = a(); sound ??= new AudioContext(); const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime; o.type = ["sine", "square", "sawtooth", "triangle"].includes(shape) ? shape : "sine"; o.frequency.value = Number(f); g.gain.setValueAtTime(Math.min(1, Number(v)), t); g.gain.exponentialRampToValueAtTime(.0001, t + Number(s2)); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + Number(s2)); return }
+    }
+  };
+  p = await load({ app, runtime, head }, ask);
+  for (const kind of ["click", "input", "change", "submit", "keydown"]) root.addEventListener(kind, e => {
+    const name = kind === "keydown" ? "key" : kind, t = e.target.closest?.(`[data-on-${name}]`); if (!t) return; if (kind === "submit") e.preventDefault();
+    const f = kind === "submit" ? JSON.stringify(Object.fromEntries([...new FormData(t)].filter(x => typeof x[1] === "string"))) : t.type === "checkbox" ? (t.checked ? "true" : "") : t.value ?? t.dataset.value ?? "";
+    p.event(event(name, t.getAttribute(`data-on-${name}`), f, e.key ?? "", e.clientX ?? 0, e.clientY ?? 0));
+  });
+  addEventListener("popstate", () => p.event(event("address", "", location.pathname + location.search)));
+  const r = p.main(); if (stage) stage.go(); return r;
+}
+
+/// The clock of a game and what the player does.
+function loop(canvas, input, size) {
+  const held = new Set(), fresh = new Set(); let x = 0, y = 0, down = false, clicked = false, last = 0, on = true;
+  const key = e => e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  addEventListener("keydown", e => { if (/^(input|textarea|select)$/i.test(e.target.tagName)) return; if (!e.repeat) fresh.add(key(e)); held.add(key(e)); if (/^(Arrow|\s$|Page)/.test(e.key)) e.preventDefault() });
+  addEventListener("keyup", e => held.delete(key(e))); addEventListener("blur", () => { held.clear(); down = false });
+  const at = e => { const r = canvas.getBoundingClientRect(); x = e.clientX - r.left; y = e.clientY - r.top };
+  canvas.style.touchAction = "none"; canvas.addEventListener("pointermove", at); canvas.addEventListener("pointerdown", e => { at(e); down = clicked = true; canvas.setPointerCapture(e.pointerId) }); addEventListener("pointerup", () => down = false); addEventListener("pointercancel", () => down = false);
+  const frame = t => { if (!on) return; const [width, height] = size(); const step = last ? Math.min((t - last) / 1000, .05) : 0; last = t; input({ step, time: t / 1000, keys: [...held], pressed: [...fresh], x, y, down, clicked, width, height }); fresh.clear(); clicked = false; requestAnimationFrame(frame) };
+  return { go: () => requestAnimationFrame(frame), end: () => on = false };
+}
+function surface(root) { const c = document.createElement("canvas"); c.style.cssText = "display:block;width:100%;height:100%"; if (!root.style.height && root.clientHeight < 50) { root.style.height = "100vh"; document.body.style.margin = "0" } root.append(c); return c }
+function flat(root, input) {
+  const c = surface(root), g = c.getContext("2d"), pictures = new Map(); let w = 0, h = 0;
+  const size = () => { const r = devicePixelRatio || 1; if (w !== c.clientWidth || h !== c.clientHeight || c.width !== Math.round(w * r)) { w = c.clientWidth; h = c.clientHeight; c.width = Math.round(w * r); c.height = Math.round(h * r) } g.setTransform(r, 0, 0, r, 0, 0); return [w, h] };
+  const picture = u => { let i = pictures.get(u); if (!i) { i = new Image(); i.src = u; pictures.set(u, i) } return i };
+  const how = {
+    Fill: s => { g.fillStyle = s; g.fillRect(0, 0, w, h) }, Box: ([x, y, a, b, s]) => { g.fillStyle = s; g.fillRect(x, y, a, b) }, Ball: ([x, y, r, s]) => { g.fillStyle = s; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill() },
+    Stroke: ([a, b, x, y, t, s]) => { g.strokeStyle = s; g.lineWidth = t; g.beginPath(); g.moveTo(a, b); g.lineTo(x, y); g.stroke() }, Shape: ([p, s]) => { g.fillStyle = s; g.beginPath(); for (let i = 0; i + 1 < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.closePath(); g.fill() },
+    Label: ([x, y, z, t, s]) => { g.fillStyle = s; g.font = `${z}px system-ui, sans-serif`; g.textBaseline = "top"; g.fillText(t, x, y) }, Picture: ([u, x, y, a, b, r]) => { const i = picture(u); if (!i.complete || !i.naturalWidth) return; g.save(); g.translate(x, y); g.rotate(r); g.drawImage(i, -a / 2, -b / 2, a, b); g.restore() },
+  };
+  return { ...loop(c, input, size), draw: l => { for (const d of l) for (const k in d) how[k](d[k]) } };
+}
+
+/// Scenes of `Three`: things are made once and then only moved.
+function space(root, meshes, input) {
+  const c = surface(root); let T = null, view, scene, eye, models, wait = null; const things = new Map(), lights = [];
+  const v = a => new T.Vector3(a.x, a.y, a.z);
+  const shape = d => {
+    const { x, y, z } = d.size;
+    switch (d.kind) {
+      case "ball": return new T.SphereGeometry(1, 32, 20); case "tube": return new T.CylinderGeometry(.5, .5, 1, 32); case "cone": return new T.ConeGeometry(.5, 1, 32); case "ring": return new T.TorusGeometry(x, y, 16, 48); case "plane": return new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+      case "mesh": { const m = meshes[d.source], g = new T.BufferGeometry(); if (!m) { console.warn(`there is no mesh called ${d.source}`); return g } const p = []; for (const f of m.faces) for (const i of f) p.push(m.points[i].x, m.points[i].y, m.points[i].z); g.setAttribute("position", new T.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g }
+      default: return new T.BoxGeometry(1, 1, 1);
+    }
+  };
+  const drop = o => { scene.remove(o); o.traverse(k => { k.geometry?.dispose(); k.material?.dispose?.() }) };
+  const make = async d => {
+    const o = d.kind === "model" ? new T.Group() : new T.Mesh(shape(d), new T.MeshStandardMaterial()); o.userData.key = `${d.kind} ${d.source} ${d.kind === "ring" ? d.size.x + " " + d.size.y : ""}`; o.castShadow = o.receiveShadow = true; scene.add(o); things.set(d.id, o);
+    if (d.kind === "model") { models ??= import("three/addons/loaders/GLTFLoader.js").then(m => new m.GLTFLoader()); try { o.add((await (await models).loadAsync(d.source)).scene) } catch { console.warn(`${d.source} could not be loaded`) } } return o;
+  };
+  const size = () => { const w = c.clientWidth, h = c.clientHeight; if (view && (w !== view.w || h !== view.h)) { view.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); view.setSize(w, h, false); view.w = w; view.h = h; eye.aspect = w / h } return [w, h] };
+  const draw = s => {
+    if (!T) { wait = s; return } size(); scene.background = s.back ? new T.Color(s.back) : null; eye.position.copy(v(s.eye.at)); eye.fov = s.eye.wide; eye.updateProjectionMatrix(); eye.lookAt(v(s.eye.to));
+    s.lights.forEach((l, i) => { if (lights[i]?.userData.kind !== l.kind) { if (lights[i]) scene.remove(lights[i]); lights[i] = l.kind === "sun" ? new T.DirectionalLight() : l.kind === "lamp" ? new T.PointLight() : new T.AmbientLight(); lights[i].userData.kind = l.kind; if (l.kind === "sun") { lights[i].castShadow = true; Object.assign(lights[i].shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 200 }) } scene.add(lights[i]) } lights[i].color.set(l.color); lights[i].intensity = l.power; lights[i].position.copy(v(l.at)) });
+    while (lights.length > s.lights.length) scene.remove(lights.pop());
+    const now = new Set();
+    for (const d of s.things) {
+      now.add(d.id); let o = things.get(d.id); if (o && o.userData.key !== `${d.kind} ${d.source} ${d.kind === "ring" ? d.size.x + " " + d.size.y : ""}`) { drop(o); things.delete(d.id); o = null } if (!o) { make(d); o = things.get(d.id) }
+      o.position.copy(v(d.at)); o.quaternion.set(d.turn.x, d.turn.y, d.turn.z, d.turn.w); if (d.kind === "ball") o.scale.setScalar(d.size.x); else if (d.kind !== "ring") o.scale.copy(v(d.size));
+      if (o.material) { o.material.color.set(d.color); o.material.roughness = d.rough; o.material.metalness = d.metal; o.material.emissive.set(d.color).multiplyScalar(d.glow); o.material.opacity = d.clear; o.material.transparent = d.clear < 1 }
+    }
+    for (const [id, o] of things) if (!now.has(id)) { drop(o); things.delete(id) } view.render(scene, eye);
+  };
+  import("three").then(m => { T = m; view = new T.WebGLRenderer({ canvas: c, antialias: true }); view.shadowMap.enabled = true; scene = new T.Scene(); eye = new T.PerspectiveCamera(50, 1, .1, 2000); if (wait) draw(wait) }, () => root.dispatchEvent(new CustomEvent("zurvan-stop", { detail: "three.module.js is missing next to this page", bubbles: true })));
+  return { ...loop(c, input, size), draw };
+}
+/// One scene that does not change.
+export function still(root, scene) { const s = space(root, {}, () => s.draw(scene)); s.go() }

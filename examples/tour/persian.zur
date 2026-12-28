@@ -1,0 +1,11 @@
+// Persian is at home here: dates, numbers, words and money.
+fn main() {
+    let day = Date { year: 2026, month: 12, day: 29 }
+    let j = Jalali.of(day)
+    print("{j.weekday_name()} {Persian.to_persian("{j.day}")} {j.month_name()} {Persian.to_persian("{j.year}")}")
+    print(Persian.words(1405))
+    print(Persian.toman(1250000))
+    print(Persian.normalize("كتاب‌هاي علي"))
+    print("0912 345 6789 -> {Persian.mobile("0912 345 6789") ?? "?"}")
+    print("leap year 1408: {Jalali.is_leap(1408)}")
+}

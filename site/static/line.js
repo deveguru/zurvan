@@ -28,7 +28,7 @@ export async function line(canvas, faces) {
   const buf = g.createBuffer(), loc = g.getAttribLocation(p, "n"); g.bindBuffer(g.ARRAY_BUFFER, buf); g.enableVertexAttribArray(loc); g.vertexAttribPointer(loc, 1, g.FLOAT, false, 0, 0); g.uniform1i(u.from, 0); g.uniform1i(u.to, 1); g.uniform3f(u.ink, .965, .878, .71); g.uniform3f(u.gold, 1., .74, .25);
   g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); let turns = 0;
   const draw = () => {
-    const r = Math.min(devicePixelRatio || 1, 2), w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
+    const r = Math.min(devicePixelRatio || 1, 2), w = Math.round((s.box || canvas.clientWidth) * r), h = Math.round((s.box || canvas.clientHeight) * r); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
     // about four points between two rounds: fine enough for a face, wide enough to see the line
     const t = Math.round(Math.max(76, Math.min(150, s.reach / (r > 1.4 ? 3.5 : 4.1)))); if (t !== turns) { turns = t; count = Math.round(turns * turns * 13); const a = new Float32Array(count * 2); for (let i = 0; i < a.length; i++) a[i] = i; g.bufferData(g.ARRAY_BUFFER, a, g.STATIC_DRAW) }
     g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); g.uniform1f(u.count, count - 1); g.uniform1f(u.turns, turns); g.uniform1f(u.pen, s.pen); g.uniform1f(u.grown, s.grown); g.uniform1f(u.reach, s.reach * r); g.uniform2f(u.size, w, h); g.uniform2f(u.middle, s.x * r, s.y * r); g.uniform2f(u.touch, ...s.touch); g.uniform1f(u.push, s.push);

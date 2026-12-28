@@ -1,0 +1,22 @@
+// An agent with a tool and a limit. The model here is made up, so it costs nothing.
+/// Finds the price of a product in toman.
+tool fn price_of(name: str) -> i64 fails {
+    if name == "tea" { 120000 } else { fail "no product called {name}" }
+}
+agent Seller { model: "gpt-5-mini", system: "You sell tea.", tools: [price_of], budget: 5000 }
+
+struct Say { content: str? }
+fn reply(message: str) -> str { "\{\"choices\":[\{\"message\":{message}\}],\"usage\":\{\"total_tokens\":180\}\}" }
+fn model(question: str) -> str {
+    if question.contains("tool_call_id") { return reply(r#"{"role":"assistant","content":"One pack of tea is 120,000 toman."}"#) }
+    reply(r#"{"role":"assistant","content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"price_of","arguments":"{\"name\":\"tea\"}"}}]}"#)
+}
+
+fn main() fails {
+    provide Ai { chat: |q| model(q) } {
+        let r = Seller.talk([AiMsg.user("How much is tea?")])?
+        for m in r.history { print("{m.role}: {m.content ?? "(calls price_of)"}") }
+        print("steps {r.steps}, tokens {r.tokens} of 5000")
+    }
+}
+test "the price comes from the tool, not from the model" { assert price_of("tea")? == 120000 }

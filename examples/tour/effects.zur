@@ -1,0 +1,14 @@
+// A function says what it touches. A test hands it something else instead.
+fn greeting() -> str needs { Clock, Fs } {
+    let name = (Fs.read("name.txt") ?? "friend").trim()
+    let hour = Clock.now_ms() / 3600000 % 24
+    if hour < 12 { "Good morning, {name}" } else { "Good evening, {name}" }
+}
+fn at(hour: i64, name: str) -> str {
+    provide Clock { now_ms: || hour * 3600000 } {
+        provide Fs { read: |_| name } { greeting() }
+    }
+}
+fn main() { print(at(9, "Sara")); print(at(20, "Dara")) }
+test "morning" { assert at(9, "Sara\n") == "Good morning, Sara" }
+test "evening" { assert at(20, "Dara") == "Good evening, Dara" }

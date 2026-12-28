@@ -4,7 +4,7 @@
 
 «آماده» یعنی آزمون سبز دارد، نه اینکه همهٔ امکانات کتابخانهٔ اصلی را دارد.
 
-از ۱۱۳ مورد: **۶۷ آماده**، ۲۴ بخشی، ۲۲ در نقشه.
+از ۱۱۳ مورد: **۶۷ آماده**، ۲۵ بخشی، ۲۱ در نقشه.
 
 ## هوش مصنوعی
 
@@ -45,7 +45,7 @@
 | cors / helmet | هدرهای امنیتی | `Response.share`، `Response.guard` | آماده |
 | express-rate-limit | محدودیت نرخ | `Limit` | آماده |
 | multer | بارگذاری فایل | `Request.sent`، `Upload` | آماده |
-| socket.io / ws | ارتباط زنده |  | در نقشه |
+| socket.io / ws | ارتباط زنده | `Response.socket`، `Response.events`، `Topic` (از نسخهٔ بعد) | بخشی |
 | feedparser | خوراک RSS | `Feed` | آماده |
 | sitemap | نقشهٔ سایت | `Sitemap` | آماده |
 | validator.js | بررسی ایمیل و نشانی | `Check` | آماده |

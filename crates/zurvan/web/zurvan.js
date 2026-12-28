@@ -48,8 +48,9 @@ function inside(old, now) {
 }
 
 const get = async u => { const r = await fetch(new URL(u, import.meta.url)); if (!r.ok) throw new Error(`${u}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()) };
-export async function start(root) {
-  const [app, runtime, head] = await Promise.all([get("./app.wasm"), get("./runtime.wasm"), get("./app.json")]);
+/// `given`: the three files, when the page has them already.
+export async function start(root, given) {
+  const [app, runtime, head] = given ?? await Promise.all([get("./app.wasm"), get("./runtime.wasm"), get("./app.json")]);
   let p, stage = null, sound = null;
   const later = e => queueMicrotask(() => p.event(e));
   const event = (kind, id, value = "", key = "", x = 0, y = 0) => ({ kind, id, value: String(value), key, x, y });

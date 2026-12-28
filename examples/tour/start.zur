@@ -1,0 +1,14 @@
+// Change anything and press Run. The compiler is inside this page.
+struct Tea { name: str, price: i64 }
+enum Order { Cup(i64), Box, Nothing }
+
+fn cost(t: Tea, o: Order) -> i64 {
+    match o { Cup(n) => t.price * n, Box => t.price * 20, Nothing => 0 }
+}
+
+fn main() {
+    let teas = [Tea { name: "Lahijan", price: 90 }, Tea { name: "Earl Grey", price: 120 }]
+    for t in teas { print("{t.name}: 3 cups {cost(t, Cup(3))}, a box {cost(t, Box)}") }
+    let cheap = teas.filter(|t| t.price < 100).map(|t| t.name)
+    print("cheap: {cheap}")
+}

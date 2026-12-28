@@ -15,11 +15,11 @@ const QUIET: Duration = Duration::from_secs(15);
 pub const MESSAGE: usize = 1 << 20;
 
 /// The tasks behind answers that go on, by the channel they write to.
-struct Feed { stop: Arc<Stop>, doors: Vec<i64>, taken: bool }
+struct Feed { stop: Arc<Stop>, doors: Vec<i64>, taken: bool, /** the work ended before the server came for it: what it wrote still waits in the channel */ over: bool }
 static FEEDS: LazyLock<Mutex<HashMap<i64, Feed>>> = LazyLock::new(Default::default);
 /// The server's hold on such a task. When it is dropped the channels close, and the task has a moment to say goodbye.
 pub struct Hold { id: i64, stop: Arc<Stop>, doors: Vec<i64> }
-pub fn hold(id: &str) -> Option<Hold> { let id = id.parse().ok()?; let mut g = FEEDS.lock().unwrap(); let f = g.get_mut(&id).filter(|f| !f.taken)?; f.taken = true; Some(Hold { id, stop: f.stop.clone(), doors: f.doors.clone() }) }
+pub fn hold(id: &str) -> Option<Hold> { let id = id.parse().ok()?; let mut g = FEEDS.lock().unwrap(); let f = g.get_mut(&id).filter(|f| !f.taken)?; f.taken = true; let h = Hold { id, stop: f.stop.clone(), doors: f.doors.clone() }; if f.over { g.remove(&id); } Some(h) }
 impl Drop for Hold {
     fn drop(&mut self) {
         for d in &self.doors { task::shut(*d, true) } let (id, stop) = (self.id, self.stop.clone());
@@ -62,10 +62,10 @@ fn id(v: u64) -> i64 { fields(v)[0] as i64 }
 pub const TABLE: &[(&str, F)] = &[
     // the work, and the channels that end with it; the first one is the answer
     ("live_", |c, a| {
-        let doors: Vec<i64> = items(a[1]).iter().map(|x| id(*x)).collect(); let (key, stop, p) = (doors[0], Arc::new(Stop::default()), c.pack(a[0])); FEEDS.lock().unwrap().insert(key, Feed { stop: stop.clone(), doors: doors.clone(), taken: false }); let s = stop.clone();
-        let ok = task::launch(task::loaded(c), c.capture.is_some(), task::provided(c), stop, Box::new(move |c, r| match r { None => { let f = c.h.unpack(&p); Some((tag(f) as u32, vec![f])) } Some(_) => { if c.trap != 0 && !c.cancelled() { cgi::log(&format!("a live answer stopped at {}: {}", c.place(), c.msg)) } FEEDS.lock().unwrap().remove(&key); for d in &doors { task::shut(*d, false) } None } }));
+        let doors: Vec<i64> = items(a[1]).iter().map(|x| id(*x)).collect(); let (key, stop, p) = (doors[0], Arc::new(Stop::default()), c.pack(a[0])); FEEDS.lock().unwrap().insert(key, Feed { stop: stop.clone(), doors: doors.clone(), taken: false, over: false }); let s = stop.clone();
+        let ok = task::launch(task::loaded(c), c.capture.is_some(), task::provided(c), stop, Box::new(move |c, r| match r { None => { let f = c.h.unpack(&p); Some((tag(f) as u32, vec![f])) } Some(_) => { if c.trap != 0 && !c.cancelled() { cgi::log(&format!("a live answer stopped at {}: {}", c.place(), c.msg)) } { let mut g = FEEDS.lock().unwrap(); if let Some(f) = g.get_mut(&key) { if f.taken { g.remove(&key); } else { f.over = true } } } for d in &doors { task::shut(*d, false) } None } }));
         if !ok { FEEDS.lock().unwrap().remove(&key); return c.fail("this system does not allow another thread") }
-        RT.spawn(async move { sleep(LIES).await; if FEEDS.lock().unwrap().get(&key).is_some_and(|f| !f.taken) { s.set() } }); 0
+        RT.spawn(async move { sleep(LIES).await; let left = { let mut g = FEEDS.lock().unwrap(); match g.get(&key) { Some(f) if !f.taken => if f.over { g.remove(&key) } else { s.set(); None }, _ => None } }; if let Some(f) = left { for d in f.doors { task::shut(d, true) } } }); 0
     }),
     ("Topic.join", |c, a| { let (i, d) = task::open(64); let mut g = TOPICS.lock().unwrap(); g.entry(text(a[0]).into()).or_insert(Topic { doors: vec![] }).doors.push(d); c.rec(0, 0, &[i as u64]) }),
     // whoever is 64 messages behind has left without saying so

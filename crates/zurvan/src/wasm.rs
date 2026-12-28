@@ -1,6 +1,6 @@
 //! The same register code for the browser: one WebAssembly module with the functions of the program. The runtime is a
 //! second module; both share one memory. Numbers, lists and fields are handled right here, everything else asks the runtime.
-use crate::{ast::Op, ir::*, opt::Shape, rt::IK, x64::NONE};
+use crate::{ast::Op, ir::*, opt::{NONE, Shape}, rt::IK};
 use zurvan_core::{O_CAP, O_FIELDS, O_LEN, O_PTR, O_TAG, ek, width};
 
 fn leb(o: &mut Vec<u8>, mut v: u64) { loop { let b = (v & 127) as u8; v >>= 7; if v == 0 { return o.push(b) } o.push(b | 128) } }

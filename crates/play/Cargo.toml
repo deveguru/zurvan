@@ -1,0 +1,13 @@
+[package]
+name = "zurvan-play"
+version = "0.5.2"
+edition = "2024"
+authors = ["Guru DragonBlood"]
+description = "The Zurvan compiler inside a web page"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zurvan = { path = "../zurvan", default-features = false }
+

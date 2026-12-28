@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/zurvan", "crates/page"]
+members = ["crates/core", "crates/zurvan", "crates/page", "crates/play"]
 default-members = ["crates/core", "crates/zurvan"]
 exclude = ["tools"]
 resolver = "3"

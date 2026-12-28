@@ -1,5 +1,5 @@
 //! Services that reach the outside world: AI, HTTP, the database and the web server.
-use crate::{cgi, rt::*, run::Loaded};
+use crate::{cgi, native::decode, rt::*, run::Loaded};
 use std::{cell::RefCell, collections::HashMap, io::Write, sync::{LazyLock, Mutex}, time::Duration};
 
 pub static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(WEB_STACK).max_blocking_threads(std::env::var("ZURVAN_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(64)).enable_all().build().expect("async runtime"));
@@ -84,7 +84,6 @@ pub static PENDING: Mutex<Option<cgi::Cgi>> = Mutex::new(None);
 struct Req { method: String, path: String, query: String, headers: Pairs, body: String }
 /// A body that is no text travels as base64, with the header `%bytes`, which nobody can send from outside.
 fn body(b: Vec<u8>, h: &mut Pairs) -> String { h.retain(|h| !h.0.starts_with('%')); String::from_utf8(b).unwrap_or_else(|e| { h.push(("%bytes".into(), "1".into())); crate::native::b64(e.as_bytes()) }) }
-pub fn decode(s: &str, plus: bool) -> String { let b = s.as_bytes(); let (mut o, mut i) = (vec![], 0); while i < b.len() { match b[i] { b'%' if i + 2 < b.len() && s.is_char_boundary(i + 1) && s.is_char_boundary(i + 3) && u8::from_str_radix(&s[i + 1..i + 3], 16).is_ok() => { o.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap()); i += 2 } b'+' if plus => o.push(b' '), x => o.push(x) } i += 1 } String::from_utf8_lossy(&o).into_owned() }
 /// One request on its own memory: a mistake in it ends only this request.
 fn answer(l: &Loaded, f: u32, r: Req) -> (u16, Pairs, Vec<u8>) {
     let mut c = l.ctx(); c.stack(if cgi::is_cgi() { 1 << 20 } else { WEB_STACK - (64 << 10) }); let q: Pairs = r.query.split('&').filter(|x| !x.is_empty()).map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (decode(k, true), decode(v, true)) }).collect();

@@ -1,17 +1,29 @@
 [package]
 name = "zurvan"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 authors = ["Guru DragonBlood"]
 description = "The Zurvan programming language"
 repository = "https://github.com/deveguru/zurvan"
 homepage = "https://zurvan.guru"
 
+[features]
+default = ["patterns"]
+# `Regex`: the runtime for pages also exists without it, because it is most of its size
+patterns = ["dep:regex"]
+
 [dependencies]
 zurvan-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.11"
+regex = { version = "1", optional = true }
+hmac = "0.13"
+flate2 = "1"
+md-5 = "0.11"
+base64 = "0.23"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -19,12 +31,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "rus
 rusqlite = { version = "0.44", features = ["bundled"] }
 mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
 mimalloc = { version = "0.1", default-features = false }
-regex = "1"
 argon2 = "0.6"
-hmac = "0.13"
-flate2 = "1"
-md-5 = "0.11"
-base64 = "0.23"
 getrandom = "0.4"
 ring = "0.17"
 

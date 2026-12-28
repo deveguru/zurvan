@@ -1,4 +1,4 @@
-"""Random programs: both engines must agree on every result, message and printed line, and free all memory. usage: fuzz.py [zurvan] [programs] [seed]. It also runs everything again without the shortcuts of the fast engine"""
+"""Random programs: both engines must agree on every result, message and printed line, and free all memory. usage: fuzz.py [zurvan] [programs] [seed] [file to write]. It also runs everything again without the shortcuts of the fast engine"""
 import json,os,random,subprocess,sys,tempfile
 Z=sys.argv[1] if len(sys.argv)>1 else 'E:/Zurvan/target/win/debug/zurvan.exe'; N=int(sys.argv[2]) if len(sys.argv)>2 else 300; seed=int(sys.argv[3]) if len(sys.argv)>3 else 1
 R=random.Random(seed); K=['i8','i16','i32','i64','u8','u16','u32','u64']
@@ -35,10 +35,19 @@ def st(d,v):
     s=[n for n,t in v if t=='str']
     if d<=0 or R.random()<.4: return R.choice(s+['"a"','"é"','""'])
     return R.choice([f'({st(d-1,v)} + {st(d-1,v)})',f'"{{{num(R.choice(K),d-1,v)}}}"',f'(if {cond(d-1,v)} {{ {st(d-1,v)} }} else {{ {st(d-1,v)} }})',f'(l.get({num("i64",0,v)} % 4) ?? {st(d-1,v)})',f'l[{num("i64",0,v)} % 3]'])
+def rec(v): return R.choice(['q','q',f'qs[{num("i64",0,v)} % 3]',f'Q {{ n: {num("i64",1,v)}, s: {st(1,v)}, l: l }}',f'(pick(qs, {num("i64",0,v)} % 4) ?? q)',f'made({num("i64",0,v)}, {st(0,v)})',f'(if {cond(1,v)} {{ q }} else {{ qs[1] }})'])
+def var(v): return R.choice(['Zero',f'One({num("i64",1,v)})',f'Two({st(1,v)}, {rec(v)})','e'])
+def fields(v):
+    # records, variants, functions that change what they get, closures, lists of decimal numbers
+    k=lambda:f'{num("i64",0,v)} % {R.choice([2,3,3,4])}'; o=R.choice(['q',f'qs[{k()}]'])
+    return R.choice([f'{o}.n = {num("i64",1,v)}',f'{o}.s += {st(1,v)}',f'{o}.l.push({st(1,v)})',f'grow(mut {o}, {st(0,v)})',f'{o} = {rec(v)}',f'let kept = {rec(v)}; {o}.l.push("k"); {o}.n = wrap_sub({o}.n, kept.n); print(kept)',f'e = {var(v)}',f'q.n = kind({var(v)})',
+        f'q.n = twice(|x| wrap_add(wrap_mul(x, 3), q.n), {num("i64",0,v)})',f'let more = |x: i64| Q {{ n: wrap_add(x, qs[0].n), s: q.s, l: qs[1].l }}; qs[{k()}] = more({num("i64",0,v)})',f'match pick(qs, {k()}) {{ Some(x) if x.n > 0 => {{ q = x }}, Some(x) => {{ qs[0].s = x.s }}, None => {{ q.s = "none" }} }}',
+        f'blend(mut fs, gs, {fl(1,v)}, {k()})','gs = fs',f'fs[{num("i64",0,v)} % 8] = {fl(1,v)}',f'q.n = shift(mut qs, {k()})',f'for x in qs {{ if x.l.len() < 30 {{ q.l = x.l; qs[0].l.push(x.s) }} }}',f'if q.l.len() > 60 {{ q.l = q.l.slice(0, 3) }}',f'var w = q; for i in 0..{R.randint(0,5)} {{ w.n = wrap_add(w.n, i); w.l.push("w"); if w.n % 3 == 0 {{ q = w }} }}; print(w)',f'print("{{total(qs)}} {{q}} {{e}} {{fs}}")'])
 def body(d,v,ind,loop):
     v=list(v); o=[]
     for _ in range(R.randint(1,4)):
         c=R.random(); n=f'v{len(v)}_{R.randint(0,999)}'; k=R.choice(K); w=[x for x,t in v if t==k and x.startswith('v')]; p='    '*ind
+        if R.random()<.3: o.append(p+fields(v)); continue
         if c<.25: o.append(f'{p}var {n}: {k} = {num(k,2,v)}'); v.append((n,k))
         elif c<.35: o.append(f'{p}var {n} = {st(2,v)}'); v.append((n,'str'))
         elif c<.45 and w: o.append(f'{p}{R.choice(w)} {R.choice(["=","+=","-=","*="])} {num(k,2,v)}')
@@ -55,10 +64,21 @@ def body(d,v,ind,loop):
         elif c<.94: o.append(f'{p}if {cond(1,v)} {{ return {st(1,v)} }}')
         else: o.append(f'{p}print("{{{num(k,2,v)}}} {{l}}")')
     return '\n'.join(o)
-src=[f'fn id_{k}(x: {k}) -> {k} {{ x }}' for k in K]+['fn id_f(x: f64) -> f64 { x }']
+src=[f'fn id_{k}(x: {k}) -> {k} {{ x }}' for k in K]+['''fn id_f(x: f64) -> f64 { x }
+struct Q { n: i64, s: str, l: List<str> }
+enum E { Zero, One(i64), Two(str, Q) }
+fn made(n: i64, s: str) -> Q { Q { n, s, l: [s] } }
+fn grow(mut q: Q, x: str) { q.l.push(x); q.n = wrap_add(q.n, 1); if q.l.len() > 50 { q = made(0, x) } }
+fn pick(l: List<Q>, i: i64) -> Q? { if i == 1 { return None }; l.get(i) }
+fn kind(e: E) -> i64 { match e { Zero => 0, One(n) => wrap_add(n, 1), Two(s, q) => wrap_add(q.n, s.len() + q.l.len()) } }
+fn twice(f: fn(i64) -> i64, x: i64) -> i64 { f(f(x)) }
+fn blend(mut a: List<f64>, b: List<f64>, k: f64, at: i64) { for i in 0..b.len() { a[i + at] = a[i + at] * k + b[i] }; for i in 0..a.len() { a[i] = a[i] / 2.0 - k } }
+fn shift(mut l: List<Q>, i: i64) -> i64 { let old = l[i]; for k in 0..l.len() { l[k].n = wrap_add(l[k].n, old.n); if k == i { l[k].s += "s" } }; old.n }
+fn total(l: List<Q>) -> i64 { var t = 0; for q in l { t = wrap_add(t, q.n); for s in q.l { t = wrap_add(t, s.len()) } }; t }''']
 for i in range(N):
     a=[('a','i64'),('b',R.choice(K)),('s','str')]; ls='\n'.join(f'    var {k}s: List<{k}> = [{lit(k)}, {lit(k)}, {lit(k)}]' for k in K)
-    src.append(f'fn go{i}(a: i64, b: {a[1][1]}, s: str) -> str {{\n    var l = ["x", s, "z"]\n    var m: Map<str, List<str>> = [:]\n    var im: Map<i64, i64> = [:]\n{ls}\n{body(2,a,1,False)}\n    "{{l}} {{m}} {{im}} {{i8s}} {{u16s}} {{i32s}} {{{num("i64",2,a)}}}"\n}}\ntest "f{i}" (a: i64 in -9..9, b: {a[1][1]}, s: str) {{ print(go{i}(a, b, s)) }}')
+    src.append(f'fn go{i}(a: i64, b: {a[1][1]}, s: str) -> str {{\n    var l = ["x", s, "z"]\n    var m: Map<str, List<str>> = [:]\n    var im: Map<i64, i64> = [:]\n    var q = made(a, s)\n    var qs = [q, made(1, "b"), Q {{ n: -a, s: "", l: l }}]\n    var e = One(a)\n    var fs = [0.5, 1.5, -2.0, 4.0, 0.0, 8.25, 1.0, 3.0, -1.0, 2.0, 7.0]\n    var gs = fs.slice(0, 8)\n{ls}\n{body(2,a,1,False)}\n    "{{l}} {{m}} {{im}} {{i8s}} {{u16s}} {{i32s}} {{q}} {{qs}} {{e}} {{fs}} {{{num("i64",2,a)}}}"\n}}\ntest "f{i}" (a: i64 in -9..9, b: {a[1][1]}, s: str) {{ print(go{i}(a, b, s)) }}')
+if len(sys.argv)>4: open(sys.argv[4],'w',encoding='utf8').write('\n'.join(src)); sys.exit(0) # only write the program
 f=tempfile.NamedTemporaryFile('w',suffix='.zur',delete=False,encoding='utf8'); f.write('\n'.join(src)); f.close()
 def go(w): r=subprocess.run([Z,'test','--both','--json','--runs','12','--no-cache',f.name],capture_output=True,text=True,encoding='utf8',env=dict(os.environ,ZURVAN_WITHOUT=w)); return r
 from concurrent.futures import ThreadPoolExecutor

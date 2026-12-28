@@ -100,7 +100,7 @@ impl Ps {
     }
     fn plain(&mut self, what: &str) -> P<String> {
         match self.cur().clone() {
-            T::Str(p) => { let mut s = String::new(); for x in &p { match x { Part::Lit(l) => s.push_str(l), Part::Ex(t) => { s.push('{'); for k in t { if let T::Id(i) = &k.t { s.push_str(i) } } s.push('}') } } } self.adv(); Ok(s) }
+            T::Str(p) => { let mut s = String::new(); for x in &p { match x { Part::Lit(l) => s.push_str(l), Part::Ex(t) => { s.push('{'); for k in t { match &k.t { T::Id(i) => s.push_str(i), T::P(x) => s.push_str(x), _ => {} } } s.push('}') } } } self.adv(); Ok(s) }
             _ => err("syntax", self.sp(), format!("expected {what}, found {}", self.show())),
         }
     }

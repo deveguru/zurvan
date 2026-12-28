@@ -10,6 +10,7 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
       --only TEXT  --runs N  --seed N  --no-cache  --both (compare both engines)
   zurvan build [PATH] -o FILE  make one program file that needs nothing else
       --target linux|windows   also from the other system
+      --target web             a page: -o is the folder
   zurvan deploy [PATH] --to NAME   put it on a cPanel host (~/.zurvan/hosts.json)
   zurvan fmt [PATH]            tidy the code (--check: only look)
   zurvan update                get the newest version (--check: only look)
@@ -21,7 +22,7 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
   PATH is a .zur file or a folder; without it, the current folder.";
 /// The program file for `target`: the matching runtime with the machine code at its end.
 fn pack(p: IProg, target: &str) -> Vec<u8> {
-    let me = std::env::current_exe().unwrap(); let own = if cfg!(windows) { "windows" } else { "linux" }; let base = if target == own { me.clone() } else { match target { "linux" => me.with_file_name("zurvan-linux-x64"), "windows" => me.with_file_name("zurvan-windows-x64.exe"), _ => die(format!("unknown target `{target}`: linux or windows")) } };
+    let me = std::env::current_exe().unwrap(); let own = if cfg!(windows) { "windows" } else { "linux" }; let base = if target == own { me.clone() } else { match target { "linux" => me.with_file_name("zurvan-linux-x64"), "windows" => me.with_file_name("zurvan-windows-x64.exe"), _ => die(format!("unknown target `{target}`: linux, windows or web")) } };
     let b = std::fs::read(&base).unwrap_or_else(|_| die(format!("{} is missing; it comes with the full download", base.display()))); image::write(b, p).unwrap_or_else(|e| die(e))
 }
 fn die(m: String) -> ! { eprintln!("error: {m}"); exit(2) }
@@ -51,7 +52,9 @@ fn main() {
             exit((bad > 0) as i32)
         }
         "build" => {
-            let out = flag("-o", true); let target = flag("--target", true).unwrap_or(if cfg!(windows) { "windows".into() } else { "linux".into() }); let src = a.first().map_or(".".to_string(), |s| s.clone()); let p = load(&src); if p.main.is_none() { die("there is no `fn main()`".into()) }
+            let out = flag("-o", true); let target = flag("--target", true).unwrap_or(if cfg!(windows) { "windows".into() } else { "linux".into() }); let tests = flag("--tests", false).is_some(); let src = a.first().map_or(".".to_string(), |s| s.clone()); let p = load(&src);
+            if target == "web" { let d = PathBuf::from(out.unwrap_or("web".into())); let t = Path::new(&src).canonicalize().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or("app".into()); if p.main.is_none() && !tests { die("there is no `fn main()`".into()) } let (n, z) = zurvan::page::write(p, &d, &t, tests).unwrap_or_else(|e| die(e)); println!("{} ({:.0} KB, packed {:.0} KB)", d.join("index.html").display(), n as f64 / 1e3, z as f64 / 1e3); return }
+            if p.main.is_none() { die("there is no `fn main()`".into()) }
             let b = pack(p, &target);
             let mut o = PathBuf::from(out.unwrap_or_else(|| Path::new(&src).file_stem().map_or("app".into(), |s| s.to_string_lossy().into_owned()))); if target == "windows" && o.extension().is_none() { o.set_extension("exe"); }
             std::fs::File::create(&o).and_then(|mut f| f.write_all(&b)).unwrap_or_else(|e| die(format!("{}: {e}", o.display()))); #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions(&o, std::fs::Permissions::from_mode(0o755)); }

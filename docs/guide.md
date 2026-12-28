@@ -4,7 +4,7 @@ For people and for coding agents. Every block below is checked by `tests/guide.p
 
 ## Run
 
-`zurvan new shop`, `zurvan run`, `zurvan check --json`, `zurvan test`, `zurvan build -o shop --target linux`.
+`zurvan new shop`, `zurvan run`, `zurvan check --json`, `zurvan test`, `zurvan build -o shop --target linux`. `zurvan show FILE FUNCTION` prints what the compiler makes of a function.
 `zurvan guide lists` shows the parts of this page about a word. All `.zur` files of a folder are one program; there are no imports. A new line ends a statement.
 
 ## Basics
@@ -123,6 +123,53 @@ Tasks share nothing; values are copied in and out. `Channel.select([a, b])` take
 { "myhost": { "server": "example.com", "user": "me", "token": "...", "folder": "public_html/shop", "url": "https://example.com/shop/", "env": { "ZURVAN_DB": "mysql://..." } } }
 ```
 
+## Pages, forms and files
+
+`El` builds a page and makes every text safe. `Form` shows the questions and checks the answers with the same rules.
+
+```zur
+fn sign_up() -> Form { Form { fields: [Field.of("name", "Name", "text"), Field.of("age", "Age", "number").from(18.0).to(120.0)] } }
+fn page(body: List<El>) -> Html { Site.of("en", "Sign up").page(body) }
+route GET "/" () -> Html { page([El.of("h1").say("Hello"), sign_up().show("/", "Send", "", [:], [:])]) }
+route POST "/" (req: Request) -> Html {
+    let bad = sign_up().check(req.form())
+    page(if bad.is_empty() { [El.of("p").say("Welcome!")] } else { [sign_up().show("/", "Send", "", req.form(), bad)] })
+}
+route GET "/static/{path...}" (req: Request, path: str) -> Response needs { Fs } { Site.file(req, "static", path) }
+route POST "/photo" (req: Request) -> str fails { let sent = req.sent()?; "{sent.files.len()} file(s)" }
+```
+
+`Csrf` protects forms, `Response.guard` sets safe headers, `Migrate.run` brings the database to its newest form, `Jobs` keeps work that must not get lost.
+
+## In the browser
+
+`zurvan build app --target web -o out` makes a page: the program runs in the browser as WebAssembly. State goes in, a new state comes out; both functions are plain, so tests need no browser.
+
+```zur
+fn view(n: i64) -> El { El.of("p").say("{n} ").add(El.of("button").on("click", "more").say("+")) }
+fn change(n: i64, e: Event) -> i64 { if e.id == "more" { n + 1 } else { n } }
+fn main() { App.run(0, view, change) }
+test "one more" { assert change(1, Event { kind: "click", id: "more", value: "", key: "", x: 0.0, y: 0.0 }) == 2 }
+```
+
+`Browser` keeps values, fetches addresses, sets timers and plays tones. `Stage.run(start, step, draw)` is a flat game, `Three.run(start, meshes, step, scene)` one in space. Open the folder through a web server, not as a file.
+
+## Data and learning
+
+```zur
+fn main() {
+    var rng = Rng.of(1)
+    let x = (0).until(100).map(|i| [f64(i % 10), f64(i / 10)])
+    let y = x.map(|r| if r[0] + r[1] > 9.0 { 1.0 } else { 0.0 })
+    let s = Ml.split(x, y, 0.2, mut rng)
+    let tree = Tree.learn(s.train_x, s.train_y, TreePlan { classes: 2, depth: 6, smallest: 1, features: 0 }, mut rng)
+    print(Judge.accuracy(s.test_y, s.test_x.map(|r| tree.guess(r))) > 0.6)
+    print(Solve.root(|v| v * v - 2.0, 0.0, 2.0) ?? 0.0)
+}
+```
+
+`Rng` repeats: the same start gives the same numbers on every computer.
+
 ## Libraries
 
-No installation: `Csv Html Markdown Template Text Regex Table Stats Matrix Vector Decimal Math Geo Date DateTime Jalali Cron Set Queue Heap Graph Cache Jwt Session Limit Password Hash Bytes Check Feed Sitemap Page Uuid Url Args Settings Log Retry Version Media Wav Persian OpenAi Anthropic Rag Flow`. See [libraries.md](libraries.md) and the sources in `crates/zurvan/src/lib/`.
+No installation: `Csv Html Markdown Template Text Regex Table Stats Matrix Vector Decimal Math Geo Date DateTime Jalali Cron Set Queue Heap Graph Cache Jwt Session Limit Password Hash Bytes Check Feed Sitemap Page Uuid Url Args Settings Log Retry Version Media Wav Persian OpenAi Anthropic Rag Flow Rng Complex Fft Solve Curve Poly Dist Hypothesis Ml Judge Scale Linear Logistic Knn KMeans Tree Forest Boost Net Bayes Pca Data Yaml Toml Xml Zip Xlsx Qr El Css Form Site Csrf Upload Seo Lang Pwa Migrate Jobs Mail Vec2 Vec3 Turn World Grid Noise Ease Mesh App Browser Stage Three`. See [libraries.md](libraries.md) and the sources in `crates/zurvan/src/lib/`.

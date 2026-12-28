@@ -6,6 +6,9 @@ fn src(f: &Files, sp: Span) -> String { f.0[sp.f as usize].1[sp.s as usize..sp.e
 fn needs(n: &BTreeSet<String>) -> String { if n.is_empty() { String::new() } else { format!(" needs {{ {} }}", n.iter().cloned().collect::<Vec<_>>().join(", ")) } }
 fn quote(s: &str) -> String { serde_json::to_string(s).unwrap().replace('{', "\\{").replace('}', "\\}") }
 
+/// A route that takes `body` wants text; files come through `req: Request`.
+const TEXT: &str = "if r_.headers.has(\"%bytes\") { return Response.error(415, \"the body must be UTF-8 text\") }\n";
+
 pub fn expand(items: Vec<(Item, bool)>, files: &mut Files) -> Res<Vec<(Item, bool)>> {
     let (mut out, mut made, mut tools, mut routes, mut all) = (vec![], String::new(), HashMap::new(), String::new(), BTreeSet::new());
     for (i, _) in &items { if let Item::Fn(f) = i { if f.tool {
@@ -31,7 +34,7 @@ pub fn expand(items: Vec<(Item, bool)>, files: &mut Files) -> Res<Vec<(Item, boo
                 for p in &f.ps {
                     let t = src(files, p.ty.sp); let n = &p.name; args.push(n.clone()); let inpath = path.contains(&format!("{{{n}}}")) || path.ends_with(&format!("{{{n}...}}"));
                     let bad = "return Response.error(400,"; let from = if inpath { format!("p_[\"{n}\"]") } else { format!("(r_.query.get(\"{n}\") ?? {{ {bad} \"`{n}` is missing\") }})") };
-                    let _ = match (t.as_str(), n.as_str()) { ("Request", _) => writeln!(take, "let {n} = r_"), (_, "body") if t != "str" => writeln!(take, "let body: {t} = Json.decode(r_.body) catch e {{ {bad} e.message) }}"), ("str", "body") => writeln!(take, "let body = r_.body"), ("str", _) => writeln!(take, "let {n} = {from}"), ("str?", _) => writeln!(take, "let {n} = r_.query.get(\"{n}\")"),
+                    let _ = match (t.as_str(), n.as_str()) { ("Request", _) => writeln!(take, "let {n} = r_"), (_, "body") if t != "str" => writeln!(take, "{TEXT}let body: {t} = Json.decode(r_.body) catch e {{ {bad} e.message) }}"), ("str", "body") => writeln!(take, "{TEXT}let body = r_.body"), ("str", _) => writeln!(take, "let {n} = {from}"), ("str?", _) => writeln!(take, "let {n} = r_.query.get(\"{n}\")"),
                         ("i64", _) => writeln!(take, "let {n} = {from}.to_i64() ?? {{ {bad} \"`{n}` is not a whole number\") }}"), ("f64", _) => writeln!(take, "let {n} = {from}.to_f64() ?? {{ {bad} \"`{n}` is not a number\") }}"), _ => return errh("route", p.sp, format!("`{n}` cannot be read from a request as `{t}`"), "path and query values are `str`, `i64`, `f64` or `str?`; JSON goes into `body: YourStruct`; everything is in `req: Request`") };
                 }
                 for part in path.split('/') { if let Some(n) = part.strip_prefix('{').and_then(|x| x.strip_suffix('}')) { let n = n.strip_suffix("...").unwrap_or(n); if !f.ps.iter().any(|p| p.name == n) { return errh("route", f.sp, format!("the path has `{{{n}}}`, but the route does not take it"), format!("`({n}: str)`")) } } }

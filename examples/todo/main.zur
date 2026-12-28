@@ -1,0 +1,40 @@
+// A whole app in the browser: zurvan build examples/todo --target web -o out
+struct Item { id: i64, text: str, done: bool }
+struct Todo { next: i64, typed: str, tasks: List<Item> }
+
+fn view(s: Todo) -> El {
+    let left = s.tasks.filter(|t| !t.done).len()
+    El.of("main").add(El.of("h1").say("To do"))
+        .add(El.of("form").on("submit", "add").add(El.of("input").id("new").set("name", "text").set("placeholder", "What next?").set("value", s.typed).on("input", "typed")).add(El.of("button").say("Add")))
+        .add(El.of("ul").all(s.tasks.map(|t| {
+            let box = El.of("input").set("type", "checkbox").on("change", "done-{t.id}")
+            El.of("li").id("task-{t.id}").add(if t.done { box.set("checked", "") } else { box }).say(" {t.text} ").add(El.of("button").on("click", "drop-{t.id}").say("remove"))
+        })))
+        .add(El.of("p").say(if left == 1 { "1 thing left" } else { "{left} things left" }))
+}
+fn change(s: Todo, e: Event) -> Todo {
+    var s = s
+    let part = e.id.split("-")
+    let id = (part.get(1) ?? "").to_i64() ?? -1
+    match part[0] {
+        "typed" => { s.typed = e.value }
+        "add" => { if !s.typed.trim().is_empty() { s.tasks.push(Item { id: s.next, text: s.typed.trim(), done: false }); s.next += 1; s.typed = "" } }
+        "done" => { for i in 0..s.tasks.len() { if s.tasks[i].id == id { s.tasks[i].done = !e.value.is_empty() } } }
+        "drop" => { s.tasks = s.tasks.filter(|t| t.id != id) }
+        _ => {}
+    }
+    s
+}
+fn empty() -> Todo { Todo { next: 1, typed: "", tasks: [] } }
+fn saved() -> Todo needs { Browser } { let t = Browser.load("todo") ?? return empty(); Json.decode(t) catch _ { empty() } }
+fn main() needs { Browser } { App.run(saved(), view, |s, e| { let n = change(s, e); Browser.keep("todo", Json.encode(n)); n }) }
+
+fn did(kind: str, id: str, value: str) -> Event { Event { kind, id, value, key: "", x: 0.0, y: 0.0 } }
+test "adding, finishing and removing" {
+    var s = empty()
+    for e in [did("input", "typed", " milk "), did("submit", "add", ""), did("input", "typed", "bread"), did("submit", "add", ""), did("submit", "add", ""), did("change", "done-1", "true")] { s = change(s, e) }
+    assert s.tasks == [Item { id: 1, text: "milk", done: true }, Item { id: 2, text: "bread", done: false }] && s.typed == ""
+    assert view(s).html().contains("1 thing left")
+    assert change(s, did("click", "drop-1", "")).tasks.len() == 1
+}
+test "a visitor cannot put code into the page" { assert !view(Todo { next: 2, typed: "", tasks: [Item { id: 1, text: "<script>x</script>", done: false }] }).html().contains("<script>") }

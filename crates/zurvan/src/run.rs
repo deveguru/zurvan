@@ -1,10 +1,10 @@
 //! Loading a project, running it on an engine, and the test runner.
-use crate::{ast::Item, check, diag::*, exec, ir::*, lex, lower, opt, parse, rt::*, vm, x64};
+use crate::{ast::Item, check, diag::*, exec, ir::*, lex, lower, opt, parse, rt::*, testing::{TestResult, run_test}, vm, x64};
 use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}};
 
 macro_rules! libs { ($($n:literal)*) => { &[("std", include_str!("prelude.zur")), $(($n, include_str!(concat!("lib/", $n, ".zur")))),*] } }
 /// The standard library, written in Zurvan. The first file is always there, the others when a program uses one of their names.
-pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats" "site" "game"];
+pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats" "site" "game" "browser"];
 /// Names that a library file declares: types first, then everything callable.
 fn exports(src: &str) -> (HashSet<&str>, HashSet<&str>) {
     let (mut t, mut f) = (HashSet::new(), HashSet::new()); let id = |s: &str| s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());
@@ -58,7 +58,6 @@ pub fn main(l: &Loaded, args: Vec<String>) -> i32 {
     })
 }
 
-pub struct TestResult { pub name: String, pub at: String, pub ok: bool, pub msg: String, pub output: String, pub cached: bool, pub runs: u32 }
 /// Everything a test can reach, as one fingerprint: if it did not change, neither did the result.
 fn print_of(p: &IProg, t: &ITest) -> String {
     use sha2::Digest; let (mut seen, mut todo, mut h) = (HashMap::new(), vec![t.f], sha2::Sha256::new()); h.update(env!("CARGO_PKG_VERSION")); h.update(format!("{:?}{:?}", t.params, t.name)); let mut tys = vec![];
@@ -73,51 +72,12 @@ fn print_of(p: &IProg, t: &ITest) -> String {
     let mut ts = vec![false; p.types.len()]; tys.extend(t.params.iter().map(|x| x.0 as usize)); while let Some(t) = tys.pop() { if std::mem::replace(&mut ts[t], true) { continue } h.update(format!("{t}{:?}", p.types[t])); match &p.types[t] { RT::List(a) => tys.push(*a as usize), RT::Map(a, b) => tys.extend([*a as usize, *b as usize]), RT::Adt { vars, .. } => tys.extend(vars.iter().flat_map(|v| v.1.iter().map(|f| f.1 as usize))), _ => {} } }
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
-fn once(c: &mut Ctx, t: &ITest, tape: &mut Tape) -> Result<(), String> {
-    c.reset(); c.capture = Some(String::new()); tape.i = 0; let a: Vec<u64> = t.params.iter().map(|(ty, r)| c.gen_value(*ty, *r, tape, 0)).collect();
-    let r = (c.call)(c, t.f, &a); if c.trap != 0 { return Err(if c.msg == "%assume" { "%assume".into() } else { format!("{} ({})", c.msg, c.place()) }) }
-    if heap(r) && tag(r) == 1 { let mut s = String::new(); let (e, ty) = (fields(r)[0], c.prog().error_ty); c.show(&mut s, e, ty, true); return Err(format!("the test failed with an error: {s}")) }
-    c.release(r); for (v, (ty, _)) in a.iter().zip(&t.params) { if c.prog().types[*ty as usize].is_ref() { c.release(*v) } }
-    if c.leaked() != 0 { return Err(format!("internal error: {} objects were not freed", c.leaked())) } Ok(())
-}
-pub fn run_test(l: &Loaded, t: &ITest, runs: u32, seed: u64) -> TestResult {
-    big_stack(|size| {
-        let mut c = l.ctx(); c.stack(size); let mut res = TestResult { name: t.name.clone(), at: t.at.clone(), ok: true, msg: String::new(), output: String::new(), cached: false, runs: 0 };
-        let (mut skipped, n) = (0, if t.params.is_empty() { 1 } else { runs });
-        while res.runs < n {
-            let mut tape = Tape { v: vec![], i: 0, rng: (seed + res.runs as u64 + skipped as u64 + 1).wrapping_mul(0x9E3779B97F4A7C15) | 1 };
-            match once(&mut c, t, &mut tape) {
-                Ok(()) => res.runs += 1,
-                Err(m) if m == "%assume" => { skipped += 1; if skipped > runs * 50 { res.ok = false; res.msg = "`assume` rejected almost every generated value".into(); break } }
-                Err(m) => {
-                    res.runs += 1; res.ok = false; res.msg = m; let used = tape.i;
-                    if !t.params.is_empty() {
-                        // shrink: shorter tapes and smaller numbers that still fail
-                        let mut best = tape.v[..used].to_vec(); let mut left = 3000; let mut again = true;
-                        let mut attempt = |v: Vec<u64>, best: &mut Vec<u64>, left: &mut i32, c: &mut Ctx| { if *left <= 0 || v == *best { return false } *left -= 1; let mut tp = Tape { v, i: 0, rng: 0 }; match once(c, t, &mut tp) { Err(m) if m != "%assume" => { let mut n = tp.v; n.truncate(tp.i); if n.len() < best.len() || n.len() == best.len() && n < *best { *best = n; res.msg = m; true } else { false } } _ => false } };
-                        while again && left > 0 {
-                            again = false; let mut w = best.len().max(1);
-                            while w > 0 { let mut i = 0; while i + w <= best.len() { let mut v = best.clone(); v.drain(i..i + w); if attempt(v, &mut best, &mut left, &mut c) { again = true } else { i += w } } w /= 2 }
-                            for i in 0..best.len() { if i >= best.len() { break } let mut v = best.clone(); v[i] = 0; if attempt(v, &mut best, &mut left, &mut c) { again = true; continue }
-                                // the low bits choose the kind of value, so shrink the rest and the kind separately
-                                for sh in [4u32, 3, 0] { if i >= best.len() { break } let low = best[i] & ((1 << sh) - 1); let (mut lo, mut hi) = (0u64, best[i] >> sh); while lo < hi { let mid = lo + (hi - lo) / 2; let mut v = best.clone(); if i >= v.len() { break } v[i] = mid << sh | low; if attempt(v, &mut best, &mut left, &mut c) { again = true; hi = mid } else { lo = mid + 1 } } for k in 0..low { let mut v = best.clone(); if i >= v.len() { break } v[i] = v[i] >> sh << sh | k; if attempt(v, &mut best, &mut left, &mut c) { again = true; break } } } }
-                        }
-                        c.reset(); let mut tp = Tape { v: best, i: 0, rng: 0 }; let mut s = String::new(); for (i, (ty, r)) in t.params.iter().enumerate() { let v = c.gen_value(*ty, *r, &mut tp, 0); s.push_str(if i > 0 { ", " } else { "" }); c.show(&mut s, v, *ty, false) }
-                        res.msg = format!("{}\n    smallest input that fails: ({s})", res.msg);
-                    }
-                    break;
-                }
-            }
-        }
-        res.output = c.capture.take().unwrap_or_default(); res
-    })
-}
 pub fn cache_dir() -> PathBuf { std::env::var_os("ZURVAN_CACHE").map(PathBuf::from).or_else(|| std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("zurvan"))).or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache/zurvan"))).unwrap_or_else(std::env::temp_dir) }
 pub fn tests(l: &Loaded, only: Option<&str>, runs: u32, seed: u64, cache: bool) -> Vec<TestResult> {
     let dir = cache_dir().join("tests"); let _ = std::fs::create_dir_all(&dir); let mut out = vec![];
     for t in l.prog.tests.iter().filter(|t| only.is_none_or(|o| t.name.contains(o))) {
         let f = dir.join(format!("{}-{runs}-{seed}", print_of(&l.prog, t))); if cache && !t.real && f.exists() { out.push(TestResult { name: t.name.clone(), at: t.at.clone(), ok: true, msg: String::new(), output: String::new(), cached: true, runs: 0 }); continue }
-        let r = run_test(l, t, runs, seed); if cache && r.ok && !t.real { let _ = std::fs::write(&f, b""); } out.push(r)
+        let r = big_stack(|size| { let mut c = l.ctx(); c.stack(size); run_test(c, t, runs, seed) }); if cache && r.ok && !t.real { let _ = std::fs::write(&f, b""); } out.push(r)
     }
     out
 }

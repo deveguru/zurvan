@@ -1,0 +1,9 @@
+name: An idea
+description: Something the language or a library should be able to do
+labels: [idea]
+body:
+  - type: textarea
+    attributes: { label: What do you want to build, and what is in the way? }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: How would you like to write it?, render: rust }

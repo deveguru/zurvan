@@ -1,0 +1,33 @@
+// A small game: zurvan build examples/pong --target web -o out
+struct Pong { ball: Vec2, speed: Vec2, left: f64, right: f64, score: List<i64>, w: f64, h: f64 }
+fn fresh(score: List<i64>, way: f64) -> Pong { Pong { ball: Vec2.of(0.5, 0.5), speed: Vec2.of(0.45 * way, 0.22), left: 0.5, right: 0.5, score, w: 800.0, h: 500.0 } }
+fn step(s: Pong, i: Input) -> Pong {
+    var s = s
+    s.w = i.width
+    s.h = i.height
+    let up = i.holds("w") || i.holds("ArrowUp")
+    let down = i.holds("s") || i.holds("ArrowDown")
+    s.left = clamp(s.left + (if up { -0.9 } else if down { 0.9 } else { 0.0 }) * i.step, 0.1, 0.9)
+    if i.down { s.left = clamp(i.y / max(i.height, 1.0), 0.1, 0.9) }
+    // the computer follows the ball, but not fast enough for every one
+    s.right = clamp(s.right + clamp(s.ball.y - s.right, -0.42 * i.step, 0.42 * i.step), 0.1, 0.9)
+    s.ball = s.ball.plus(s.speed.times(i.step))
+    if s.ball.y < 0.02 && s.speed.y < 0.0 || s.ball.y > 0.98 && s.speed.y > 0.0 { s.speed.y = -s.speed.y }
+    if s.ball.x < 0.05 && s.speed.x < 0.0 && abs(s.ball.y - s.left) < 0.12 { s.speed = Vec2.of(-s.speed.x * 1.04, s.speed.y + (s.ball.y - s.left) * 2.0) }
+    if s.ball.x > 0.95 && s.speed.x > 0.0 && abs(s.ball.y - s.right) < 0.12 { s.speed = Vec2.of(-s.speed.x * 1.04, s.speed.y + (s.ball.y - s.right) * 2.0) }
+    if s.ball.x < -0.02 { return fresh([s.score[0], s.score[1] + 1], 1.0) }
+    if s.ball.x > 1.02 { return fresh([s.score[0] + 1, s.score[1]], -1.0) }
+    s
+}
+fn draw(s: Pong) -> List<Draw> {
+    let line = (0).until(12).map(|k| Box(s.w / 2.0 - 1.0, s.h * f64(k) / 12.0, 2.0, s.h / 24.0, "#888"))
+    [Fill("#000")].concat(line).concat([Box(s.w * 0.03, (s.left - 0.1) * s.h, 10.0, 0.2 * s.h, "#fff"), Box(s.w * 0.97 - 10.0, (s.right - 0.1) * s.h, 10.0, 0.2 * s.h, "#fff"), Ball(s.ball.x * s.w, s.ball.y * s.h, 8.0, "#fff"), Label(s.w * 0.4, 20.0, 40.0, "{s.score[0]}", "#fff"), Label(s.w * 0.56, 20.0, 40.0, "{s.score[1]}", "#fff")])
+}
+fn main() { Stage.run(fresh([0, 0], 1.0), step, draw) }
+
+fn wait(keys: List<str>) -> Input { Input { step: 0.016, time: 0.0, keys, pressed: [], x: 0.0, y: 0.0, down: false, clicked: false, width: 800.0, height: 500.0 } }
+test "somebody scores, and the ball stays on the field" {
+    var s = fresh([0, 0], 1.0)
+    for _ in 0..20000 { s = step(s, wait(["w"])); assert s.ball.y > -0.1 && s.ball.y < 1.1 }
+    assert s.score[0] + s.score[1] > 0
+}

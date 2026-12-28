@@ -1,0 +1,18 @@
+// A little world in space, shown with three.js: zurvan build examples/orbit --target web -o out
+struct Planet { name: str, far: f64, size: f64, speed: f64, color: str }
+struct Sky { time: f64, turn: f64 }
+fn planets() -> List<Planet> { [Planet { name: "one", far: 6.0, size: 0.7, speed: 1.0, color: "#c96" }, Planet { name: "two", far: 10.0, size: 1.1, speed: 0.55, color: "#69c" }, Planet { name: "three", far: 15.0, size: 0.9, speed: 0.3, color: "#9b6" }] }
+fn place(p: Planet, t: f64) -> Vec3 { Vec3.of((t * p.speed).cos() * p.far, 0.0, (t * p.speed).sin() * p.far) }
+fn step(s: Sky, i: Input) -> Sky { let side = (if i.holds("ArrowLeft") { 1.0 } else { 0.0 }) - if i.holds("ArrowRight") { 1.0 } else { 0.0 }; Sky { time: s.time + i.step, turn: s.turn + side * i.step } }
+fn scene(s: Sky) -> Scene3 {
+    let up = Vec3.of(0.0, 1.0, 0.0)
+    let fire = sun()
+    var things = [Thing3 { glow: 1.0, ..fire }]
+    for p in planets() { let t = Thing3.of(p.name, "ball", place(p, s.time), Vec3.of(p.size, p.size, p.size), p.color); things.push(Thing3 { turn: Turn.around(up, s.time), ..t }) }
+    let land = Thing3.of("land", "mesh", Vec3.of(0.0, -6.0, 0.0), Vec3.of(1.0, 1.0, 1.0), "#556")
+    things.push(Thing3 { source: "land", ..land })
+    Scene3 { eye: Eye { at: Turn.around(up, s.turn).of(Vec3.of(0.0, 14.0, 26.0)), to: Vec3.of(0.0, 0.0, 0.0), wide: 50.0 }, lights: [Light3 { kind: "lamp", at: Vec3.of(0.0, 0.0, 0.0), color: "#fff", power: 300.0 }, Light3 { kind: "sky", at: up, color: "#fff", power: 0.3 }], things, back: "#05060a" }
+}
+fn sun() -> Thing3 { Thing3.of("sun", "ball", Vec3.of(0.0, 0.0, 0.0), Vec3.of(2.0, 2.0, 2.0), "#fd6") }
+fn main() { let n = Noise.of(3); Three.run(Sky { time: 0.0, turn: 0.0 }, ["land": Mesh.land(60.0, 40, |x, z| n.layers(x / 9.0, z / 9.0, 4) * 4.0)], step, scene) }
+test "planets keep their distance" (t: i64 in 0..100000) { for p in planets() { assert abs(place(p, f64(t) / 10.0).length() - p.far) < 1e-9 } }

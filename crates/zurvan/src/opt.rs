@@ -33,6 +33,8 @@ impl Shape {
         }
         s
     }
+    /// The last block that every way to a block passes.
+    pub fn idom(&self) -> &[u32] { &self.idom }
     /// Whether every way to `b` passes `a`.
     pub fn dom(&self, a: u32, b: u32) -> bool { let (x, y) = (self.span[a as usize], self.span[b as usize]); x.0 <= y.0 && y.1 <= x.1 }
 }
@@ -487,3 +489,17 @@ fn negate(o: Op) -> Op { match o { Op::Eq => Op::Ne, Op::Ne => Op::Eq, Op::Lt =>
 fn cmp_key(o: Op, k: NK, a: V, b: V) -> Key { let (o, a, b) = match o { Op::Gt => (Op::Lt, b, a), Op::Ge => (Op::Le, b, a), Op::Eq | Op::Ne if a > b => (o, b, a), o => (o, a, b) }; (3, (o as u64) << 8 | nk_code(k), a as u64, b as u64) }
 /// Has no effect besides its result.
 fn idle(i: &I) -> bool { match i { I::Const(..) | I::Str(..) | I::Mov(..) | I::Cmp(..) | I::Neg(NK::F, ..) | I::Not(..) | I::Get(..) | I::Tag(..) | I::Len(..) | I::Ptr(..) | I::Ld(..) | I::Bits(..) | I::Float(..) => true, I::Arith(o, NK::F, ..) => *o != Op::Rem, I::Conv(a, t, ..) => fits(*a, *t) || *t == NK::F, _ => false } }
+
+#[cfg(test)] mod tests {
+    use super::*;
+    /// The optimizer must know every built-in function that changes something in place, or it would trust old values.
+    #[test] fn the_list_of_changing_functions_is_complete() {
+        let mut n = 0; for (_, src) in crate::run::LIBS { for l in src.lines() { let Some(r) = l.strip_prefix("extern fn ") else { continue }; let name = &r[..r.find(['<', '(']).unwrap()]; let head = &r[r.find('(').unwrap()..]; if head.contains("mut ") { assert!(CHANGES.contains(&name), "{name} takes something `mut`"); n += 1 } } } assert_eq!(n + 2, CHANGES.len());
+        for l in [CHANGES, KEEPS, CALM, READS, FRESH] { for x in l { /* `Push` is an instruction of its own */ assert!(*x == "List.push" || rt::TABLE.iter().any(|t| t.0 == *x), "there is no {x}"); assert!(CHANGES.contains(x) as u8 + READS.contains(x) as u8 <= 1) } }
+    }
+    #[test] fn dividing_by_a_known_number() { // every way of the code generator against the plain division
+        let mut src = String::from("fn id(x: i64) -> i64 { x }\nfn idu(x: u64) -> u64 { x }\n"); let ks = [2i64, 3, 5, 7, 10, 60, 64, 125, 641, 1000, 4096, 86400, 1000003, 6700417, i64::MAX, 1 << 62, (1 << 40) + 1]; let xs = [0, 1, -1, 2, -2, 9, -9, 999, 1000, -1000, i64::MAX, i64::MIN, i64::MAX - 1, i64::MIN + 1, 1 << 40, -(1 << 40), 123456789012345678];
+        src += "test \"d\" {\n"; for k in ks { for x in xs { let y = if x == i64::MIN { "(-9223372036854775807 - 1)".to_string() } else { format!("({x})") }; src += &format!("assert id({y}) / {k} == {} && id({y}) % {k} == {}\n", if x / k == i64::MIN { unreachable!() } else { x / k }, x % k); if x >= 0 { src += &format!("assert idu({x}) / {k} == {} && idu({x}) % {k} == {}\n", x / k, x % k) } } } src += "}\n";
+        let p = crate::run::compile(vec![("t".into(), src)]).unwrap_or_else(|(f, e)| panic!("{}", f.show(&e[0]))); let l = crate::run::Loaded::new(p, crate::run::Engine::Jit).unwrap(); let r = crate::run::tests(&l, None, 1, 0, false); assert!(l.code.is_some() && r[0].ok, "{}", r[0].msg)
+    }
+}

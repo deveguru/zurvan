@@ -1,0 +1,24 @@
+# What is new
+
+## 0.5.0 — 28 December 2026
+
+**Zurvan has its own compiler.** Cranelift is gone. The optimizer, the x86-64 code generator and the WebAssembly generator are our own, and built programs carry finished machine code.
+
+- Faster: eight small tests need 0.76 times the time of Rust on average, and up to 1.6 times where only numbers count; the front page says how to read that.
+- `zurvan build --target web`: apps (`App`), flat games (`Stage`) and scenes in space (`Three`) in the browser.
+- `zurvan show FILE FUNCTION` prints what the compiler makes of a function.
+- New libraries: neural networks, forests and other learning; Fourier, roots, minimum, differential equations, distributions and hypothesis tests; YAML, TOML, XML, zip, Excel, QR codes; pages, forms, uploads, static files, safe headers, languages, SEO, migrations, a job queue; 2D physics, path finding, noise, meshes.
+- Web: answers and uploads may be any data, not only text; a route can end with `{path...}`.
+- `Secret.close` and `Secret.open` hide data with AES-256-GCM.
+- Programs built with an older version keep running; build them again to get the new speed.
+
+## 0.4.0 — 28 December 2026
+
+- A small core without an operating system, with compact lists: a `List<u8>` takes one byte for each element.
+- Ranges in patterns, wrapping arithmetic, faster and safer maps.
+- Tested with the real Lemura.
+
+## 0.3.0 — 28 December 2026
+
+- Signed updates: `zurvan update` accepts only files from a list signed with a key that is not on GitHub.
+- Endless loops can be cancelled.

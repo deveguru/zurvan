@@ -1,11 +1,20 @@
 [workspace]
-members = ["crates/core", "crates/zurvan"]
+members = ["crates/core", "crates/zurvan", "crates/page"]
+default-members = ["crates/core", "crates/zurvan"]
 exclude = ["tools"]
 resolver = "3"
 
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
+
+# the runtime for web pages: small before fast
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
 
 [profile.release]
 opt-level = 3

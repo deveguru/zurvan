@@ -1,0 +1,37 @@
+// Learns to tell three kinds of flowers apart, first with a neural network and then with a forest of small trees.
+struct Flowers { x: List<List<f64>>, y: List<f64> }
+fn grow(count: i64, mut rng: Rng) -> Flowers {
+    var f = Flowers { x: [], y: [] }
+    let middle = [[5.0, 3.4, 1.5, 0.2], [5.9, 2.8, 4.3, 1.3], [6.6, 3.0, 5.6, 2.0]]
+    let spread = [0.35, 0.33, 0.35, 0.2]
+    for i in 0..count {
+        let kind = i % 3
+        var row: List<f64> = []
+        for j in 0..4 { row.push(rng.normal(middle[kind][j], spread[j])) }
+        f.x.push(row)
+        f.y.push(f64(kind))
+    }
+    f
+}
+fn main() {
+    var rng = Rng.of(1)
+    let all = grow(600, mut rng)
+    let s = Ml.split(all.x, all.y, 0.25, mut rng)
+    let scale = Scale.learn(s.train_x)
+    var net = Net.of([4, 16, 3], "relu", "softmax", mut rng)
+    let loss = net.learn(scale.rows(s.train_x), Ml.one_hot(s.train_y, 3), Training { rounds: 30, batch: 16, rate: 0.01, calm: 0.0 }, mut rng)
+    let guess = scale.rows(s.test_x).map(|r| net.guess(r))
+    print("network: loss {loss[0].fixed(3)} -> {loss[29].fixed(3)}, right {(Judge.accuracy(s.test_y, guess) * 100.0).fixed(1)} %")
+    let forest = Forest.learn(s.train_x, s.train_y, 40, TreePlan { classes: 3, depth: 6, smallest: 2, features: 0 }, mut rng)
+    let said = s.test_x.map(|r| forest.guess(r))
+    print("forest:  right {(Judge.accuracy(s.test_y, said) * 100.0).fixed(1)} %")
+    for row in Judge.confusion(s.test_y, said, 3) { print("         {row}") }
+}
+test "the network learns" {
+    var rng = Rng.of(2)
+    let f = grow(150, mut rng)
+    var net = Net.of([4, 8, 3], "tanh", "softmax", mut rng)
+    let scale = Scale.learn(f.x)
+    let loss = net.learn(scale.rows(f.x), Ml.one_hot(f.y, 3), Training { rounds: 20, batch: 10, rate: 0.02, calm: 0.0 }, mut rng)
+    assert loss[19] < loss[0] / 3.0
+}

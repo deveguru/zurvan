@@ -4,7 +4,7 @@
 
 «آماده» یعنی آزمون سبز دارد، نه اینکه همهٔ امکانات کتابخانهٔ اصلی را دارد.
 
-از ۱۰۱ مورد: **۵۳ آماده**، ۱۱ بخشی، ۳۷ در نقشه.
+از ۱۱۳ مورد: **۶۷ آماده**، ۲۴ بخشی، ۲۲ در نقشه.
 
 ## هوش مصنوعی
 
@@ -42,16 +42,16 @@
 | pyjwt | توکن امضاشده | `Jwt` | آماده |
 | passlib / bcrypt | رمز عبور | `Password` (Argon2id) | آماده |
 | express-session | نشست | `Session` | آماده |
-| cors / helmet | هدرهای امنیتی |  | در نقشه |
+| cors / helmet | هدرهای امنیتی | `Response.share`، `Response.guard` | آماده |
 | express-rate-limit | محدودیت نرخ | `Limit` | آماده |
-| multer | بارگذاری فایل |  | در نقشه |
+| multer | بارگذاری فایل | `Request.sent`، `Upload` | آماده |
 | socket.io / ws | ارتباط زنده |  | در نقشه |
 | feedparser | خوراک RSS | `Feed` | آماده |
 | sitemap | نقشهٔ سایت | `Sitemap` | آماده |
 | validator.js | بررسی ایمیل و نشانی | `Check` | آماده |
-| nodemailer | ارسال ایمیل |  | در نقشه |
+| nodemailer | ارسال ایمیل | `Mail.write` نامه را می‌سازد؛ فرستادن با SMTP نه | بخشی |
 | stripe / درگاه پرداخت | پرداخت |  | در نقشه |
-| react | رابط کاربری |  | در نقشه |
+| react | رابط کاربری | `App`، `El` (در خود مرورگر، با WebAssembly) | بخشی |
 
 ## داده
 
@@ -62,14 +62,14 @@
 | psycopg | PostgreSQL |  | در نقشه |
 | redis | Redis |  | در نقشه |
 | sqlalchemy | پرس‌وجوی نوع‌دار | `Sql.all` به struct | بخشی |
-| alembic | مهاجرت پایگاه داده |  | در نقشه |
+| alembic | مهاجرت پایگاه داده | `Migrate` | آماده |
 | pandas | جدول | `Table` | بخشی |
 | csv | CSV | `Csv` | آماده |
 | json | JSON | `Json` | آماده |
-| pyyaml | YAML |  | در نقشه |
-| toml | TOML |  | در نقشه |
-| lxml | XML | `Feed` فقط برای خوراک | در نقشه |
-| openpyxl | اکسل |  | در نقشه |
+| pyyaml | YAML | `Yaml` (بدون لنگر و برچسب) | بخشی |
+| toml | TOML | `Toml` | آماده |
+| lxml | XML | `Xml` | بخشی |
+| openpyxl | اکسل | `Xlsx` | بخشی |
 | pypdf | PDF |  | در نقشه |
 | python-docx | Word |  | در نقشه |
 | protobuf | Protobuf |  | در نقشه |
@@ -78,19 +78,36 @@
 
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
-| numpy | ماتریس و بردار | `Matrix`، `Vector` | بخشی |
-| scipy | حل معادله و بهینه‌سازی | `Matrix.solve` | بخشی |
+| numpy | ماتریس و بردار | `Matrix` (وارون، دترمینان، بردار ویژه)، `Vector` | بخشی |
+| scipy | حل معادله و بهینه‌سازی | `Solve`، `Fft`، `Curve`، `Poly`، `Dist`، `Hypothesis` | بخشی |
 | statistics | آمار | `Stats` | آماده |
-| scikit-learn | یادگیری ماشین | خط برازش در `Stats` | در نقشه |
+| scikit-learn | یادگیری ماشین | `Net`، `Forest`، `Tree`، `Boost`، `Linear`، `Logistic`، `Knn`، `KMeans`، `Bayes`، `Pca`، `Judge` | آماده |
 | sympy | جبر نمادین |  | در نقشه |
 | decimal | عدد دقیق پول | `Decimal` | آماده |
 | networkx | گراف | `Graph` | بخشی |
 | heapq | صف اولویت | `Heap` | آماده |
 | collections | صف و مجموعه | `Queue`، `Set` | آماده |
-| random | عدد تصادفی | `Random` | آماده |
+| random | عدد تصادفی | `Random`، `Rng` (قابل تکرار) | آماده |
 | geopy | فاصله روی زمین | `Geo` | آماده |
 | matplotlib | نمودار | بعد از گفتگوی طراحی | در نقشه |
 | chart.js | نمودار وب | بعد از گفتگوی طراحی | در نقشه |
+
+## بازی، سه‌بعدی و صفحهٔ وب
+
+| کتابخانهٔ معروف | کار | در زُروان | وضعیت |
+|---|---|---|---|
+| three.js | صحنهٔ سه‌بعدی در مرورگر | `Three`، `Scene3`، `Thing3` (خود three.js کنار صفحه لازم است) | بخشی |
+| pygame / phaser | بازی دوبعدی | `Stage`، `Draw`، `Input` | بخشی |
+| box2d / pymunk | برخورد و حرکت | `World`، `Body` (بدون چرخش) | بخشی |
+| glm | بردار و چرخش | `Vec2`، `Vec3`، `Turn` | آماده |
+| pathfinding | کوتاه‌ترین راه | `Grid.path` | آماده |
+| noise | زمین و بافت تصادفی | `Noise` | آماده |
+| gsap (easing) | حس حرکت | `Ease` | بخشی |
+| trimesh | سطح، حجم، OBJ و STL | `Mesh` | بخشی |
+| WTForms | فرم و بررسی آن | `Form`، `Field`، `Csrf` | آماده |
+| next-seo | برچسب‌های موتور جستجو | `Seo` | آماده |
+| workbox | برنامهٔ قابل نصب و بدون شبکه | `Pwa` | بخشی |
+| styled-components | ساخت CSS | `Css` | بخشی |
 
 ## رسانه
 
@@ -100,7 +117,7 @@
 | pillow | تصویر | `Media.resize` | بخشی |
 | opencv | بینایی |  | در نقشه |
 | wave | فایل صدا | `Wav` | آماده |
-| qrcode | QR |  | در نقشه |
+| qrcode | QR | `Qr` (نسخهٔ ۱ تا ۱۰) | آماده |
 
 ## متن
 
@@ -112,7 +129,7 @@
 | python-slugify | نشانی خوانا | `Text.slug` | آماده |
 | hazm | فارسی | `Persian.normalize` | بخشی |
 | num2words | عدد به حروف | `Persian.words` | آماده |
-| babel / i18n | چندزبانگی |  | در نقشه |
+| babel / i18n | چندزبانگی | `Lang` | آماده |
 
 ## زمان
 
@@ -121,7 +138,7 @@
 | dateutil | تاریخ | `Date`، `DateTime` | آماده |
 | jdatetime | تاریخ شمسی | `Jalali` | آماده |
 | croniter | زمان‌بندی | `Cron` | آماده |
-| celery | صف کار پس‌زمینه |  | در نقشه |
+| celery | صف کار پس‌زمینه | `Jobs` | آماده |
 
 ## سیستم و امنیت
 
@@ -138,9 +155,9 @@
 | cachetools | کش | `Cache` | آماده |
 | uuid | شناسه | `Uuid` | آماده |
 | hashlib | درهم‌سازی | `Hash` | آماده |
-| cryptography | رمزنگاری دوطرفه |  | در نقشه |
+| cryptography | رمزنگاری دوطرفه | `Secret` (AES-256-GCM) | بخشی |
 | gzip | فشرده‌سازی | `Bytes.gzip` | آماده |
-| zipfile | فایل zip |  | در نقشه |
+| zipfile | فایل zip | `Zip` | آماده |
 | semver | نسخه | `Version` | آماده |
 | pytest | آزمون | `test` در زبان | آماده |
 | hypothesis | آزمون قاعده‌محور | `test` با ورودی | آماده |

@@ -1,0 +1,4 @@
+route GET "/static/{path...}" (req: Request, path: str) -> Response needs { Fs, Env } { Site.file(req, Env.get("FOLDER") ?? "", path) }
+route POST "/upload" (req: Request) -> Response { let s = req.sent() catch e { return Response.error(400, e.message) }; var r = Response.data(s.files[0].data, "application/octet-stream"); r.save_as("{s.values["title"]} {s.files[0].name}"); r }
+route POST "/echo" (req: Request) -> Response { Response.data(req.bytes(), req.headers.get("x-kind") ?? "text/plain") }
+fn main() fails { serve((Env.get("PORT") ?? "8080").to_i64() ?? 8080, app)? }

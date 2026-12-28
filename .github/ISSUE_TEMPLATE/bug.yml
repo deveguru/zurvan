@@ -1,0 +1,13 @@
+name: Something is wrong
+description: A wrong answer, a crash, a bad message
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: The smallest program that shows it, render: rust }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What did you expect, and what happened? }
+    validations: { required: true }
+  - type: input
+    attributes: { label: "`zurvan version` and your system", placeholder: "zurvan 0.5.0, Ubuntu 24.04" }
+    validations: { required: true }

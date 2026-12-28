@@ -1,0 +1,48 @@
+// Event, App, Browser, Input, Draw, Stage, Eye, Light3, Thing3, Scene3, Three
+/// What a visitor did. `id` is the name from `El.on`, `value` what is in the field; `kind` is "click", "input", "change", "submit", "key",
+/// "answer" (of `Browser.fetch`, `x` is the status), "timer" (of `Browser.after`) or "address".
+struct Event { kind: str, id: str, value: str, key: str, x: f64, y: f64 }
+extern fn App.start_<S, E>(start: S, show: fn(S) -> str, change: fn(S, E) -> S)
+/// A page that lives in the browser: `view` says how the state looks, `change` makes a new state from what happened. Both are plain
+/// functions, so ordinary tests can check the whole app without a browser.
+fn App.run<S>(start: S, view: fn(S) -> El, change: fn(S, Event) -> S) { App.start_(start, |s| view(s).html(), change) }
+/// `El.of("button").on("click", "add")` sends an event with the id "add".
+fn El.on(self, event: str, id: str) -> El { self.set("data-on-{event}", id) }
+
+service Browser {
+    fn keep(name: str, value: str)
+    fn load(name: str) -> str?
+    fn forget(name: str)
+    fn title(text: str)
+    fn go(url: str)
+    fn fetch(id: str, method: str, url: str, body: str)
+    fn after(id: str, ms: i64)
+    fn copy(text: str)
+    fn tone(pitch: f64, seconds: f64, loud: f64, shape: str)
+    fn now() -> i64
+}
+
+/// One picture of a game. `step` is the time since the last one in seconds, at most 0.05. `keys` are held down, `pressed` are new.
+struct Input { step: f64, time: f64, keys: List<str>, pressed: List<str>, x: f64, y: f64, down: bool, clicked: bool, width: f64, height: f64 }
+fn Input.holds(self, key: str) -> bool { self.keys.contains(key) }
+fn Input.hit(self, key: str) -> bool { self.pressed.contains(key) }
+enum Draw { Fill(str), Box(f64, f64, f64, f64, str), Ball(f64, f64, f64, str), Stroke(f64, f64, f64, f64, f64, str), Shape(List<f64>, str), Label(f64, f64, f64, str, str), Picture(str, f64, f64, f64, f64, f64) }
+extern fn Stage.play_<S, E>(start: S, show: fn(S) -> str, change: fn(S, E) -> S, kind: str)
+/// A game on a flat picture. `Fill(colour)`, `Box(x, y, width, height, colour)`, `Ball(x, y, radius, colour)`,
+/// `Stroke(x1, y1, x2, y2, width, colour)`, `Shape([x, y, ...], colour)`, `Label(x, y, size, text, colour)`,
+/// `Picture(address, middle x, middle y, width, height, angle)`.
+fn Stage.run<S>(start: S, step: fn(S, Input) -> S, draw: fn(S) -> List<Draw>) { Stage.play_(start, |s| Json.encode(draw(s)), step, "flat") }
+
+/// Where the camera is and where it looks.
+struct Eye { at: Vec3, to: Vec3, wide: f64 }
+/// `kind`: "sun" (from `at` toward the middle), "lamp" (in all directions) or "sky" (from everywhere).
+struct Light3 { kind: str, at: Vec3, color: str, power: f64 }
+/// `kind`: "box", "ball", "tube", "cone", "ring", "plane", "mesh" (`source` is its name) or "model" (`source` is the address of a .glb file).
+/// `size` is width, height and depth; for a ball the radius is `size.x`. Things are known by `id`, so they move instead of being made again.
+struct Thing3 { id: str, kind: str, source: str, at: Vec3, turn: Turn, size: Vec3, color: str, rough: f64, metal: f64, glow: f64, clear: f64 }
+fn Thing3.of(id: str, kind: str, at: Vec3, size: Vec3, color: str) -> Thing3 { Thing3 { id, kind, source: "", at, turn: Turn.none(), size, color, rough: 0.8, metal: 0.0, glow: 0.0, clear: 1.0 } }
+struct Scene3 { eye: Eye, lights: List<Light3>, things: List<Thing3>, back: str }
+/// A game in space, shown with three.js (put `three.module.js` next to the page). `meshes` are your own surfaces by name.
+fn Three.run<S>(start: S, meshes: Map<str, Mesh>, step: fn(S, Input) -> S, scene: fn(S) -> Scene3) { Stage.play_(start, |s| Json.encode(scene(s)), step, "zurvan-three{Json.encode(meshes)}") }
+/// The same scene as one page without any Zurvan in the browser, for pictures that only turn around.
+fn Three.page(scene: Scene3, title: str) -> Html { Html { text: "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title.escape()}</title><script type=\"importmap\">\{\"imports\":\{\"three\":\"./three.module.js\"\}\}</script><div id=\"app\"></div><script type=\"module\">import \{ still \} from \"./zurvan.js\"; still(document.getElementById(\"app\"), {Json.encode(scene).replace("<", "\\u003c")})</script>" } }

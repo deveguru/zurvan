@@ -1,14 +1,17 @@
 // El, Css, Form, Csrf, Upload, Site, Seo, Lang, Pwa, Migrate, Jobs, Mail
 /// A part of a page. Everything given as text is made safe; only `El.raw` puts in HTML as it is.
 struct El { tag: str, values: Map<str, str>, parts: List<El>, words: str }
-fn El.of(tag: str) -> El { if !Regex.test("^[a-zA-Z][a-zA-Z0-9-]*$", tag) { panic("El.of: `{tag}` is no tag") }; El { tag, values: [:], parts: [], words: "" } }
+/// Only plain letters and what is in `more`; written without patterns, because they make the runtime of a page much larger.
+fn El.plain_(s: str, more: str) -> bool { !s.is_empty() && s.chars().all(|c| "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789{more}".contains(c)) }
+fn El.of(tag: str) -> El { if !El.plain_(tag, "-") || "0123456789-".contains(tag.slice(0, 1)) { panic("El.of: `{tag}` is no tag") }; El { tag, values: [:], parts: [], words: "" } }
 fn El.text(words: str) -> El { El { tag: "", values: [:], parts: [], words: words.escape() } }
 /// Never with text from a visitor.
 fn El.raw(html: str) -> El { El { tag: "", values: [:], parts: [], words: html } }
 fn El.set(self, name: str, value: str) -> El {
-    if !Regex.test("^[a-zA-Z_:@][-a-zA-Z0-9_:.]*$", name) { panic("El.set: `{name}` is no name for a value") }
+    if !El.plain_(name, "-_:.@") { panic("El.set: `{name}` is no name for a value") }
     // an address may not carry a program
-    let bad = ["href", "src", "action", "formaction", "xlink:href"].contains(name.lower()) && Regex.test(r"^[\s\x00-\x20]*(?i:javascript|vbscript|data:text/html)", Regex.replace(r"[\t\r\n]", value, ""))
+    let to = "".join(value.slice(0, 200).lower().chars().filter(|c| c > " "))
+    let bad = ["href", "src", "action", "formaction", "xlink:href"].contains(name.lower()) && ["javascript:", "vbscript:", "data:text/html"].any(|k| to.starts_with(k))
     var e = self
     e.values[name] = if bad { "#" } else { value }
     e

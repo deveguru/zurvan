@@ -1,6 +1,6 @@
 //! The services around the core: what a running program has (memory, output, mocks, limits), JSON, and the table of
 //! built-in functions. Both engines use exactly this code. Memory and values themselves are in the crate `zurvan-core`.
-use crate::ir::*;
+use crate::{host, ir::*};
 use std::{io::Write as _, mem::offset_of};
 pub use zurvan_core::{Heap, IK, Key, P, ascii, at, data, dup, elems, fields, heap, here, items, key, len, map_len, pairs, peek, poke, raw, set_at, tag, text};
 use zurvan_core::{Page, View, ek, obj};
@@ -16,12 +16,13 @@ use zurvan_core::{Page, View, ek, obj};
 pub const C_TRAP: i32 = offset_of!(Ctx, trap) as i32; pub const C_LIMIT: i32 = offset_of!(Ctx, limit) as i32; pub const C_TABLE: i32 = offset_of!(Ctx, table) as i32; pub const C_OUT: i32 = offset_of!(Ctx, out) as i32; pub const C_STRS: i32 = offset_of!(Ctx, strs) as i32; pub const C_STOP: i32 = offset_of!(Ctx, stop) as i32;
 pub const C_NOW: i32 = (offset_of!(Ctx, h) + offset_of!(Heap, now)) as i32; pub const P_FREE: i32 = offset_of!(Page, free) as i32; pub const P_USED: i32 = offset_of!(Page, used) as i32;
 pub const MORE: usize = 64; pub const C_HELP: i32 = offset_of!(Ctx, help) as i32; pub const C_MORE: i32 = offset_of!(Ctx, more) as i32;
+#[cfg(not(target_arch = "wasm32"))] use crate::x64::HELP; #[cfg(target_arch = "wasm32")] const HELP: [*const (); 7] = [std::ptr::null(); 7];
 pub const TOO_DEEP: &str = "too many nested calls (does a function call itself without end?)";
-fn random() -> u64 { std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 1u8) }
+fn random() -> u64 { host::number() }
 
 impl Ctx {
     pub fn new(prog: &IProg, strs: *const u64, call: fn(&mut Ctx, u32, &[u64]) -> u64, engine: *const ()) -> Box<Ctx> {
-        let mut c = Box::new(Ctx { trap: 0, limit: 0, deep: false.into(), cancel: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, stop: std::ptr::null(), help: crate::x64::HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![vec![]; prog.ops.len()], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
+        let mut c = Box::new(Ctx { trap: 0, limit: 0, deep: false.into(), cancel: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, stop: std::ptr::null(), help: HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![vec![]; prog.ops.len()], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
         c.set_cancel(Default::default()); c
     }
     /// Frees everything of the last run, whatever state it stopped in.
@@ -64,7 +65,8 @@ impl Ctx {
     fn strs(&mut self, v: impl Iterator<Item = String>) -> u64 { let l = v.map(|s| self.str(&s)).collect(); self.list(true, l) }
     fn parts<'a>(&mut self, v: impl Iterator<Item = &'a str>) -> u64 { let l = v.map(|s| self.str(s)).collect(); self.list(true, l) }
     pub fn write(&mut self, s: &str) { if let Some(c) = &mut self.capture { c.push_str(s) } else { self.buf.extend_from_slice(s.as_bytes()); if self.buf.len() > 1 << 15 || std::io::IsTerminal::is_terminal(&std::io::stdout()) { self.flush() } } }
-    pub fn flush(&mut self) { let mut h = std::io::stdout().lock(); if h.write_all(&self.buf).and_then(|_| h.flush()).is_err() { std::process::exit(1) } self.buf.clear() }
+    #[cfg(target_arch = "wasm32")] pub fn flush(&mut self) { if !self.buf.is_empty() { crate::web::print(&self.buf); self.buf.clear() } }
+    #[cfg(not(target_arch = "wasm32"))] pub fn flush(&mut self) { let mut h = std::io::stdout().lock(); if h.write_all(&self.buf).and_then(|_| h.flush()).is_err() { std::process::exit(1) } self.buf.clear() }
     fn rand(&mut self) -> u64 { self.rng = self.rng.wrapping_add(0x9E3779B97F4A7C15); let mut z = self.rng; z = (z ^ z >> 30).wrapping_mul(0xBF58476D1CE4E5B9); z = (z ^ z >> 27).wrapping_mul(0x94D049BB133111EB); z ^ z >> 31 }
 
     // ---- JSON
@@ -139,7 +141,7 @@ fn inside(c: &mut Ctx, l: u64, i: u64, extra: usize) -> Option<usize> { let len 
 macro_rules! math { ($($n:literal $f:expr),*) => { &[$(($n, |_, a| { let g: fn(f64) -> f64 = $f; g(f(a[0])).to_bits() })),*] } }
 const MATH: &[(&str, F)] = math!["f64.sqrt" f64::sqrt, "f64.floor" f64::floor, "f64.ceil" f64::ceil, "f64.round" f64::round, "f64.sin" f64::sin, "f64.cos" f64::cos, "f64.tan" f64::tan, "f64.exp" f64::exp, "f64.ln" f64::ln, "f64.asin" f64::asin, "f64.acos" f64::acos, "f64.atan" f64::atan, "f64.tanh" f64::tanh, "f64.log2" f64::log2];
 
-pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| [BASE, MATH, crate::svc::TABLE, crate::task::TABLE, crate::native::TABLE, crate::os::TABLE].concat());
+pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| { #[cfg(not(target_arch = "wasm32"))] { [BASE, MATH, crate::svc::TABLE, crate::task::TABLE, crate::native::TABLE, crate::os::TABLE, crate::page::TABLE].concat() } #[cfg(target_arch = "wasm32")] { [BASE, MATH, crate::native::TABLE, crate::web::TABLE].concat() } });
 const BASE: &[(&str, F)] = &[
     ("%provide", |c, a| { for p in a.chunks(2) { c.prov[p[0] as usize].push(p[1]); c.prov_stack.push(p[0] as usize) } 0 }),
     ("%unprovide", |c, a| { // the newest `provide` block: its operations are the ones on top
@@ -182,7 +184,7 @@ const BASE: &[(&str, F)] = &[
     ("List.insert", |c, a| { let Some(i) = inside(c, a[0], a[1], 1) else { return 0 }; if c.ty(a[3]).is_ref() { dup(a[2]); } c.h.insert(a[0], i, a[2]); 0 }),
     ("List.remove", |c, a| match inside(c, a[0], a[1], 0) { Some(i) => c.h.remove(a[0], i), None => 0 }),
     ("List.clear", |c, a| { c.h.empty(a[0]); 0 }), ("List.reserve", |c, a| { if a[1] as i64 > 0 { if a[1] >= 1 << 40 { return c.fail("the list would be too long") } c.h.reserve(a[0], a[1] as usize) } 0 }),
-    ("List.filled", |c, a| { let n = (a[0] as i64).max(0) as usize; if n >= 1 << 40 { return c.fail("the list would be too long") } let t = c.ty(a[2]); let l = c.h.list(t.elem(), t.is_ref(), n); for _ in 0..n { if t.is_ref() { dup(a[1]); } c.h.push(l, a[1]) } l }),
+    ("List.filled", |c, a| { let n = (a[0] as i64).max(0) as usize; if n as u64 >= 1 << 40 { return c.fail("the list would be too long") } let t = c.ty(a[2]); let l = c.h.list(t.elem(), t.is_ref(), n); for _ in 0..n { if t.is_ref() { dup(a[1]); } c.h.push(l, a[1]) } l }),
     ("List.get", |c, a| if a[1] < len(a[0]) as u64 { let v = at(a[0], a[1] as usize); let r = c.ty(a[2]).is_ref(); if r { dup(v); } c.some(v, r) } else { 1 }),
     ("List.slice", |c, a| { let n = len(a[0]) as i64; let (x, y) = ((a[1] as i64).clamp(0, n), (a[2] as i64).clamp(0, n)); c.h.slice(a[0], x as usize, y.max(x) as usize) }),
     ("List.concat", |c, a| { let l = c.h.list(obj(a[0]).sub, obj(a[0]).flag != 0, len(a[0]) + len(a[1])); c.h.append(l, a[0]); c.h.append(l, a[1]); l }),
@@ -199,7 +201,8 @@ const BASE: &[(&str, F)] = &[
     ("Json.decode", |c, a| { let r = serde_json::from_str(text(a[0])).map_err(|e| format!("not valid JSON: {e}")).and_then(|j| c.decode(&j, a[1] as u32)); let f = c.ty(a[1]).is_ref(); c.res(r, |_, v| (v, f)) }),
     ("rows_", |c, a| { c.lenient = true; let r = serde_json::from_str(text(a[0])).map_err(|e| e.to_string()).and_then(|j| c.decode(&j, a[1] as u32)); c.lenient = false; let f = c.ty(a[1]).is_ref(); c.res(r, |_, v| (v, f)) }),
     ("Json.schema", |c, a| { let j = c.schema(a[1] as u32); c.str(&j.to_string()) }),
-    ("Clock.now_ms", |_, _| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)), ("Clock.sleep_ms", |c, a| { c.flush(); let end = std::time::Instant::now() + std::time::Duration::from_millis((a[0] as i64).max(0) as u64); loop { let left = end.saturating_duration_since(std::time::Instant::now()); if left.is_zero() || c.cancel.load(std::sync::atomic::Ordering::Relaxed) { return 0 } std::thread::sleep(left.min(std::time::Duration::from_millis(20))) } }),
+    ("Clock.now_ms", |_, _| host::now_ms()), 
+    #[cfg(not(target_arch = "wasm32"))] ("Clock.sleep_ms", |c, a| { c.flush(); let end = std::time::Instant::now() + std::time::Duration::from_millis((a[0] as i64).max(0) as u64); loop { let left = end.saturating_duration_since(std::time::Instant::now()); if left.is_zero() || c.cancel.load(std::sync::atomic::Ordering::Relaxed) { return 0 } std::thread::sleep(left.min(std::time::Duration::from_millis(20))) } }),
     ("Random.int", |c, a| { let (x, y) = (a[0] as i64 as i128, a[1] as i64 as i128); if y < x { return c.fail("Random.int: the end is before the start") } (x + (c.rand() as i128) % (y - x + 1)) as i64 as u64 }), ("Random.float", |c, _| ((c.rand() >> 11) as f64 / (1u64 << 53) as f64).to_bits()),
     ("Env.get", |c, a| match std::env::var(text(a[0])) { Ok(v) => { let s = c.str(&v); c.some(s, true) } Err(_) => 1 }), ("Env.args", |c, _| { let a = c.args.clone(); c.strs(a.into_iter()) }),
     ("Console.read_line", |c, _| { c.flush(); let mut s = String::new(); match std::io::stdin().read_line(&mut s) { Ok(n) if n > 0 => { let s = c.str(s.trim_end_matches(['\n', '\r'])); c.some(s, true) } _ => 1 } }),

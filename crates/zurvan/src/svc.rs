@@ -29,7 +29,8 @@ fn chat(req: &str) -> Result<String, String> {
     Ok(b)
 }
 
-enum Conn { Lite(rusqlite::Connection), My(Box<mysql::Conn>) }
+enum Conn { Lite(rusqlite::Connection), /// the flag: inside a transaction
+    My(Box<mysql::Conn>, bool) }
 thread_local! { static DBS: RefCell<HashMap<String, Conn>> = RefCell::new(HashMap::new()); }
 fn db_name() -> String { std::env::var("ZURVAN_DB").unwrap_or("app.db".into()) }
 /// New tables also get InnoDB: with the old MyISAM a transaction that fails would silently keep half of its work.
@@ -43,7 +44,7 @@ fn unicode(c: &mut mysql::Conn) -> Result<(), mysql::Error> {
 }
 fn open(at: &str) -> Result<Conn, String> {
     // the address holds the password, so it never appears in a message
-    if at.starts_with("mysql://") { let o = mysql::OptsBuilder::from_opts(mysql::Opts::from_url(at).map_err(|_| "ZURVAN_DB is not a valid mysql:// address")?).tcp_connect_timeout(Some(Duration::from_secs(10))).init(vec!["SET NAMES utf8mb4", "SET SESSION default_storage_engine = InnoDB"]); return mysql::Conn::new(o).and_then(|mut c| { unicode(&mut c)?; Ok(Conn::My(Box::new(c))) }).map_err(|e| format!("database: {}", match e { mysql::Error::MySqlError(e) => e.message, _ => "cannot connect".into() })) }
+    if at.starts_with("mysql://") { let o = mysql::OptsBuilder::from_opts(mysql::Opts::from_url(at).map_err(|_| "ZURVAN_DB is not a valid mysql:// address")?).tcp_connect_timeout(Some(Duration::from_secs(10))).init(vec!["SET NAMES utf8mb4", "SET SESSION default_storage_engine = InnoDB"]); return mysql::Conn::new(o).and_then(|mut c| { unicode(&mut c)?; Ok(Conn::My(Box::new(c), false)) }).map_err(|e| format!("database: {}", match e { mysql::Error::MySqlError(e) => e.message, _ => "cannot connect".into() })) }
     let c = rusqlite::Connection::open(at).map_err(|e| format!("{at}: {e}"))?; c.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?; let _ = c.pragma_update(None, "journal_mode", "WAL"); let _ = c.pragma_update(None, "foreign_keys", true); Ok(Conn::Lite(c))
 }
 enum A { Null, Int(i64), Num(f64), Text(String) }
@@ -60,13 +61,18 @@ fn db(sql: &str, args: Vec<A>) -> Result<(String, u64, u64), String> {
                 while let Some(r) = rows.next().map_err(|e| e.to_string())? { let mut o = serde_json::Map::new(); for (i, n) in names.iter().enumerate() { o.insert(n.clone(), match r.get_ref(i).map_err(|e| e.to_string())? { R::Null => J::Null, R::Integer(x) => x.into(), R::Real(x) => x.into(), R::Text(t) => String::from_utf8_lossy(t).into(), R::Blob(b) => crate::native::b64(b).into() }); } out.push(J::Object(o)) } }
                 (J::Array(out).to_string(), c.changes(), c.last_insert_rowid() as u64)
             }
-            Conn::My(c) => {
+            Conn::My(c, open) => {
                 use mysql::{Value as V, prelude::Queryable}; let args: Vec<V> = args.into_iter().map(|a| match a { A::Null => V::NULL, A::Int(i) => V::Int(i), A::Num(n) => V::Double(n), A::Text(t) => V::Bytes(t.into_bytes()) }).collect(); let word = sql.trim_start().split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("").to_uppercase(); let mut out = vec![];
                 fn row(r: mysql::Row, out: &mut Vec<J>) { let cs = r.columns(); let mut o = serde_json::Map::new(); for (k, v) in cs.iter().zip(r.unwrap()) { let bin = k.character_set() == 63 && k.column_type().is_character_type(); o.insert(k.name_str().into_owned(), match v { V::NULL => J::Null, V::Int(x) => x.into(), V::UInt(x) => x.into(), V::Float(x) => (x as f64).into(), V::Double(x) => x.into(), V::Bytes(b) => if bin { crate::native::b64(&b).into() } else { String::from_utf8_lossy(&b).into() }, V::Date(y, m, d, h, i, s, _) => format!("{y:04}-{m:02}-{d:02} {h:02}:{i:02}:{s:02}").into(), V::Time(n, d, h, i, s, _) => format!("{}{:02}:{i:02}:{s:02}", if n { "-" } else { "" }, d * 24 + h as u32).into() }); } out.push(J::Object(o)) }
-                let e = |e: mysql::Error| match e { mysql::Error::MySqlError(e) => e.message, mysql::Error::IoError(_) => "%lost".into(), e => e.to_string() };
+                let e = |e: mysql::Error| match e { mysql::Error::MySqlError(e) => if e.code == 1213 || e.code == 1205 { format!("%again{}", e.message) } else { e.message }, mysql::Error::IoError(_) => "%lost".into(), e => e.to_string() };
                 // transaction words cannot be prepared
-                if ["BEGIN", "COMMIT", "ROLLBACK", "START"].contains(&word.as_str()) && args.is_empty() { let r = c.query_drop(sql).map_err(e); if r.is_err() { d.remove(&at); } r?; return Ok(("[]".into(), 0, 0)) }
-                let r = c.exec_iter(sql, args).map_err(e).and_then(|mut q| { let n = (q.affected_rows(), q.last_insert_id().unwrap_or(0)); for r in q.by_ref() { row(r.map_err(e)?, &mut out) } Ok(n) });
+                if ["BEGIN", "COMMIT", "ROLLBACK", "START"].contains(&word.as_str()) && args.is_empty() { let r = c.query_drop(sql).map_err(e); *open = word == "BEGIN" || word == "START"; if r.is_err() { d.remove(&at); } r?; return Ok(("[]".into(), 0, 0)) }
+                // two writers blocked each other: the server undid this statement and asks to repeat it.
+                // Inside a transaction everything before it is undone too, so there the program has to decide.
+                let mut tries = 0; let r = loop {
+                    out.clear(); let r = c.exec_iter(sql, args.clone()).map_err(e).and_then(|mut q| { let n = (q.affected_rows(), q.last_insert_id().unwrap_or(0)); for r in q.by_ref() { row(r.map_err(e)?, &mut out) } Ok(n) });
+                    match r { Err(m) if m.starts_with("%again") => { if *open || tries == 8 { *open = false; break Err(m[6..].to_string()) } tries += 1; std::thread::sleep(Duration::from_millis(5 << tries.min(6))) } r => break r }
+                };
                 match r { Ok((n, i)) => (J::Array(out).to_string(), n, i), Err(m) => { if m == "%lost" { d.remove(&at); return Err("the connection to the database was lost".into()) } return Err(m) } }
             }
         }; Ok(r)

@@ -29,7 +29,7 @@ fn Request.form(self) -> Map<str, str> { var m: Map<str, str> = [:]; for p in se
 
 struct SessionRow_ { data: str }
 /// Sessions in the database. The visitor only holds a random key; the database only holds its hash.
-fn Session.setup_() fails needs { Db } { Sql.exec("CREATE TABLE IF NOT EXISTS sessions_(id VARCHAR(64) PRIMARY KEY, data TEXT NOT NULL, until BIGINT NOT NULL)", [])? }
+fn Session.setup_() fails needs { Db } { Sql.table_("sessions_", "CREATE TABLE IF NOT EXISTS sessions_(id VARCHAR(64) PRIMARY KEY, data TEXT NOT NULL, until BIGINT NOT NULL)")? }
 fn Session.start<T>(value: T, seconds: i64) -> str fails needs { Db, Clock } {
     Session.setup_()?
     let key = Bytes.random(32).hex()
@@ -47,7 +47,7 @@ fn Session.end(key: str) fails needs { Db } { Session.setup_()?; Sql.exec("DELET
 struct LimitRow_ { used: i64 }
 /// At most `count` uses of `key` in every `seconds`; true = allowed. Works across all copies of the program.
 fn Limit.allow(key: str, count: i64, seconds: i64) -> bool fails needs { Db, Clock } {
-    Sql.exec("CREATE TABLE IF NOT EXISTS limits_(id VARCHAR(255) PRIMARY KEY, used BIGINT NOT NULL, until BIGINT NOT NULL)", [])?
+    Sql.table_("limits_", "CREATE TABLE IF NOT EXISTS limits_(id VARCHAR(255) PRIMARY KEY, used BIGINT NOT NULL, until BIGINT NOT NULL)")?
     let now = Clock.now_ms() / 1000
     let id = "{Hash.sha256(Bytes.of(key))}:{now / seconds}"
     Sql.exec("DELETE FROM limits_ WHERE until < ?", [Int(now)])?

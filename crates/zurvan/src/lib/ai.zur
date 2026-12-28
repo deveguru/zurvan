@@ -69,7 +69,7 @@ struct Flow<S> { nodes_: Map<str, fn(S) -> Result<FlowStep<S>, Error>>, start_: 
 fn Flow.of<S>(start: str, most: i64) -> Flow<S> { Flow { nodes_: [:], start_: start, most_: most } }
 fn Flow.node<S>(mut self, name: str, work: fn(S) -> Result<FlowStep<S>, Error>) { self.nodes_[name] = work }
 fn Flow.run<S>(self, id: str, state: S) -> S fails needs { Db } {
-    Sql.exec("CREATE TABLE IF NOT EXISTS flows_(id VARCHAR(255) PRIMARY KEY, node VARCHAR(255) NOT NULL, state TEXT NOT NULL, steps BIGINT NOT NULL)", [])?
+    Sql.table_("flows_", "CREATE TABLE IF NOT EXISTS flows_(id VARCHAR(255) PRIMARY KEY, node VARCHAR(255) NOT NULL, state TEXT NOT NULL, steps BIGINT NOT NULL)")?
     let old: FlowRow_? = Sql.first("SELECT node, state, steps FROM flows_ WHERE id = ?", [Text(id)])?
     var node = self.start_
     var now = state

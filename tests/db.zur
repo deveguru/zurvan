@@ -3,6 +3,7 @@ struct Row { id: i64, name: str, price: f64, ok: bool, note: str? }
 struct Visit { user: str }
 struct Trip { city: str, days: i64 }
 
+fn log_line(s: str) needs { Clock } { Log.error(s) }
 fn fresh() fails needs { Db } {
     for t in ["things_", "sessions_", "limits_", "flows_", "docs_"] { Sql.exec("DROP TABLE IF EXISTS {t}", [])? }
     Sql.exec("CREATE TABLE things_(id INTEGER PRIMARY KEY {if Db.kind() == "mysql" { "AUTO_INCREMENT" } else { "" }}, name VARCHAR(200) NOT NULL, price DOUBLE NOT NULL, ok BOOLEAN NOT NULL, note TEXT)", [])?
@@ -46,7 +47,7 @@ fn all_checks() -> str fails needs { Db, Clock } {
     let _ = Docs.add("ارسال", "ارسال به تهران یک روز و به شهرهای دیگر سه روز طول می‌کشد.")?
     let _ = Docs.add("بازگشت", "هر کالا تا هفت روز قابل بازگشت است.")?
     // many at once: every document stays there exactly once
-    assert (0).until(12).par_map(6, |i| Docs.add("هم‌زمان {i % 2}", "زعفران قائنات") ?? -1).all(|n| n == 1)
+    assert (0).until(12).par_map(6, |i| Docs.add("هم‌زمان {i % 2}", "زعفران قائنات") catch e { log_line("document: {e}"); -1 }).all(|n| n == 1)
     assert Docs.search("زعفران", 20)?.len() == 2
     let inside = Sql.transaction(|| { let _ = Docs.add("داخل", "پسته")?; fail "stop" }) catch e { e.message }
     assert inside == "stop" && Docs.search("پسته", 5)?.is_empty()

@@ -1,0 +1,90 @@
+//! The packages of a project. `zurvan.json` names each one with its version, the fingerprint of its content and what it may
+//! touch; the packages themselves lie in `.zurvan/`, so a project builds without a network and always the same.
+use crate::{front, native::hex, pack::{Pack, alias}, run, update};
+use serde_json::{Map, Value as J, json}; use sha2::Digest; use std::{collections::{BTreeMap, BTreeSet}, fs, path::{Path, PathBuf}};
+const LIST: &str = "https://raw.githubusercontent.com/deveguru/zurvan/main/packages/list.json";
+const LIMIT: usize = 8 << 20;
+type Files = Vec<(String, String)>;
+
+/// A package file: JSON with the name, the version, what it uses, and its sources. Nothing in it is ever run while adding.
+struct Bundle { name: String, version: String, uses: BTreeMap<String, J>, files: Files }
+fn bundle(b: &[u8]) -> Result<Bundle, String> {
+    if b.len() > LIMIT { return Err("the package is larger than 8 MB".into()) } let j: J = serde_json::from_slice(b).map_err(|_| "this is not a package made by `zurvan pack`")?; let s = |k: &str| j[k].as_str().map(String::from).ok_or(format!("the package does not say its {k}"));
+    let (name, version) = (s("name")?, s("version")?); alias(&name).ok_or(format!("`{name}` is not a package name; it looks like `ali/red-shop`"))?; number(&version).ok_or(format!("`{version}` is not a version; it looks like 1.2.0"))?; let mut files = vec![];
+    for (n, t) in j["files"].as_object().ok_or("the package has no files")? { let ok = n.ends_with(".zur") && n.split('/').all(|p| !p.is_empty() && !p.starts_with('.') && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))); if !ok { return Err(format!("the package holds `{n}`, which is not a source file")) } files.push((n.clone(), t.as_str().ok_or("damaged package")?.to_string())) }
+    if files.is_empty() { return Err("the package has no files".into()) } files.sort(); Ok(Bundle { name, version, uses: j["packages"].as_object().map_or(BTreeMap::new(), |m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()), files })
+}
+fn number(v: &str) -> Option<[u64; 3]> { let mut p = v.split('.'); let r = [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?]; p.next().is_none().then_some(r) }
+fn sum(b: &[u8]) -> String { hex(&sha2::Sha256::digest(b)) }
+fn read(p: &Path) -> Result<Vec<u8>, String> { fs::read(p).map_err(|e| format!("{}: {e}", p.display())) }
+fn folder(p: &Path) -> PathBuf { if p.is_dir() { p.into() } else { p.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new(".")).into() } }
+fn list(j: &J) -> Vec<String> { j.as_array().map_or(vec![], |a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()) }
+fn settings(d: &Path) -> Result<J, String> { let f = d.join("zurvan.json"); if !f.exists() { return Ok(json!({})) } serde_json::from_slice(&read(&f)?).map_err(|e| format!("{}: {e}", f.display())) }
+fn kept(d: &Path, name: &str, version: &str) -> PathBuf { d.join(".zurvan").join(format!("{}-{version}.zpack", name.replace('/', "."))) }
+/// A package that lies in a folder of its own, while somebody works on it.
+fn local(d: &Path) -> Result<Bundle, String> {
+    let j = settings(d)?; let at = d.display(); let name = j["name"].as_str().ok_or(format!("{at}: zurvan.json does not say the `name` of the package, for example \"ali/shop\""))?.to_string(); let version = j["version"].as_str().ok_or(format!("{at}: zurvan.json does not say the `version`, for example \"1.0.0\""))?.to_string();
+    let base = d.display().to_string().replace('\\', "/"); let files = run::sources(d)?.into_iter().map(|(n, t)| (n.strip_prefix(&base).unwrap_or(&n).trim_start_matches('/').to_string(), t)).collect::<Files>();
+    let uses = j["packages"].as_object().map_or(BTreeMap::new(), |m| m.iter().filter(|(_, v)| v["through"].is_null()).map(|(k, v)| (k.clone(), v.clone())).collect()); alias(&name).ok_or(format!("`{name}` is not a package name; it looks like `ali/red-shop`"))?; number(&version).ok_or(format!("`{version}` is not a version; it looks like 1.2.0"))?; Ok(Bundle { name, version, uses, files })
+}
+fn one(d: &Path, name: &str, e: &J) -> Result<Bundle, String> {
+    let b = if let Some(p) = e["path"].as_str() { local(&d.join(p))? } else {
+        let v = e["version"].as_str().ok_or(format!("zurvan.json: `{name}` has no version"))?; let want = e["sha256"].as_str().ok_or(format!("zurvan.json: `{name}` has no fingerprint (sha256)"))?; let f = kept(d, name, v); let b = read(&f).map_err(|e| format!("{e}\n  help: `zurvan add {name}` brings it back"))?;
+        if sum(&b) != want { return Err(format!("{} is not the package that was allowed: its content has changed\n  help: if you trust the new one, add it again", f.display())) } bundle(&b)?
+    }; if b.name != name { return Err(format!("the package calls itself `{}`, not `{name}`", b.name)) } Ok(b)
+}
+/// The packages of the project at `p`, checked against its `zurvan.json`.
+pub fn packs(p: &Path) -> Result<Vec<Pack>, String> {
+    let d = folder(p); let j = settings(&d)?; let Some(m) = j["packages"].as_object() else { return Ok(vec![]) }; let mut o: Vec<Pack> = vec![];
+    for (name, e) in m { let b = one(&d, name, e)?; let alias = alias(name).unwrap(); if let Some(x) = o.iter().find(|x| x.alias == alias) { return Err(format!("{} and {name} would both be called `{alias}`", x.name)) } o.push(Pack { alias, sees: b.uses.keys().filter_map(|n| crate::pack::alias(n)).collect(), files: b.files, allow: list(&e["allow"]), through: !e["through"].is_null(), name: name.clone() }) } Ok(o)
+}
+
+fn fetch(d: &Path, what: &str) -> Result<(Vec<u8>, String), String> {
+    if what.starts_with("https://") { return Ok((update::get(what)?, what.into())) } if what.contains("://") { return Err("only https addresses".into()) }
+    let f = d.join(what); if f.is_file() { return Ok((read(&f)?, what.into())) } let f = PathBuf::from(what); if f.is_file() { return Ok((read(&f)?, what.into())) }
+    // a name: the list says where it is and what its fingerprint must be, and the list itself is signed
+    let (n, v) = what.split_once('@').map_or((what, None), |(a, b)| (a, Some(b))); if alias(n).is_none() { return Err(format!("there is no package `{what}`: give a name like `ali/shop`, an https address, or a file")) }
+    let raw = update::get(LIST)?; update::signed(&raw, &update::get(&format!("{LIST}.sig"))?)?; let l: J = serde_json::from_slice(&raw).map_err(|_| "damaged list of packages")?;
+    let all = l[n].as_object().ok_or(format!("the list has no package called `{n}`"))?; let v = match v { Some(v) => v.to_string(), None => all.keys().filter(|k| number(k).is_some()).max_by_key(|k| number(k)).ok_or("the list has no version of it")?.clone() };
+    let e = &all.get(&v).ok_or(format!("the list has no version {v} of `{n}`"))?; let (url, want) = (e["url"].as_str().unwrap_or(""), e["sha256"].as_str().unwrap_or("")); if !url.starts_with("https://") { return Err("damaged list of packages".into()) } let b = update::get(url)?; if sum(&b) != want { return Err(format!("{url} is not the file of the signed list; nothing was changed")) } Ok((b, url.into()))
+}
+/// Adds a package, or another version of one. Whatever it touches has to be allowed by name.
+pub fn add(at: &Path, what: &str, allow: &[String]) -> Result<String, String> {
+    let d = folder(at); let mut j = settings(&d)?; if !j.is_object() { return Err("zurvan.json is not an object".into()) } let mut m: Map<String, J> = j["packages"].as_object().cloned().unwrap_or_default(); let mut told = String::new(); let mut save: Vec<(PathBuf, Vec<u8>)> = vec![];
+    let mut todo: Vec<(String, Option<String>, Option<String>)> = vec![(what.into(), None, None)]; let mut asked = BTreeSet::new(); let mut refuse = vec![];
+    while let Some((what, through, want)) = todo.pop() {
+        let dir = [d.join(&what), PathBuf::from(&what)].into_iter().find(|p| p.is_dir()); let (b, mut e) = if let (Some(p), None) = (&dir, &through) { let rel = if d.join(&what).is_dir() { what.clone() } else { p.canonicalize().map_err(|e| e.to_string())?.display().to_string() }; let b = local(p)?; let v = b.version.clone(); (b, json!({"version": v, "path": rel})) }
+            else { let (raw, from) = fetch(&d, &what)?; let h = sum(&raw); if want.as_ref().is_some_and(|w| *w != h) { return Err(format!("{what} is not the file that {} was made with; nothing was changed", through.unwrap_or_default())) } let b = bundle(&raw)?; save.push((kept(&d, &b.name, &b.version), raw)); let v = b.version.clone(); (b, json!({"version": v, "sha256": h, "from": from})) };
+        // a name was asked for: another one may not come back
+        if let (Some(_), Some(n)) = (alias(what.split('@').next().unwrap_or("")), dir.is_none().then(|| what.split('@').next().unwrap_or(""))) { if n != b.name && !d.join(&what).is_file() { return Err(format!("`{n}` was asked for, but the package calls itself `{}`; nothing was changed", b.name)) } }
+        if !asked.insert(b.name.clone()) { continue } let old = m.get(&b.name).cloned();
+        if let (Some(t), Some(o)) = (&through, &old) { if o["version"] != e["version"] { return Err(format!("{t} uses {} {}, but the project has {}; one version of a package at a time", b.name, b.version, o["version"].as_str().unwrap_or("?"))) } continue }
+        let powers = front::powers(&b.files)?; let had = old.as_ref().map_or(vec![], |o| list(&o["allow"])); let mut may: Vec<String> = powers.iter().map(|p| p.0.clone()).filter(|s| had.contains(s) || allow.contains(s)).collect(); may.sort();
+        told += &format!("{} {}{}\n", b.name, b.version, old.as_ref().filter(|o| o["version"] != e["version"]).map_or(String::new(), |o| format!(" (was {})", o["version"].as_str().unwrap_or("?")))); if powers.is_empty() { told += "  touches nothing outside of the program\n" }
+        for (s, f, at) in &powers { let new = !may.contains(s); told += &format!("  {} {s:8} {f}  ({at})\n", if new { "ASKS FOR" } else if had.contains(s) { "may use " } else { "allowed " }); if new { refuse.push(s.clone()) } }
+        e["allow"] = json!(may); if let Some(t) = &through { e["through"] = json!(t) } else if let Some(o) = &old { if !o["through"].is_null() { e["through"] = J::Null } } if e["through"].is_null() { e.as_object_mut().unwrap().remove("through"); }
+        for (n, x) in &b.uses { let from = x["from"].as_str().map(String::from); if m.contains_key(n) && !asked.contains(n) && m[n]["version"] == x["version"] { continue } let Some(from) = from else { return Err(format!("{} uses {n} from a folder; add that one first", b.name)) }; todo.push((from, Some(b.name.clone()), x["sha256"].as_str().map(String::from))) }
+        m.insert(b.name, e);
+    }
+    if !refuse.is_empty() { refuse.sort(); refuse.dedup(); let mut all: Vec<_> = refuse.iter().chain(allow).cloned().collect(); all.sort(); all.dedup(); return Err(format!("nothing was added, because it asks for more than is allowed\n\n{told}\n  help: if that is right: zurvan add {what} --allow {}", all.join(","))) }
+    let mut names: BTreeMap<String, String> = BTreeMap::new(); for n in m.keys() { if let Some(o) = names.insert(alias(n).unwrap_or_default(), n.clone()) { return Err(format!("{o} and {n} would both be called `{}`; nothing was changed", alias(n).unwrap_or_default())) } }
+    for (p, b) in save { fs::create_dir_all(p.parent().unwrap()).and_then(|_| fs::write(&p, b)).map_err(|e| format!("{}: {e}", p.display()))? } j["packages"] = J::Object(m); write(&d, &j)?; tidy(&d, &j); Ok(format!("{told}use it as `{}.name(...)`", alias(asked.iter().find(|n| j["packages"][n.as_str()]["through"].is_null()).map_or("", |s| s)).unwrap_or_default()))
+}
+fn write(d: &Path, j: &J) -> Result<(), String> { let f = d.join("zurvan.json"); let t = d.join("zurvan.json.new"); fs::write(&t, serde_json::to_string_pretty(j).unwrap() + "\n").and_then(|_| fs::rename(&t, &f)).map_err(|e| format!("{}: {e}", f.display())) }
+/// Package files that no entry names any more.
+fn tidy(d: &Path, j: &J) { let keep: BTreeSet<PathBuf> = j["packages"].as_object().map_or(BTreeSet::new(), |m| m.iter().filter_map(|(n, e)| Some(kept(d, n, e["version"].as_str()?))).collect()); if let Ok(l) = fs::read_dir(d.join(".zurvan")) { for e in l.flatten() { let p = e.path(); if p.extension().is_some_and(|x| x == "zpack") && !keep.contains(&p) { let _ = fs::remove_file(p); } } } }
+pub fn remove(at: &Path, name: &str) -> Result<String, String> {
+    let d = folder(at); let mut j = settings(&d)?; let Some(m) = j["packages"].as_object_mut() else { return Err("this project has no packages".into()) }; if m.remove(name).is_none() { return Err(format!("this project has no package `{name}`")) }
+    // what only it needed goes too
+    loop { let gone: Vec<String> = m.iter().filter(|(_, e)| e["through"].as_str().is_some_and(|t| !m.contains_key(t))).map(|x| x.0.clone()).collect(); if gone.is_empty() { break } for g in gone { m.remove(&g); } } write(&d, &j)?; tidy(&d, &j); Ok(format!("{name} is gone"))
+}
+pub fn show(at: &Path) -> Result<String, String> {
+    let d = folder(at); let j = settings(&d)?; let mut o = String::new(); for p in packs(at)? { let e = &j["packages"][&p.name]; o += &format!("{:14} {} {}{}\n", p.alias, p.name, e["version"].as_str().unwrap_or("?"), e["through"].as_str().map_or(String::new(), |t| format!("  (for {t})"))); for (s, f, _) in front::powers(&p.files)? { o += &format!("                 {} {s}: {f}\n", if p.allow.contains(&s) { "may use" } else { "NOT ALLOWED" }) } } Ok(if o.is_empty() { "this project has no packages; `zurvan add NAME` brings one".into() } else { o.trim_end().into() })
+}
+/// Makes the one file that others add. The same sources always give the same bytes.
+pub fn make(at: &Path, out: Option<&str>) -> Result<String, String> {
+    let d = folder(at); let b = local(&d)?; for (n, e) in &b.uses { if e["sha256"].is_null() { return Err(format!("`{n}` comes from a folder; add a published version of it first")) } } let packs = packs(at)?;
+    if let Err((f, e)) = front::compile_with(vec![("<empty>".into(), "fn main() { }".into())], &packs.into_iter().map(|mut p| { p.through = true; p }).chain([Pack { alias: alias(&b.name).unwrap(), name: b.name.clone(), files: b.files.clone(), allow: front::powers(&b.files)?.into_iter().map(|p| p.0).collect(), sees: b.uses.keys().filter_map(|n| alias(n)).collect(), through: false }]).collect::<Vec<_>>()) { return Err(e.iter().map(|d| f.show(d)).collect::<Vec<_>>().join("\n\n")) }
+    let uses: Map<String, J> = b.uses.iter().map(|(k, e)| (k.clone(), json!({"version": e["version"], "sha256": e["sha256"], "from": e["from"]}))).collect(); let files: Map<String, J> = b.files.iter().map(|(n, t)| (n.clone(), J::from(t.replace("\r\n", "\n")))).collect();
+    let raw = serde_json::to_vec(&json!({"name": b.name, "version": b.version, "packages": uses, "files": files})).unwrap(); let f = out.map_or_else(|| d.join(format!("{}-{}.zpack", b.name.replace('/', "."), b.version)), PathBuf::from); fs::write(&f, &raw).map_err(|e| format!("{}: {e}", f.display()))?; Ok(format!("{} ({} file(s), {:.1} KB)\nsha256 {}", f.display(), b.files.len(), raw.len() as f64 / 1e3, sum(&raw)))
+}

@@ -1,11 +1,11 @@
 //! Names, types, errors, effects and complete `match`. Produces the typed tree.
-use crate::{ast::*, diag::*, types::*};
+use crate::{ast::*, diag::*, pack::{Rules, home_of}, types::*};
 use std::collections::{BTreeMap, HashMap};
 
 struct Fx { locals: Vec<Ty>, scopes: Vec<Vec<(String, usize, bool)>>, ret: Ty, loops: u32, caps: Vec<(usize, usize)>, lambda: bool, provide: u32, used: BTreeMap<u32, Span> }
 pub struct Ck {
     pub p: Prog, pub errs: Vec<Diag>, adt_ix: HashMap<String, u32>, fn_ix: HashMap<String, u32>, var_ix: HashMap<String, Vec<(u32, usize)>>, svc_ix: HashMap<String, u32>,
-    consts: HashMap<String, (Option<TyE>, Expr, Span)>, const_te: HashMap<String, Option<TE>>, sub: Vec<Option<Ty>>, tps: Vec<(String, Option<String>)>, fx: Vec<Fx>, lazy: HashMap<u32, FnD>, queue: Vec<(u32, FnD, bool)>, inner: bool, user: std::ops::Range<u32>, obl: Vec<(Ty, String, Span)>,
+    consts: HashMap<String, (Option<TyE>, Expr, Span)>, const_te: HashMap<String, Option<TE>>, sub: Vec<Option<Ty>>, tps: Vec<(String, Option<String>)>, fx: Vec<Fx>, lazy: HashMap<u32, FnD>, queue: Vec<(u32, FnD, bool)>, inner: bool, user: std::ops::Range<u32>, obl: Vec<(Ty, String, Span)>, rules: Rules, std_adts: u32,
 }
 type R = Res<TE>;
 fn te(k: TK, ty: Ty, sp: Span) -> TE { TE { k, ty, sp } }
@@ -22,8 +22,8 @@ fn near<'a>(n: &str, all: impl Iterator<Item = &'a String>) -> Option<String> {
 }
 
 /// `user`: numbers of the program's own files; library and generated code may use private names.
-pub fn check(items: Vec<(Item, bool)>, user: std::ops::Range<u32>) -> (Prog, Vec<Diag>) {
-    let mut c = Ck { p: Prog::default(), errs: vec![], adt_ix: HashMap::new(), fn_ix: HashMap::new(), var_ix: HashMap::new(), svc_ix: HashMap::new(), consts: HashMap::new(), const_te: HashMap::new(), sub: vec![], tps: vec![], fx: vec![], lazy: HashMap::new(), queue: vec![], inner: false, user, obl: vec![] };
+pub fn check(items: Vec<(Item, bool)>, user: std::ops::Range<u32>, rules: Rules) -> (Prog, Vec<Diag>) {
+    let mut c = Ck { p: Prog::default(), errs: vec![], adt_ix: HashMap::new(), fn_ix: HashMap::new(), var_ix: HashMap::new(), svc_ix: HashMap::new(), consts: HashMap::new(), const_te: HashMap::new(), sub: vec![], tps: vec![], fx: vec![], lazy: HashMap::new(), queue: vec![], inner: false, user, obl: vec![], rules, std_adts: 0 };
     c.run(items);
     (c.p, c.errs)
 }
@@ -33,6 +33,7 @@ impl Ck {
     fn run(&mut self, items: Vec<(Item, bool)>) {
         let dup = |c: &mut Ck, n: &str, sp: Span| { let r = errh::<()>("duplicate", sp, format!("`{n}` is declared twice"), "each name in a project is unique"); c.e(r); };
         // 1. names of types and services
+        self.std_adts = items.iter().filter(|x| x.1 && matches!(x.0, Item::Struct { .. } | Item::Enum { .. })).count() as u32;
         for (it, builtin) in &items {
             match it {
                 Item::Struct { name, sp, tps, .. } | Item::Enum { name, sp, tps, .. } => {
@@ -86,6 +87,7 @@ impl Ck {
                 }
                 Item::Test(name, f) => {
                     let s = self.sig(&f, None); let Some(mut s) = self.e(s) else { continue };
+                    if let Some(n) = s.ps.iter().find_map(|p| self.holds_closed(&p.1, &mut vec![])) { let r = errh::<()>("closed", f.sp, format!("a test cannot make up a `{n}`, it is closed"), "take plain values and make it with the functions of its package"); self.e(r); continue }
                     s.name = format!("test {name}"); let id = self.p.fns.len() as u32;
                     self.p.tests.push(TestD { name, f: id, ranges: f.ps.iter().map(|p| p.range).collect(), real: !f.needs.is_empty(), sp: f.sp });
                     self.p.fns.push(TFn { sig: s, locals: vec![], body: None });
@@ -125,6 +127,16 @@ impl Ck {
             }
             self.sub.clear();
         }
+    }
+    fn home(&self, sp: Span) -> &str { self.rules.home.get(&sp.f).map_or("", |s| s) }
+    /// A closed type is made and opened only at home.
+    fn opens(&self, id: u32, sp: Span) -> Res<()> {
+        let n = &self.p.adts[id as usize].name; if !self.rules.closed.contains(n) || self.home(sp) == home_of(n) { return Ok(()) }
+        errh("closed", sp, format!("`{n}` is closed: only its package makes one or looks inside"), { let mut m: Vec<_> = self.fn_ix.keys().filter(|k| k.starts_with(&format!("{n}.")) && !self.rules.hidden.contains(*k)).cloned().collect(); m.sort(); if m.is_empty() { "it has no functions for others".to_string() } else { format!("use its functions: {}", m.join(", ")) } })
+    }
+    fn holds_closed(&self, t: &Ty, seen: &mut Vec<u32>) -> Option<String> {
+        match t { Ty::List(a) => self.holds_closed(a, seen), Ty::Map(a, b) => self.holds_closed(a, seen).or_else(|| self.holds_closed(b, seen)),
+            Ty::Adt(i, a) => { let d = &self.p.adts[*i as usize]; if self.rules.closed.contains(&d.name) { return Some(d.name.clone()) } if seen.contains(i) { return None } seen.push(*i); a.iter().chain(d.vars.iter().flat_map(|v| v.1.iter().map(|f| &f.1))).find_map(|t| self.holds_closed(t, seen)) } _ => None }
     }
     fn fn_body(&mut self, b: &Block, ret: &Ty, fails: bool) -> R {
         let want = if fails { if let Ty::Adt(RESULT, a) = ret { a[0].clone() } else { unreachable!() } } else { ret.clone() };
@@ -358,7 +370,7 @@ impl Ck {
     fn field(&mut self, t: &Ty, f: &str, sp: Span) -> Res<(usize, Ty)> {
         let t = self.zonk(t);
         if f.len() > 1 && f.ends_with('_') && !self.inner { return errh("private", sp, format!("`{f}` is private to the library"), "names that end with `_` are not for use from outside") }
-        if let Ty::Adt(i, a) = &t { let d = &self.p.adts[*i as usize]; if d.is_struct { if let Some(k) = d.vars[0].1.iter().position(|x| x.0 == f) { return Ok((k, d.vars[0].1[k].1.subst(a))) }
+        if let Ty::Adt(i, a) = &t { let d = &self.p.adts[*i as usize]; if d.is_struct { if let Some(k) = d.vars[0].1.iter().position(|x| x.0 == f) { self.opens(*i, sp)?; return Ok((k, d.vars[0].1[k].1.subst(a))) }
             let h = near(f, d.vars[0].1.iter().map(|x| &x.0)).map_or_else(|| format!("it has: {}", d.vars[0].1.iter().map(|x| x.0.as_str()).collect::<Vec<_>>().join(", ")), |x| format!("did you mean `{x}`?"));
             return errh("unknown_field", sp, format!("`{}` has no field `{f}`", d.name), h) } }
         if t == Ty::Err { return Ok((0, Ty::Err)) }
@@ -404,7 +416,7 @@ impl Ck {
                 if let Some((i, _, t)) = self.find(n) { return Ok(te(TK::Local(i), t, sp)) }
                 if let Some(t) = self.constant(n, sp)? { return Ok(t) }
                 if let Some(&f) = self.fn_ix.get(n) {
-                    self.wake(f);
+                    if self.rules.hidden.contains(n) && self.home(sp) != home_of(n) { return err("private", sp, format!("`{n}` belongs to the inside of its package")) } self.wake(f);
                     let s = self.p.fns[f as usize].sig.clone(); let ta = self.fresh(&s, sp); self.uses(&s.needs, sp);
                     if s.ps.iter().any(|p| p.2) { return err("type", sp, "a function with `mut` parameters cannot be used as a value") }
                     let t = Ty::Fn(s.ps.iter().map(|p| p.1.subst(&ta)).collect(), Box::new(s.ret.subst(&ta))); return Ok(te(TK::FnRef(f, ta), t, sp));
@@ -422,7 +434,7 @@ impl Ck {
             }
             EK::Struct(n, fs, base) => {
                 let Some(&id) = self.adt_ix.get(n) else { let h = near(n, self.adt_ix.keys()).map_or("declare it with `struct`".into(), |x| format!("did you mean `{x}`?")); return errh("unknown_type", sp, format!("no struct is called `{n}`"), h) };
-                let d = self.p.adts[id as usize].clone(); if !d.is_struct { return err("type", sp, format!("`{n}` is an enum; pick a variant: `{n}.{}`", d.vars[0].0)) }
+                let d = self.p.adts[id as usize].clone(); self.opens(id, sp)?; if !d.is_struct { return err("type", sp, format!("`{n}` is an enum; pick a variant: `{n}.{}`", d.vars[0].0)) }
                 let ta: Vec<Ty> = d.tps.iter().map(|_| self.var()).collect(); let t = Ty::Adt(id, ta.clone()); if let Some(w) = want { self.unify(&t, w); }
                 let fd = &d.vars[0].1; let mut out: Vec<Option<TE>> = vec![None; fd.len()];
                 for (f, x) in fs { let (i, ft) = self.field(&t, f, x.sp)?; if out[i].is_some() { return err("duplicate", x.sp, format!("field `{f}` is set twice")) } let y = self.expr(x, Some(&ft))?; out[i] = Some(self.fit(y, &ft, x.sp)?) }
@@ -630,6 +642,7 @@ impl Ck {
     }
     fn call(&mut self, id: u32, recv: Option<(&Expr, TE)>, args: &[Arg], want: Option<&Ty>, sp: Span) -> R {
         self.wake(id); let s = self.p.fns[id as usize].sig.clone();
+        if self.rules.hidden.contains(&s.name) && self.home(sp) != home_of(&s.name) { return errh("private", sp, format!("`{}` belongs to the inside of its package", s.name), "its author did not write `pub` before it") }
         if s.name.ends_with('_') && !self.inner && !self.user.contains(&s.sp.f) { return errh("private", sp, format!("`{}` is private to the library", s.name), "names that end with `_` are not for use from outside") } let ta = self.fresh(&s, sp); self.uses(&s.needs, sp);
         let mut a = vec![];
         if let Some((r, x)) = &recv {
@@ -663,6 +676,8 @@ impl Ck {
             return errh("unknown_variant", sp, format!("`{e}` has no variant `{n}`"), near(n, d.vars.iter().map(|v| &v.0)).map_or_else(|| d.vars.iter().map(|v| v.0.as_str()).collect::<Vec<_>>().join(", "), |x| format!("did you mean `{x}`?")));
         }
         if let Some(Ty::Adt(i, _)) = want { if let Some(x) = c.iter().find(|x| x.0 == *i) { return Ok(*x) } }
+        // without a type to go by, the variants of the same package and of the library count
+        let here = self.home(sp).to_string(); let c: Vec<_> = if self.rules.home.is_empty() { c } else { c.into_iter().filter(|x| { let d = &self.p.adts[x.0 as usize]; let h = home_of(&d.name); if h.is_empty() { here.is_empty() || self.std_adts > x.0 } else { h == here } }).collect() };
         match c.as_slice() { [x] => Ok(*x), [] => self.unknown(n, sp), _ => errh("ambiguous", sp, format!("several enums have `{n}`"), c.iter().map(|x| format!("`{}.{n}`", self.p.adts[x.0 as usize].name)).collect::<Vec<_>>().join(" or ")) }
     }
 

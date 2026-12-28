@@ -12,6 +12,10 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
       --target linux|windows   also from the other system
       --target web             a page: -o is the folder
   zurvan deploy [PATH] --to NAME   put it on a cPanel host (~/.zurvan/hosts.json)
+  zurvan add NAME              add a package: a name, an https address or a folder
+      --allow Http,Db          what it may touch; it says itself what it asks for
+  zurvan remove NAME, zurvan packages       take one out, or show all and what they may touch
+  zurvan pack [PATH] -o FILE   make a package of this project for others
   zurvan fmt [PATH]            tidy the code (--check: only look)
   zurvan update                get the newest version (--check: only look)
   zurvan show [PATH] [FUNCTION] [-o FILE]   what the compiler makes of a function
@@ -37,7 +41,8 @@ fn main() {
     let json = flag("--json", false).is_some(); let vm = flag("--vm", false).is_some(); let engine = if vm { Engine::Vm } else { Engine::Jit };
     let load = |p: &str| -> IProg {
         let src = run::sources(Path::new(p)).unwrap_or_else(|e| die(e));
-        run::compile(src).unwrap_or_else(|(f, e)| { if json { println!("{}", serde_json::json!({"ok": false, "errors": e.iter().map(|d| f.json(d)).collect::<Vec<_>>()})) } else { for d in &e { eprintln!("{}\n", f.show(d)) } eprintln!("{} mistake(s) found", e.len()) } exit(1) })
+        let packs = zurvan::project::packs(Path::new(p)).unwrap_or_else(|e| die(e));
+        run::compile_with(src, &packs).unwrap_or_else(|(f, e)| { if json { println!("{}", serde_json::json!({"ok": false, "errors": e.iter().map(|d| f.json(d)).collect::<Vec<_>>()})) } else { for d in &e { eprintln!("{}\n", f.show(d)) } eprintln!("{} mistake(s) found", e.len()) } exit(1) })
     };
     match cmd.as_str() {
         "run" => { let p = if a.is_empty() { ".".into() } else { a.remove(0) }; let l = Loaded::new(load(&p), engine).unwrap_or_else(|e| die(e)); exit(run::main(&l, a)) }
@@ -64,6 +69,10 @@ fn main() {
         "deploy" => {
             let to = flag("--to", true).unwrap_or_else(|| die("where to? `zurvan deploy --to NAME`".into())); let at = PathBuf::from(a.first().map_or(".", |s| s)); let p = load(&at.to_string_lossy()); if p.main.is_none() { die("there is no `fn main()`".into()) } let files = if at.is_dir() { Some(at.join("static")) } else { None };
             match zurvan::deploy::deploy(pack(p, "linux"), files.as_deref(), &to, &|m| println!("  {m}")) { Ok(m) => println!("{m}"), Err(e) => die(e) }
+        }
+        "add" | "remove" | "packages" | "pack" => {
+            use zurvan::project as pr; let allow: Vec<String> = flag("--allow", true).map_or(vec![], |v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()); let at = flag("--in", true).unwrap_or(".".into()); let at = Path::new(&at); let out = flag("-o", true); let name = a.first().cloned();
+            let r = match (cmd.as_str(), name) { ("add", Some(n)) => pr::add(at, &n, &allow), ("remove", Some(n)) => pr::remove(at, &n), ("add" | "remove", None) => Err(format!("which package? `zurvan {cmd} ali/shop`")), ("pack", n) => pr::make(n.as_deref().map_or(at, Path::new), out.as_deref()), _ => pr::show(at) }; println!("{}", r.unwrap_or_else(|e| die(e)))
         }
         "show" => { // what the compiler makes of a function
             let bin = flag("-o", true); let mut p = load(a.first().map_or(".", |s| s)); let w = a.get(1).cloned(); zurvan::opt::optimize(&mut p); let k = zurvan::opt::used(&p); let c = zurvan::x64::compile(&p, &k).unwrap_or_else(|e| die(e)); let mut out = String::new();

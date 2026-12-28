@@ -1,12 +1,14 @@
 //! Tokens to syntax tree. A new line ends a statement unless the line cannot be complete.
-use crate::{ast::*, diag::*, lex::*};
+use crate::{ast::*, diag::*, lex::*, pack::Mark};
 
 pub struct Ps { t: Vec<Tok>, i: usize, no_struct: bool }
 type P<X> = Res<X>;
 
-pub fn parse(src: &str, f: u32) -> P<Vec<Item>> {
+pub fn parse(src: &str, f: u32) -> P<Vec<Item>> { Ok(marked(src, f)?.0) }
+/// Also says what is written before each declaration: `pub`, `closed`.
+pub fn marked(src: &str, f: u32) -> P<(Vec<Item>, Vec<Mark>)> {
     let mut p = Ps { t: lex(src, f)?, i: 0, no_struct: false };
-    let mut out = vec![];
+    let mut out = vec![]; let mut marks = vec![];
     let lines: Vec<&str> = src.lines().collect(); let (mut ln, mut seen) = (0, 0);
     while p.cur() != &T::Eof {
         let sp = p.sp();
@@ -14,10 +16,11 @@ pub fn parse(src: &str, f: u32) -> P<Vec<Item>> {
         ln += src[seen..sp.s as usize].matches('\n').count(); seen = sp.s as usize;
         let mut doc: Vec<&str> = lines[..ln].iter().rev().map_while(|l| l.trim().strip_prefix("///")).map(str::trim).collect();
         doc.reverse();
-        out.push(p.item(doc.join("\n"))?);
+        let mut m = Mark::default(); if p.eat_kw("pub") { m.open = true } if p.kw("closed") { let s = p.sp(); p.adv(); m.closed = true; if !p.kw("struct") { return errh("syntax", s, "only a `struct` can be closed", "`pub closed struct Money { }`: others may hold it, but not make or open it") } }
+        marks.push(m); out.push(p.item(doc.join("\n"))?);
         while p.eat(";") {}
     }
-    Ok(out)
+    Ok((out, marks))
 }
 
 impl Ps {
@@ -94,7 +97,7 @@ impl Ps {
             }
             "class" | "interface" | "trait" | "impl" => errh("syntax", sp, format!("`{k}` does not exist"), "use `struct` for data and `fn Type.name(self) { }` for its methods"),
             "def" | "func" | "function" => errh("syntax", sp, format!("`{k}` is written `fn`"), "`fn add(a: i64, b: i64) -> i64 { a + b }`"),
-            "import" | "use" | "from" | "include" => errh("syntax", sp, "there are no imports", "all .zur files of a project see each other"),
+            "import" | "use" | "from" | "include" => errh("syntax", sp, "there are no imports", "all .zur files of a project see each other; a package from `zurvan add` is used as `Shop.price(...)`"),
             _ => errh("syntax", sp, format!("expected a declaration, found `{k}`"), "statements live inside a function, for example `fn main() { }`"),
         }
     }
@@ -109,8 +112,10 @@ impl Ps {
         if !n.starts_with(|c: char| c.is_ascii_uppercase()) { return errh("naming", sp, format!("{what} starts with a capital letter"), format!("`{}{}`", n[..1].to_uppercase(), &n[1..])) }
         Ok(n)
     }
+    /// `Order`, or `Shop.Order` out of a package.
+    fn dotted(&mut self, what: &str) -> P<String> { let n = self.id(what)?; if n.starts_with(|c: char| c.is_ascii_uppercase()) && self.is(".") && matches!(self.at(1), T::Id(s) if s.starts_with(|c: char| c.is_ascii_uppercase())) { self.adv(); let m = self.id(what)?; return Ok(format!("{n}.{m}")) } Ok(n) }
     fn tparams(&mut self) -> P<Vec<(String, Option<String>)>> { if self.eat("<") { self.list(">", |p| { let n = p.upper("a type parameter")?; let b = if p.eat(":") { Some(p.upper("a bound")?) } else { None }; Ok((n, b)) }) } else { Ok(vec![]) } }
-    fn needs(&mut self) -> P<Vec<(String, Span)>> { if self.eat_kw("needs") { self.need("{")?; self.list("}", |p| { let s = p.sp(); Ok((p.upper("a service name")?, s)) }) } else { Ok(vec![]) } }
+    fn needs(&mut self) -> P<Vec<(String, Span)>> { if self.eat_kw("needs") { self.need("{")?; self.list("}", |p| { let s = p.sp(); Ok((p.dotted("a service name")?, s)) }) } else { Ok(vec![]) } }
     fn param(&mut self) -> P<Param> {
         let mt = self.eat_kw("mut"); let sp = self.sp();
         if self.eat_kw("self") { return Ok(Param { name: "self".into(), mt, ty: TyE { k: TyK::Unit, sp }, range: None, sp }) }
@@ -149,7 +154,7 @@ impl Ps {
         let mut t = if self.eat_kw("fn") { self.need("(")?; let a = self.list(")", |p| p.ty())?; let r = if self.eat("->") { self.ty()? } else { TyE { k: TyK::Unit, sp } }; TyE { k: TyK::Fn(a, Box::new(r)), sp } }
         else if self.eat("(") { if self.eat(")") { TyE { k: TyK::Unit, sp } } else { let t = self.ty()?; self.need(")")?; t } }
         else if self.is("[") { return errh("syntax", sp, "a list type is written `List<T>`", "`List<i64>`") }
-        else { let n = self.id("a type")?; let a = if self.eat("<") { self.list(">", |p| p.ty())? } else { vec![] }; TyE { k: TyK::Name(n, a), sp: sp.to(self.prev()) } };
+        else { let n = self.dotted("a type")?; let a = if self.eat("<") { self.list(">", |p| p.ty())? } else { vec![] }; TyE { k: TyK::Name(n, a), sp: sp.to(self.prev()) } };
         while self.is("?") && !self.nl() { self.adv(); t = TyE { sp: sp.to(self.prev()), k: TyK::Opt(Box::new(t)) } }
         Ok(t)
     }
@@ -253,7 +258,9 @@ impl Ps {
             else if self.is("?") && !self.nl() { self.adv(); EK::Try(Box::new(e)) }
             else if self.is(".") {
                 self.adv(); let n = match self.cur().clone() { T::Id(n) => { self.adv(); n } _ => return err("syntax", self.sp(), format!("expected a name after `.`, found {}", self.show())) };
-                if self.is("(") && !self.nl() { self.adv(); EK::Method(Box::new(e), n, self.args()?) } else { EK::Field(Box::new(e), n) }
+                if self.is("(") && !self.nl() { self.adv(); EK::Method(Box::new(e), n, self.args()?) }
+                else if let (EK::Name(p), true) = (&e.k, self.is("{") && !self.no_struct && !self.nl() && n.starts_with(|c: char| c.is_ascii_uppercase())) { if p.starts_with(|c: char| c.is_ascii_uppercase()) { let full = format!("{p}.{n}"); self.fields(full)? } else { EK::Field(Box::new(e), n) } }
+                else { EK::Field(Box::new(e), n) }
             } else { return Ok(e) };
             e = Expr { sp: sp.to(self.prev()), k };
         }
@@ -307,7 +314,7 @@ impl Ps {
                 "break" => { self.adv(); EK::Break }
                 "continue" => { self.adv(); EK::Continue }
                 "provide" => {
-                    self.adv(); let n = self.upper("a service name")?; self.need("{")?;
+                    self.adv(); let n = self.dotted("a service name")?; self.need("{")?;
                     let mut v = vec![]; while !self.is("}") { let k = self.id("an operation name")?; self.need(":")?; v.push((k, self.expr()?)); self.eat(","); } self.adv();
                     EK::Provide(n, v, self.block()?)
                 }
@@ -316,19 +323,23 @@ impl Ps {
                 _ => {
                     let n = self.id("a value")?;
                     if self.is("{") && !self.no_struct && !self.nl() && n.starts_with(|c: char| c.is_ascii_uppercase()) {
-                        self.adv(); let (mut v, mut base) = (vec![], None);
-                        while !self.is("}") {
-                            if self.eat("..") { base = Some(bx(self.expr()?)); self.eat(","); break }
-                            let fsp = self.sp(); let f = self.id("a field name")?; let e = if self.eat(":") { self.expr()? } else { Expr { k: EK::Name(f.clone()), sp: fsp } }; v.push((f, e));
-                            if !self.eat(",") && !self.nl() && !self.is("}") { return err("syntax", self.sp(), "expected `,` between fields") }
-                        }
-                        self.need("}")?; EK::Struct(n, v, base)
+                        self.fields(n)?
                     } else { EK::Name(n) }
                 }
             },
             _ => return err("syntax", sp, format!("expected a value, found {}", self.show())),
         };
         Ok(Expr { k, sp: sp.to(self.prev()) })
+    }
+    /// The inside of `Point { x: 1, ..old }`.
+    fn fields(&mut self, n: String) -> P<EK> {
+        self.adv(); let (mut v, mut base) = (vec![], None);
+        while !self.is("}") {
+            if self.eat("..") { base = Some(Box::new(self.expr()?)); self.eat(","); break }
+            let fsp = self.sp(); let f = self.id("a field name")?; let e = if self.eat(":") { self.expr()? } else { Expr { k: EK::Name(f.clone()), sp: fsp } }; v.push((f, e));
+            if !self.eat(",") && !self.nl() && !self.is("}") { return err("syntax", self.sp(), "expected `,` between fields") }
+        }
+        self.need("}")?; Ok(EK::Struct(n, v, base))
     }
     fn if_expr(&mut self) -> P<Expr> {
         let sp = self.sp(); self.adv();
@@ -356,7 +367,7 @@ impl Ps {
             T::P(".") => { self.adv(); let n = self.upper("a variant name")?; self.pvar(None, n)? }
             T::Id(w) if w == "_" => { self.adv(); PK::Any }
             T::Id(w) if w == "true" || w == "false" => { self.adv(); PK::Bool(w == "true") }
-            T::Id(w) => { let n = self.id("a pattern")?; if w.starts_with(|c: char| c.is_ascii_uppercase()) { if self.eat(".") { let v = self.upper("a variant name")?; self.pvar(Some(n), v)? } else { self.pvar(None, n)? } } else { PK::Bind(n) } }
+            T::Id(w) => { let n = self.id("a pattern")?; if w.starts_with(|c: char| c.is_ascii_uppercase()) { if self.eat(".") { let v = self.upper("a variant name")?; if self.eat(".") { let w = self.upper("a variant name")?; self.pvar(Some(format!("{n}.{v}")), w)? } else { self.pvar(Some(n), v)? } } else { self.pvar(None, n)? } } else { PK::Bind(n) } }
             _ => return err("syntax", sp, format!("expected a pattern, found {}", self.show())),
         };
         Ok(Pat { k, sp: sp.to(self.prev()) })

@@ -114,6 +114,7 @@ impl Ctx {
                 for (n, y) in a { let v = self.from_json(y, *x, &sub(n), made)?; if r { made.pop(); } let k = if s { self.str(n) } else { match n.parse::<i64>() { Ok(i) => i as u64, Err(_) => { if r { self.release(v) } return Err(format!("{}: the key is not a whole number", sub(n))) } } }; if let Some(o) = self.h.map_put(m, k, v) { if r { self.release(o) } } if s { self.release(k) } } m
             }
             RT::Adt { name, st, vars } => {
+                if self.prog().closed.contains(name) { return Err(format!("{}: `{name}` is closed, only its package makes one", if at.is_empty() { "JSON" } else { at })) }
                 if name == "Bytes" { let Some(v) = j.as_str().and_then(crate::native::unb64) else { return e("base64 text") }; let s = self.bytes(&v); return Ok(self.rec(0, 1, &[s])) }
                 if name == "Option" { return if j.is_null() { Ok(1) } else { let t = vars[1].1[0].1; let v = self.from_json(j, t, at, made)?; Ok(self.some(v, self.ty(t as u64).is_ref())) } }
                 let null = J::Null; let (vi, fs, get): (usize, _, Vec<(String, &J)>) = if *st { let J::Object(a) = j else { return e("an object") }; (0, &vars[0].1, vars[0].1.iter().map(|f| (sub(&f.0), a.get(&f.0).unwrap_or(&null))).collect()) }

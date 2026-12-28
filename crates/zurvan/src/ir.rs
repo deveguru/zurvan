@@ -53,7 +53,7 @@ pub use zurvan_core::RT;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ITest { pub name: String, pub f: u32, pub params: Vec<(u32, Option<(i128, i128)>)>, pub real: bool, pub at: String }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub struct IProg { pub fns: Vec<IFn>, pub strs: Vec<String>, pub types: Vec<RT>, pub sites: Vec<String>, pub ops: Vec<String>, pub tests: Vec<ITest>, pub main: Option<u32>, pub error_ty: u32 }
+pub struct IProg { pub fns: Vec<IFn>, pub strs: Vec<String>, pub types: Vec<RT>, pub sites: Vec<String>, pub ops: Vec<String>, pub tests: Vec<ITest>, pub main: Option<u32>, pub error_ty: u32, /** types that never come out of JSON */ #[serde(default)] pub closed: Vec<String> }
 
 /// Which registers an instruction reads and which one it writes, once for looking and once for changing.
 macro_rules! operands { ($me:expr, $u:ident, $d:ident) => { match $me {

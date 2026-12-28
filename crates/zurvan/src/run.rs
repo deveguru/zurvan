@@ -2,7 +2,7 @@
 use crate::{exec, ir::*, opt, rt::*, testing::{TestResult, run_test}, vm, x64};
 use std::{collections::HashMap, path::{Path, PathBuf}};
 
-pub use crate::front::{LIBS, compile};
+pub use crate::front::{LIBS, compile, compile_with};
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Engine { Jit, Vm }
 
 pub fn sources(p: &Path) -> Result<Vec<(String, String)>, String> {

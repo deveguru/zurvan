@@ -241,6 +241,42 @@ fn Response.json<T>(value: T) -> Response { Response { status: 200, headers: ["c
 fn Response.error(status: i64, message: str) -> Response { var r = Response.json(Reply_ { error: message }); r.status = status; r }
 /// Safe to put into a page: `<` and friends become harmless.
 fn str.escape(self) -> str { self.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;") }
+/// The visitor's side of an answer that goes on. `false`: the visitor has left.
+struct Events { out: Channel<str> }
+fn Events.send(self, text: str) -> bool { self.out.send("data: {text.replace("\r", "").replace("\n", "\ndata: ")}\n\n") }
+/// In the page: `source.addEventListener(name, ...)`.
+fn Events.named(self, name: str, text: str) -> bool { self.out.send("event: {name.replace("\r", "").replace("\n", " ")}\n") && self.send(text) }
+extern fn live_(work: fn(), channels: List<Channel<str>>)
+/// Goes on after the function has returned: `work` sends events, the page reads them with `new EventSource(address)`.
+fn Response.events(work: fn(Events)) -> Response { let r = Response.live("text/event-stream", |out| work(Events { out })); r }
+/// Text that is sent piece by piece, as `work` writes it into the channel.
+fn Response.live(kind: str, work: fn(Channel<str>)) -> Response {
+    let out: Channel<str> = channel(16)
+    live_(|| work(out), [out])
+    Response { status: 200, headers: ["content-type": kind, "cache-control": "no-cache", "x-accel-buffering": "no", "%live": "{out.id_}"], body: "" }
+}
+/// All pieces of an answer that goes on; for tests.
+fn Response.pieces(self) -> List<str> {
+    var all: List<str> = []
+    if let Some(id) = self.headers.get("%live") { let out: Channel<str> = Channel { id_: id.to_i64() ?? 0 }; while let Some(s) = out.receive() { all.push(s) } }
+    all
+}
+/// A WebSocket. `inbox` closes when the visitor leaves; wait for it together with other channels by `Channel.select`.
+struct Socket { inbox: Channel<str>, outbox: Channel<str> }
+fn Socket.receive(self) -> str? { self.inbox.receive() }
+fn Socket.send(self, text: str) -> bool { self.outbox.send(text) }
+/// Talks with a page of this site; pages of other sites are refused, because the browser would send them the visitor's cookies.
+fn Response.socket(req: Request, work: fn(Socket)) -> Response {
+    if let Some(from) = req.headers.get("origin") { if from.split("://").last() != req.headers.get("host") { return Response.error(403, "this page belongs to another site") } }
+    if (req.headers.get("upgrade") ?? "").lower() != "websocket" { return Response.error(426, "this address speaks WebSocket; where the server has none, use `Response.events`") }
+    let s = Socket { inbox: channel(16), outbox: channel(16) }
+    live_(|| work(s), [s.outbox, s.inbox])
+    Response { status: 101, headers: ["%socket": "{s.outbox.id_}"], body: "" }
+}
+/// Everybody who joined a topic gets what is sent to it, in this program. Who is 64 messages behind is dropped.
+extern fn Topic.join(name: str) -> Channel<str>
+/// How many got it.
+extern fn Topic.send(name: str, text: str) -> i64
 /// Answers requests until the program is stopped. `app` holds all the `route`s of the program. Also works as a CGI program.
 extern fn serve(port: i64, handler: fn(Request) -> Response) -> () fails
 extern fn log_(line: str)

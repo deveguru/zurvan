@@ -1,0 +1,27 @@
+// Answers that go on, and WebSockets, without a server: the channels are the same.
+route GET "/count" () -> Response { Response.events(|to| { for i in 1..=3 { let _ = to.send("{i}\nof 3") } }) }
+route GET "/parts" () -> Response { Response.live("text/plain", |to| { for w in ["a", "b", "c"] { let _ = to.send(w) } }) }
+route GET "/talk" (req: Request) -> Response { Response.socket(req, echo) }
+fn echo(s: Socket) { while let Some(m) = s.receive() { if m == "bye" { return }; let _ = s.send("you said {m}") } }
+fn ask_(path: str, headers: Map<str, str>) -> Response { app(Request { method: "GET", path, query: [:], headers, body: "" }) }
+test "events" { let r = ask_("/count", [:]); assert r.status == 200 && r.headers["content-type"] == "text/event-stream"; assert r.pieces() == ["data: 1\ndata: of 3\n\n", "data: 2\ndata: of 3\n\n", "data: 3\ndata: of 3\n\n"] }
+test "pieces" { assert ask_("/parts", [:]).pieces() == ["a", "b", "c"]; assert ask_("/none", [:]).pieces().is_empty() }
+test "a socket needs a browser of this site" {
+    assert ask_("/talk", [:]).status == 426
+    assert ask_("/talk", ["upgrade": "websocket", "host": "a.ir", "origin": "https://b.ir"]).status == 403
+    assert ask_("/talk", ["upgrade": "websocket", "host": "a.ir", "origin": "https://a.ir"]).status == 101
+}
+test "a conversation" {
+    let s = Socket { inbox: channel(4), outbox: channel(4) }
+    let t = spawn(|| echo(s))
+    assert s.inbox.send("hi") && s.outbox.receive() == Some("you said hi") && s.inbox.send("bye")
+    t.wait()?
+}
+test "topics" {
+    let a = Topic.join("news"); let b = Topic.join("news")
+    assert Topic.send("news", "x") == 2 && a.receive() == Some("x") && b.receive() == Some("x")
+    a.close()
+    assert Topic.send("news", "y") == 1 && Topic.send("other", "z") == 0
+    for i in 0..63 { assert Topic.send("news", "{i}") == 1 }
+    assert Topic.send("news", "too much") == 0
+}

@@ -6,10 +6,10 @@ use std::{collections::{BTreeMap, HashMap, VecDeque}, sync::{Arc, LazyLock, Mute
 const STACK: usize = 8 << 20;
 static NEXT: AtomicI64 = AtomicI64::new(1);
 
-type Prov = Arc<Vec<(usize, P)>>;
-fn provided(c: &Ctx) -> Prov { let mut at: HashMap<usize, usize> = HashMap::new(); Arc::new(c.prov_stack.iter().map(|o| { let i = at.entry(*o).or_default(); *i += 1; (*o, c.pack(c.prov[*o][*i - 1])) }).collect()) }
+pub type Prov = Arc<Vec<(usize, P)>>;
+pub fn provided(c: &Ctx) -> Prov { let mut at: HashMap<usize, usize> = HashMap::new(); Arc::new(c.prov_stack.iter().map(|o| { let i = at.entry(*o).or_default(); *i += 1; (*o, c.pack(c.prov[*o][*i - 1])) }).collect()) }
 fn child(l: &Loaded, capture: bool, prov: &Prov, stop: &Arc<Stop>) -> Box<Ctx> { let mut c = l.ctx(); c.set_stop(stop.clone()); if capture { c.capture = Some(String::new()) } if !prov.is_empty() { c.prov = vec![vec![]; l.prog.ops.len()] } for (o, p) in prov.iter() { let v = c.h.unpack(p); c.prov[*o].push(v); c.prov_stack.push(*o) } c }
-fn loaded(c: &Ctx) -> &'static Loaded { unsafe { &*(c.engine as *const Loaded) } }
+pub fn loaded(c: &Ctx) -> &'static Loaded { unsafe { &*(c.engine as *const Loaded) } }
 /// Starts a task that makes the calls `next` asks for. False: this system does not allow one more.
 pub fn launch(l: &'static Loaded, capture: bool, prov: Prov, stop: Arc<Stop>, mut next: Next) -> bool {
     if l.code.is_some() { sched::start(Box::new(move || (child(l, capture, &prov, &stop), stop)), next); return true }
@@ -54,14 +54,24 @@ impl Line {
     fn leave(&mut self, id: u64) { if let Some(k) = self.at.remove(&id) { self.by.remove(&k); } }
     fn call(&mut self) -> bool { let Some((_, w)) = self.by.pop_first() else { return false }; self.at.remove(&w.id); w.wake(); true }
 }
-struct Chan { q: VecDeque<P>, cap: usize, closed: bool, takers: Line, givers: Line }
+pub struct Chan { q: VecDeque<P>, cap: usize, closed: bool, takers: Line, givers: Line }
 impl Chan {
     /// After every change: whoever can go on now is woken. A taker who found his value elsewhere passes the call on like this.
     fn nudge(&mut self) { if self.closed { while self.takers.call() {} while self.givers.call() {} return } if !self.q.is_empty() { self.takers.call(); } if self.q.len() < self.cap { self.givers.call(); } }
+    /// For the web server: the next value, `None` at the end; else `w` is woken when there is something.
+    pub fn take(&mut self, w: &Waker) -> Result<Option<P>, ()> { if let Some(p) = self.q.pop_front() { self.nudge(); return Ok(Some(p)) } if self.closed { return Ok(None) } self.takers.add(w); Err(()) }
+    /// `Some(false)` when the channel is closed; `None`: full, `w` is woken when there is room.
+    pub fn give(&mut self, p: &mut Option<P>, w: &Waker) -> Option<bool> { if self.closed { return Some(false) } if self.q.len() < self.cap { self.q.push_back(p.take()?); self.nudge(); return Some(true) } self.givers.add(w); None }
+    /// Never waits: a full channel is closed. False when nobody can get it any more.
+    pub fn post(&mut self, p: P) -> bool { if self.closed { return false } if self.q.len() >= self.cap { self.closed = true; self.nudge(); return false } self.q.push_back(p); self.nudge(); true }
+    pub fn leave(&mut self, id: u64) { self.takers.leave(id); self.givers.leave(id); self.nudge() }
 }
-type Door = Arc<Mutex<Chan>>;
+pub fn open(room: usize) -> (i64, Door) { let id = NEXT.fetch_add(1, Relaxed); let d = Arc::new(Mutex::new(Chan { q: VecDeque::new(), cap: room.max(1), closed: false, takers: Line::default(), givers: Line::default() })); CHANS.lock().unwrap().insert(id, d.clone()); (id, d) }
+/// Closes a channel; what is still in it can be taken, unless nobody will (`all`).
+pub fn shut(id: i64, all: bool) { if let Some(d) = door(id) { let mut g = d.lock().unwrap(); g.closed = true; if all { g.q.clear() } g.nudge(); if g.q.is_empty() { drop(g); CHANS.lock().unwrap().remove(&id); } } }
+pub type Door = Arc<Mutex<Chan>>;
 static CHANS: LazyLock<Mutex<HashMap<i64, Door>>> = LazyLock::new(Default::default);
-fn door(id: i64) -> Option<Door> { CHANS.lock().unwrap().get(&id).cloned() }
+pub fn door(id: i64) -> Option<Door> { CHANS.lock().unwrap().get(&id).cloned() }
 struct Gives { d: Option<Door>, p: Option<P>, id: u64 } impl Drop for Gives { fn drop(&mut self) { if let Some(d) = &self.d { let mut g = d.lock().unwrap(); g.givers.leave(self.id); g.nudge() } } }
 struct Takes { d: Vec<Option<(i64, Door)>>, w: Waker } impl Drop for Takes { fn drop(&mut self) { for (_, d) in self.d.iter().flatten() { let mut g = d.lock().unwrap(); g.takers.leave(self.w.id); g.nudge() } } }
 impl Takes {
@@ -98,10 +108,10 @@ pub const TABLE: &[(&str, F)] = &[
         |c, (k, lost)| { let w = c.waker(); loop { match k.b.get(&w).0? { (_, (Ok(p), s)) => { printed(c, s); return Some(c.h.unpack(&p)) } (_, (Err(m), _)) => { *lost += 1; if *lost == k.stops.len() { return Some(c.fail(format!("race: every task stopped, the last one: {m}"))) } } } } }) }),
     ("within", |c, a| c.waiting(|c| { let end = Instant::now() + Duration::from_millis((a[0] as i64).max(0) as u64); let b: Arc<Basket> = Default::default(); let plain = !is_ref(c, a[2]); let s = start(c, a[1], plain, &b, 0); let w = c.waker(); sched::alarm(&w, end); (Kids { b, stops: vec![s] }, end) },
         |c, (k, end)| { let w = c.waker(); match k.b.get(&w).0 { Some((_, (Ok(p), s))) => { printed(c, s); let v = c.h.unpack(&p); let r = is_ref(c, a[2]); Some(c.some(v, r)) } Some((_, (Err(m), _))) => Some(c.fail(m)), None => if Instant::now() >= *end { Some(1) } else { None } } })),
-    ("channel", |c, a| { let id = NEXT.fetch_add(1, Relaxed); CHANS.lock().unwrap().insert(id, Arc::new(Mutex::new(Chan { q: VecDeque::new(), cap: (a[0] as i64).max(1) as usize, closed: false, takers: Line::default(), givers: Line::default() }))); c.rec(0, 0, &[id as u64]) }),
+    ("channel", |c, a| { let id = open((a[0] as i64).max(1) as usize).0; c.rec(0, 0, &[id as u64]) }),
     ("Channel.send", |c, a| { let r = is_ref(c, a[2]); c.waiting(|c| Gives { d: door(chan(a[0])), p: Some(if r { c.pack(a[1]) } else { P::Raw(a[1]) }), id: c.waker().id }, |c, s| { let Some(d) = &s.d else { return Some(0) }; let w = c.waker(); let mut g = d.lock().unwrap(); if g.closed { return Some(0) } if g.q.len() < g.cap { g.q.push_back(s.p.take().unwrap()); g.nudge(); return Some(1) } g.givers.add(&w); None }) }),
     ("Channel.receive", |c, a| c.waiting(|c| takes(c, vec![chan(a[0])]), |c, s| Some(match s.look()? { Some((_, p)) => { let v = c.h.unpack(&p); let r = is_ref(c, a[1]); c.some(v, r) } None => 1 }))),
-    ("Channel.close", |_, a| { let id = chan(a[0]); if let Some(d) = door(id) { let mut g = d.lock().unwrap(); g.closed = true; g.nudge(); if g.q.is_empty() { drop(g); CHANS.lock().unwrap().remove(&id); } } 0 }),
+    ("Channel.close", |_, a| { shut(chan(a[0]), false); 0 }),
     // takes from the first channel that has something; nothing is ever taken from the others
     ("Channel.select", |c, a| c.waiting(|c| { let l = items(a[0]).iter().map(|x| chan(*x)).collect(); takes(c, l) }, |c, s| Some(match s.look()? { Some((i, p)) => { let r = is_ref(c, a[1]); let v = c.h.unpack(&p); let x = c.rec(0, (r as u64) << 1, &[i as u64, v]); c.some(x, true) } None => 1 }))),
 ];

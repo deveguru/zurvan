@@ -21,6 +21,7 @@ pub mod ast; pub mod diag; pub mod host; pub mod ir; pub mod native; pub mod rt;
 #[cfg(not(target_arch = "wasm32"))] pub mod sched;
 #[cfg(not(target_arch = "wasm32"))] pub mod stacks;
 #[cfg(not(target_arch = "wasm32"))] pub mod svc;
+#[cfg(not(target_arch = "wasm32"))] pub mod live;
 #[cfg(not(target_arch = "wasm32"))] pub mod task;
 #[cfg(not(target_arch = "wasm32"))] pub mod update;
 #[cfg(not(target_arch = "wasm32"))] pub mod wasm;

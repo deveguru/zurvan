@@ -1,5 +1,6 @@
 //! Services that reach the outside world: AI, HTTP, the database and the web server.
-use crate::{cgi, native::decode, rt::*, run::Loaded, wait::Stop};
+use axum::extract::FromRequestParts;
+use crate::{cgi, live, native::decode, rt::*, run::Loaded, wait::Stop};
 use std::{collections::HashMap, io::Write, sync::{Arc, LazyLock, Mutex}, time::Duration};
 
 pub static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(WEB_STACK).max_blocking_threads(std::env::var("ZURVAN_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(64)).enable_all().build().expect("async runtime"));
@@ -23,7 +24,7 @@ async fn send(method: String, url: String, headers: Pairs, body: String) -> Resu
 }
 fn text_pairs(v: u64) -> Pairs { pairs(v).map(|(k, x)| (text(k).to_string(), text(x).to_string())).collect() }
 fn str_map(c: &mut Ctx, p: impl IntoIterator<Item = (String, String)>) -> u64 { let m = c.h.map(true, true, 0); for (k, v) in p { let s = c.str(&v); if let Some(o) = c.h.map_put_with(m, Key::S(k.as_bytes()), s, |h| h.str(&k)) { c.release(o) } } m }
-fn response(c: &mut Ctx, (s, h, b): (u16, Pairs, String)) -> u64 { let h = str_map(c, h); let b = c.str(&b); c.rec(0, 0b110, &[s as u64, h, b]) }
+fn response(c: &mut Ctx, (s, mut h, b): (u16, Pairs, String)) -> u64 { h.retain(|h| !h.0.starts_with('%')); /* these mean something to our own server */ let h = str_map(c, h); let b = c.str(&b); c.rec(0, 0b110, &[s as u64, h, b]) }
 
 /// Lemura is the default AI. ZURVAN_RECORD=file keeps every call; ZURVAN_REPLAY=file answers from it without any cost.
 async fn chat(req: String) -> Result<String, String> {
@@ -104,6 +105,9 @@ fn request(c: &mut Ctx, r: Req) -> (String, u64) {
     let line = format!("{} {}", r.method, r.path); let (m, p) = (c.str(&r.method), c.str(&r.path)); let q = str_map(c, q); let h = str_map(c, r.headers); let b = c.str(&r.body); (line, c.rec(0, 0b11111, &[m, p, q, h, b]))
 }
 type Reply = (u16, Pairs, Vec<u8>);
+/// An answer that goes on after the function has returned; true: a WebSocket.
+fn goes_on(h: &mut Pairs) -> Option<(bool, live::Hold)> { let i = h.iter().position(|h| h.0 == "%live" || h.0 == "%socket")?; let (k, v) = h.remove(i); Some((k == "%socket", live::hold(&v)?)) }
+fn events(h: &Pairs) -> bool { h.iter().any(|h| h.0 == "content-type" && h.1.starts_with("text/event-stream")) }
 fn reply(c: &mut Ctx, line: &str, o: u64) -> Reply {
     c.flush(); if c.trap != 0 { cgi::log(&format!("{line}: stopped at {}: {}", c.place(), c.msg)); return (500, vec![("content-type".into(), "application/json".into())], "{\"error\":\"internal error\"}".into()) }
     let v = fields(o); let s = v[0] as i64; let mut h = text_pairs(v[1]); let n = h.len(); h.retain(|h| h.0 != "%bytes"); let b = if h.len() < n { crate::native::unb64(text(v[2])).unwrap_or_default() } else { text(v[2]).into() }; (if (100..1000).contains(&s) { s as u16 } else { 500 }, h, b)
@@ -121,16 +125,17 @@ fn serve(l: &'static Loaded, f: u32, port: i64) -> Result<(), String> {
     let max = 16 << 20;
     if cgi::is_cgi() {
         let mut r = PENDING.lock().unwrap().take().map_or_else(cgi::read, Ok)?; let body = body(r.body, &mut r.headers);
-        let (s, h, b) = answer(l, f, Req { method: r.method, path: r.path, query: r.query, headers: r.headers, body }); cgi::write(s, &h, &b); return Ok(());
+        let (s, mut h, b) = answer(l, f, Req { method: r.method, path: r.path, query: r.query, headers: r.headers, body }); let on = goes_on(&mut h); cgi::write(s, &h, &b); if let Some((_, on)) = on { live::print(on, events(&h)) } return Ok(());
     }
     let port = u16::try_from(port).map_err(|_| format!("{port} is not a port"))?; let host = std::env::var("ZURVAN_HOST").unwrap_or("127.0.0.1".into());
     RT.block_on(async move {
         let app = axum::Router::new().fallback(move |r: axum::extract::Request| async move {
-            let (p, b) = r.into_parts(); let plain = |s: u16, m: &str| axum::http::Response::builder().status(s).body(axum::body::Body::from(m.to_string())).unwrap();
+            let (mut p, b) = r.into_parts(); let up = if p.headers.contains_key("upgrade") { axum::extract::ws::WebSocketUpgrade::from_request_parts(&mut p, &()).await.ok() } else { None }; let plain = |s: u16, m: &str| axum::http::Response::builder().status(s).body(axum::body::Body::from(m.to_string())).unwrap();
             let Ok(b) = axum::body::to_bytes(b, max).await else { return plain(413, "too large") }; let mut headers: Pairs = p.headers.iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(); let body = body(b.to_vec(), &mut headers);
             let q = Req { method: p.method.to_string(), path: decode(p.uri.path(), false), query: p.uri.query().unwrap_or("").into(), headers, body };
-            let Some((s, h, b)) = answered(l, f, q).await else { return plain(500, "internal error") };
-            let mut o = axum::http::Response::builder().status(s); for (k, v) in h { if let (Ok(k), Ok(v)) = (axum::http::HeaderName::try_from(k), axum::http::HeaderValue::from_str(&v)) { o = o.header(k, v) } } o.body(axum::body::Body::from(b)).unwrap_or_else(|_| plain(500, "internal error"))
+            let Some((s, mut h, b)) = answered(l, f, q).await else { return plain(500, "internal error") };
+            let on = goes_on(&mut h); if let Some((true, on)) = on { return match up { Some(u) => u.max_message_size(live::MESSAGE).on_upgrade(move |w| live::talk(w, on)), None => plain(426, "this address speaks WebSocket") } }
+            let sse = events(&h); let mut o = axum::http::Response::builder().status(s); for (k, v) in h { if let (Ok(k), Ok(v)) = (axum::http::HeaderName::try_from(k), axum::http::HeaderValue::from_str(&v)) { o = o.header(k, v) } } o.body(match on { Some((_, on)) => live::body(on, sse), None => axum::body::Body::from(b) }).unwrap_or_else(|_| plain(500, "internal error"))
         });
         #[cfg(unix)] if let Some(p) = std::env::var_os("ZURVAN_SOCKET") {
             // stays while there is work, ends after a quiet time or when a new version was uploaded

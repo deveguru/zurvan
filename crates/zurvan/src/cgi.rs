@@ -23,6 +23,9 @@ pub fn read() -> Result<Cgi, String> {
 }
 pub fn write(status: u16, headers: &[(String, String)], body: &[u8]) { let clean = |s: &str| s.replace(['\r', '\n'], " "); let mut o = format!("Status: {status}\r\n"); for (k, v) in headers { o += &format!("{}: {}\r\n", clean(k), clean(v)) } o += "\r\n"; let mut h = std::io::stdout().lock(); let _ = h.write_all(o.as_bytes()).and_then(|_| h.write_all(body)).and_then(|_| h.flush()); }
 
+/// The next piece of an answer that goes on. False: nobody reads it any more.
+pub fn more(b: &[u8]) -> bool { let mut h = std::io::stdout().lock(); h.write_all(b).and_then(|_| h.flush()).is_ok() }
+
 #[cfg(unix)] pub fn socket() -> Option<std::path::PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt}; if std::env::var("ZURVAN_STAY").is_ok_and(|v| v == "0") { return None }
     let me = std::env::current_exe().ok()?; let m = std::fs::metadata(&me).ok()?; let home = std::env::var("HOME").ok().filter(|h| !h.is_empty()).map(Into::into).or_else(|| me.ancestors().nth(3).map(|p| p.to_path_buf()))?; let d = home.join(".zurvan"); let _ = std::fs::DirBuilder::new().mode(0o700).create(&d); let md = std::fs::metadata(&d).ok()?; if md.mode() & 0o077 != 0 || md.uid() != m.uid() { return None }
@@ -39,8 +42,10 @@ pub fn write(status: u16, headers: &[(String, String)], body: &[u8]) { let clean
         let _ = c.env("ZURVAN_SOCKET", &p).process_group(0).current_dir(p.parent()?).stdin(null()).stdout(null()).stderr(log.map_or_else(null, Into::into)).spawn(); return None;
     };
     let _ = s.set_read_timeout(Some(Duration::from_secs(300))); let q = if r.query.is_empty() { String::new() } else { format!("?{}", r.query) }; let path: String = r.path.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    let mut h = format!("{} {path}{q} HTTP/1.1\r\nconnection: close\r\ncontent-length: {}\r\n", r.method, r.body.len()); let mut host = false; for (k, v) in &r.headers { if k == "host" { host = true } h += &format!("{k}: {}\r\n", v.replace(['\r', '\n'], " ")) } if !host { h += "host: local\r\n" } h += "\r\n";
-    s.write_all(h.as_bytes()).ok()?; s.write_all(&r.body).ok()?; let mut o = vec![]; s.read_to_end(&mut o).ok()?; let i = o.windows(4).position(|w| w == b"\r\n\r\n")?; let head = std::str::from_utf8(&o[..i]).ok()?; let mut l = head.split("\r\n"); let st = l.next()?.split(' ').nth(1)?.parse().ok()?;
-    let hs: Vec<_> = l.filter_map(|x| x.split_once(": ")).filter(|x| !["connection", "transfer-encoding"].contains(&x.0)).map(|x| (x.0.to_string(), x.1.to_string())).collect(); write(st, &hs, &o[i + 4..]); Some(())
+    let mut h = format!("{} {path}{q} HTTP/1.0\r\nconnection: close\r\ncontent-length: {}\r\n", r.method, r.body.len()); let mut host = false; for (k, v) in &r.headers { if k == "host" { host = true } h += &format!("{k}: {}\r\n", v.replace(['\r', '\n'], " ")) } if !host { h += "host: local\r\n" } h += "\r\n";
+    s.write_all(h.as_bytes()).ok()?; s.write_all(&r.body).ok()?; let (mut o, mut b) = (vec![], vec![0; 16 << 10]); let i = loop { let n = s.read(&mut b).ok()?; if n == 0 { return None } o.extend_from_slice(&b[..n]); if let Some(i) = o.windows(4).position(|w| w == b"\r\n\r\n") { break i } }; let head = std::str::from_utf8(&o[..i]).ok()?; let mut l = head.split("\r\n"); let st = l.next()?.split(' ').nth(1)?.parse().ok()?;
+    let hs: Vec<_> = l.filter_map(|x| x.split_once(": ")).filter(|x| !["connection", "transfer-encoding"].contains(&x.0)).map(|x| (x.0.to_string(), x.1.to_string())).collect(); write(st, &hs, &o[i + 4..]);
+    // an answer may go on for long, so every piece is passed on when it comes
+    while let Ok(n) = s.read(&mut b) { if n == 0 || !more(&b[..n]) { break } } Some(())
 }
 #[cfg(not(unix))] pub fn forward(_: &Cgi) -> Option<()> { None }

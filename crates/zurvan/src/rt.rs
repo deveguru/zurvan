@@ -159,7 +159,7 @@ fn inside(c: &mut Ctx, l: u64, i: u64, extra: usize) -> Option<usize> { let len 
 macro_rules! math { ($($n:literal $f:expr),*) => { &[$(($n, |_, a| { let g: fn(f64) -> f64 = $f; g(f(a[0])).to_bits() })),*] } }
 const MATH: &[(&str, F)] = math!["f64.sqrt" f64::sqrt, "f64.floor" f64::floor, "f64.ceil" f64::ceil, "f64.round" f64::round, "f64.sin" f64::sin, "f64.cos" f64::cos, "f64.tan" f64::tan, "f64.exp" f64::exp, "f64.ln" f64::ln, "f64.asin" f64::asin, "f64.acos" f64::acos, "f64.atan" f64::atan, "f64.tanh" f64::tanh, "f64.log2" f64::log2];
 
-pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| { #[cfg(not(target_arch = "wasm32"))] { [BASE, MATH, crate::svc::TABLE, crate::task::TABLE, crate::native::TABLE, crate::os::TABLE, crate::page::TABLE].concat() } #[cfg(target_arch = "wasm32")] { [BASE, MATH, crate::native::TABLE, crate::web::TABLE].concat() } });
+pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| { #[cfg(not(target_arch = "wasm32"))] { [BASE, MATH, crate::svc::TABLE, crate::live::TABLE, crate::task::TABLE, crate::native::TABLE, crate::os::TABLE, crate::page::TABLE].concat() } #[cfg(target_arch = "wasm32")] { [BASE, MATH, crate::native::TABLE, crate::web::TABLE].concat() } });
 const BASE: &[(&str, F)] = &[
     ("%provide", |c, a| { if c.prov.is_empty() { c.prov = vec![vec![]; c.prog().ops.len()] } for p in a.chunks(2) { c.prov[p[0] as usize].push(p[1]); c.prov_stack.push(p[0] as usize) } 0 }),
     ("%unprovide", |c, a| { // the newest `provide` block: its operations are the ones on top

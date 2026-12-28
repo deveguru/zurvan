@@ -25,7 +25,7 @@ export async function line(canvas, faces) {
   const U = n => g.getUniformLocation(p, n), u = Object.fromEntries(["count", "turns", "pen", "reach", "size", "middle", "touch", "push", "from", "to", "grown", "ink", "gold"].map(n => [n, U(n)]));
   const tex = await Promise.all(faces.map(async f => { const i = new Image(); i.src = f; await i.decode(); const t = g.createTexture(); g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.R8, g.RED, g.UNSIGNED_BYTE, i); for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v); return t }));
   let count = 0; const s = { from: 0, to: 0, pen: 0, grown: 1, x: 0, y: 0, reach: 100, touch: [9, 9], push: 0 };
-  const buf = g.createBuffer(), loc = g.getAttribLocation(p, "n"); g.bindBuffer(g.ARRAY_BUFFER, buf); g.enableVertexAttribArray(loc); g.vertexAttribPointer(loc, 1, g.FLOAT, false, 0, 0); g.uniform1i(u.from, 0); g.uniform1i(u.to, 1); g.uniform3f(u.ink, .957, .918, .843); g.uniform3f(u.gold, .957, .69, .22);
+  const buf = g.createBuffer(), loc = g.getAttribLocation(p, "n"); g.bindBuffer(g.ARRAY_BUFFER, buf); g.enableVertexAttribArray(loc); g.vertexAttribPointer(loc, 1, g.FLOAT, false, 0, 0); g.uniform1i(u.from, 0); g.uniform1i(u.to, 1); g.uniform3f(u.ink, .965, .878, .71); g.uniform3f(u.gold, 1., .74, .25);
   g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA); let turns = 0;
   const draw = () => {
     const r = Math.min(devicePixelRatio || 1, 2), w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
@@ -34,5 +34,5 @@ export async function line(canvas, faces) {
     g.viewport(0, 0, w, h); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); g.uniform1f(u.count, count - 1); g.uniform1f(u.turns, turns); g.uniform1f(u.pen, s.pen); g.uniform1f(u.grown, s.grown); g.uniform1f(u.reach, s.reach * r); g.uniform2f(u.size, w, h); g.uniform2f(u.middle, s.x * r, s.y * r); g.uniform2f(u.touch, ...s.touch); g.uniform1f(u.push, s.push);
     g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, tex[s.from]); g.activeTexture(g.TEXTURE1); g.bindTexture(g.TEXTURE_2D, tex[s.to]); g.drawArrays(g.TRIANGLE_STRIP, 0, Math.max(4, Math.ceil(count * Math.min(1, s.grown + .001)) * 2));
   };
-  return { s, draw };
+  return { s, draw, get turns() { return turns } };
 }

@@ -4,7 +4,7 @@
 
 - `zurvan build` and `zurvan deploy` stopped with an internal error for every project that has tests. Fixed, and now checked with a new project from `zurvan new` to the finished file.
 - A failing test really shows the smallest input: mistakes at every 25th number, for example, were reported with a much larger one.
-- `zurvan deploy` also puts the folder `static` on the host, only what changed, and accepts a web folder that holds nothing but the host's own files.
+- `zurvan deploy` also puts the folder `static` on the host, only what changed, and accepts a web folder that holds nothing but the host's own files. Sites with https send visitors of the plain address there.
 
 ## 0.5.1 — 28 December 2026
 

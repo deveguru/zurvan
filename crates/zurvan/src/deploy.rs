@@ -40,8 +40,10 @@ pub fn deploy(program: Vec<u8>, folder: Option<&std::path::Path>, to: &str, say:
     let mut old = String::new(); if !files.is_empty() { old = c.uapi("Fileman/get_file_content", &[("dir", &dir), ("file", ".htaccess")]).ok().and_then(|d| d["content"].as_str().map(String::from)).unwrap_or_default(); if !old.starts_with(MARK) { return Err(format!("{dir} already holds something else; choose an empty folder")) } }
     let key = format!("{home}/{dir}").replace('/', "_"); c.dir(".zurvan")?; c.mode(".zurvan", "0700")?;
     if let Some(e) = h["env"].as_object() { say("settings"); let t: String = e.iter().map(|(k, v)| format!("{k}={}\n", v.as_str().unwrap_or(""))).collect(); let n = format!("{key}.env"); c.upload(".zurvan", &n, t.as_bytes())?; c.mode(&format!(".zurvan/{n}"), "0600")?; }
+    // a site with https is never shown without it; the place where hosts prove their certificates stays open
+    let safe = if url.starts_with("https://") { "RewriteCond %{ENV:REDIRECT_STATUS} ^$\nRewriteCond %{HTTPS} !=on\nRewriteCond %{HTTP:X-Forwarded-Proto} !=https\nRewriteCond %{REQUEST_URI} !^/\\.well-known/\nRewriteRule .* https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]\n" } else { "" };
     // every version has its own name; the site changes over in one step, when the rules point to the new one
-    let name = format!("app-{}.cgi", &crate::native::hex(&sha2::Sha256::digest(&program))[..12]); let rules = |n: &str| format!("{MARK}\n# program {n}\nOptions +ExecCGI -Indexes\nAddHandler cgi-script .cgi\nRewriteEngine On\nRewriteRule .* - [E=HTTP_AUTHORIZATION:%{{HTTP:Authorization}}]\nRewriteCond %{{REQUEST_FILENAME}} !-f\nRewriteRule ^(.*)$ {n}/$1 [L]\n");
+    let name = format!("app-{}.cgi", &crate::native::hex(&sha2::Sha256::digest(&program))[..12]); let rules = |n: &str| format!("{MARK}\n# program {n}\nOptions +ExecCGI -Indexes\nAddHandler cgi-script .cgi\nRewriteEngine On\n{safe}RewriteRule .* - [E=HTTP_AUTHORIZATION:%{{HTTP:Authorization}}]\nRewriteCond %{{REQUEST_FILENAME}} !-f\nRewriteRule ^(.*)$ {n}/$1 [L]\n");
     let before = old.lines().find_map(|l| l.strip_prefix("# program ")).map(String::from);
     if files.contains(&name) { say("this version is already there") } else { 
         // packed it is less than half as large; the host unpacks it with the right permissions

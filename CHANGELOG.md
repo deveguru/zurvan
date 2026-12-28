@@ -1,5 +1,11 @@
 # What is new
 
+## 0.5.2 — 29 December 2026
+
+- `zurvan build` and `zurvan deploy` stopped with an internal error for every project that has tests. Fixed, and now checked with a new project from `zurvan new` to the finished file.
+- A failing test really shows the smallest input: mistakes at every 25th number, for example, were reported with a much larger one.
+- `zurvan deploy` also puts the folder `static` on the host, only what changed, and accepts a web folder that holds nothing but the host's own files.
+
 ## 0.5.1 — 28 December 2026
 
 - `zurvan test --both` could crash at the very end, after all results, when a test had given up a task: the program was freed while that task still looked at it. This is the first published build of 0.5.

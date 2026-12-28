@@ -1,4 +1,7 @@
 // Every test here must fail, with exactly the message after `=>` in its name.
+fn pages_(rows: i64) -> i64 { rows / 25 + 1 }
+test "small => (25)" (rows: i64 in 1..1000) { assert (pages_(rows) - 1) * 25 < rows }
+test "small with others => (25, " (rows: i64 in 1..1000, s: str, l: List<i64>) { assert (pages_(rows) - 1) * 25 < rows || s.len() < 0 }
 fn find_max(xs: List<i64>) -> i64 { var m = 0; for x in xs { if x > m { m = x } } m }
 fn endless(n: i64) -> i64 { endless(n + 1) + 1 }
 fn id(x: i64) -> i64 { x }

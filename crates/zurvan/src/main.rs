@@ -62,8 +62,8 @@ fn main() {
             println!("{} ({:.1} MB, {target})", o.display(), b.len() as f64 / 1e6)
         }
         "deploy" => {
-            let to = flag("--to", true).unwrap_or_else(|| die("where to? `zurvan deploy --to NAME`".into())); let p = load(a.first().map_or(".", |s| s)); if p.main.is_none() { die("there is no `fn main()`".into()) }
-            match zurvan::deploy::deploy(pack(p, "linux"), &to, &|m| println!("  {m}")) { Ok(m) => println!("{m}"), Err(e) => die(e) }
+            let to = flag("--to", true).unwrap_or_else(|| die("where to? `zurvan deploy --to NAME`".into())); let at = PathBuf::from(a.first().map_or(".", |s| s)); let p = load(&at.to_string_lossy()); if p.main.is_none() { die("there is no `fn main()`".into()) } let files = if at.is_dir() { Some(at.join("static")) } else { None };
+            match zurvan::deploy::deploy(pack(p, "linux"), files.as_deref(), &to, &|m| println!("  {m}")) { Ok(m) => println!("{m}"), Err(e) => die(e) }
         }
         "show" => { // what the compiler makes of a function
             let bin = flag("-o", true); let mut p = load(a.first().map_or(".", |s| s)); let w = a.get(1).cloned(); zurvan::opt::optimize(&mut p); let k = zurvan::opt::used(&p); let c = zurvan::x64::compile(&p, &k).unwrap_or_else(|e| die(e)); let mut out = String::new();

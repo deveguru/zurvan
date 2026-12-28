@@ -32,12 +32,16 @@ impl R { fn n(&mut self, m: u64) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self
     } }
 }
 #[test] fn aimed_keys_stay_fast() {
-    // whoever knows the secret numbers can make keys that collide; the map must notice and change its hash
-    let seed = (0x1234_5678_9abc_def0, 1); let mut h = Heap::new(seed); let m = h.map(false, false, 0);
-    // with a factor of 1 the hash is the key itself: these all have the same low bits
-    for i in 0..200_000u64 { h.map_put(m, (i << 24) ^ seed.0, i); } assert_eq!(map_len(m), 200_000); assert!(crate::map::uses_sip(m));
-    let n = h.map(false, false, 0); for i in 0..200_000u64 { h.map_put(n, i.wrapping_mul(0x9E37_79B9) << 7, i); } let mut g = Heap::new((0x1234_5678_9abc_def0, 0xfedc_ba98_7654_3211)); let o = g.map(false, false, 0); for i in 0..200_000u64 { g.map_put(o, i << 24, i); } assert!(!crate::map::uses_sip(o));
-    for i in (0..200_000u64).step_by(37) { assert_eq!(h.map_get(m, Key::I((i << 24) ^ seed.0)), Some(i)) }
+    // whoever knows the secret numbers can look for keys that collide; the map must notice and change its hash
+    let seed = (0x1234_5678_9abc_def0, 0xfedc_ba98_7654_3211); let mut h = Heap::new(seed); let m = h.map(false, false, 0);
+    let bad: Vec<u64> = (0u64..).filter(|i| crate::map::hash_of(Key::I(*i), seed, false) & 4095 == 7).take(400).collect();
+    for (i, k) in bad.iter().enumerate() { h.map_put(m, *k, i as u64); } assert!(crate::map::uses_sip(m)); for (i, k) in bad.iter().enumerate() { assert_eq!(h.map_get(m, Key::I(*k)), Some(i as u64)) }
+}
+#[test] fn ordinary_keys_keep_the_fast_hash() {
+    for s in 0..6u64 { let mut h = Heap::new((s.wrapping_mul(0x9E37_79B9_7F4A_7C15), (!s).wrapping_mul(77))); for step in [1u64, 2, 8, 1000, 4096, 1 << 24, 1 << 32, 1 << 40, 0x0101_0101] {
+        let m = h.map(false, false, 0); for i in 0..60_000u64 { h.map_put(m, i.wrapping_mul(step), i); } assert!(!crate::map::uses_sip(m), "{s} {step}"); assert_eq!(map_len(m), 60_000); h.release(m)
+    }
+    let m = h.map(true, false, 0); for i in 0..60_000u64 { let k = h.str(&format!("user:{i}")); h.map_put(m, k, i); h.release(k) } assert!(!crate::map::uses_sip(m)) }
 }
 #[test] fn lists_of_every_size() {
     let mut r = R(5); for e in 0..7u8 {

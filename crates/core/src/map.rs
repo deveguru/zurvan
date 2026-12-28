@@ -20,10 +20,11 @@ pub fn key<'a>(m: u64, v: u64) -> Key<'a> { if obj(m).sub != 0 { Key::S(raw(v)) 
 fn fold(a: u64, b: u64) -> u64 { let r = a as u128 * b as u128; r as u64 ^ (r >> 64) as u64 }
 const P: u64 = 0x9E37_79B9_7F4A_7C15; const Q: u64 = 0xA076_1D64_78BD_642F;
 fn word(b: &[u8], i: usize) -> u64 { u64::from_le_bytes(b[i..i + 8].try_into().unwrap()) }
-fn hash_of(k: Key, seed: (u64, u64), sip: bool) -> u32 {
+pub(crate) fn hash_of(k: Key, seed: (u64, u64), sip: bool) -> u32 {
     if sip { let mut h = siphasher::sip::SipHasher13::new_with_keys(seed.0, seed.1); match k { Key::I(n) => h.write_u64(n), Key::S(s) => h.write(s) } let r = h.finish(); return (r >> 32) as u32 ^ r as u32 }
     let r = match k {
-        Key::I(n) => fold(n ^ seed.0, seed.1 | 1),
+        // twice: after one round, keys at equal distances still land close together
+        Key::I(n) => fold(fold(n ^ seed.0, seed.1 | 1) ^ seed.1, Q),
         Key::S(s) => {
             let n = s.len(); let mut h = seed.0; let mut i = 0; while n - i > 16 { h = fold(word(s, i) ^ h, word(s, i + 8) ^ seed.1); i += 16 }
             let (a, b) = if n >= 16 { (word(s, n - 16), word(s, n - 8)) } else if n >= 8 { (word(s, 0), word(s, n - 8)) } else if n >= 4 { (u32::from_le_bytes(s[..4].try_into().unwrap()) as u64, u32::from_le_bytes(s[n - 4..].try_into().unwrap()) as u64) } else if n > 0 { ((s[0] as u64) << 16 | (s[n / 2] as u64) << 8 | s[n - 1] as u64, 0) } else { (0, 0) };

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 #[derive(Clone, Copy)] struct Val { r: V, own: bool }
 #[derive(Clone, Copy, PartialEq)] enum Cl { Reg(V), Prov(u32) }
 struct Loop { brk: u32, cont: u32, depth: usize }
-struct Fb { blocks: Vec<Vec<I>>, cur: usize, regs: u32, clean: Vec<Cl>, loops: Vec<Loop>, base: u32, outs: Vec<V> }
+struct Fb { blocks: Vec<Vec<I>>, cur: usize, regs: u32, clean: Vec<Cl>, loops: Vec<Loop>, base: u32, outs: Vec<V>, sure: std::collections::HashSet<V> }
 type Key = (u32, Vec<Ty>, bool);
 /// The place of an element that is certainly there.
 pub const INSIDE: Site = Site::MAX;
@@ -13,7 +13,7 @@ pub struct Lw<'a> { p: &'a Prog, files: &'a Files, out: IProg, done: HashMap<Key
 
 pub fn lower(p: &Prog, files: &Files) -> IProg {
     let f = Lw::fb(0, vec![]);
-    let mut l = Lw { p, files, out: IProg::default(), done: HashMap::new(), todo: vec![], strs: HashMap::new(), tys: HashMap::new(), sites: HashMap::new(), ta: vec![], f, plain: crate::jit::without("switch") };
+    let mut l = Lw { p, files, out: IProg::default(), done: HashMap::new(), todo: vec![], strs: HashMap::new(), tys: HashMap::new(), sites: HashMap::new(), ta: vec![], f, plain: crate::opt::without("switch") };
     l.out.ops = p.ops.iter().map(|o| o.name.clone()).collect();
     l.out.error_ty = l.tid(&Ty::Adt(ERROR, vec![]));
     if let Some(m) = p.main { l.out.main = Some(l.func((m, vec![], false))) }
@@ -48,10 +48,10 @@ fn visit(e: &TE, f: &mut dyn FnMut(&TE) -> bool) -> bool {
 fn changes(e: &TE) -> bool { visit(e, &mut |_| false) }
 
 impl Lw<'_> {
-    fn fb(params: u32, locals: Vec<Ty>) -> Fb { let n = locals.len() as u32; Fb { blocks: vec![vec![]], cur: 0, regs: params + n, clean: vec![], loops: vec![], base: params, outs: vec![] } }
+    fn fb(params: u32, locals: Vec<Ty>) -> Fb { let n = locals.len() as u32; Fb { blocks: vec![vec![]], cur: 0, regs: params + n, clean: vec![], loops: vec![], base: params, outs: vec![], sure: Default::default() } }
     fn func(&mut self, k: Key) -> u32 {
         if let Some(i) = self.done.get(&k) { return *i }
-        let i = self.out.fns.len() as u32; self.out.fns.push(IFn { name: self.p.fns[k.0 as usize].sig.name.clone(), params: 0, regs: 0, blocks: vec![], closure: k.2 });
+        let i = self.out.fns.len() as u32; self.out.fns.push(IFn { name: self.p.fns[k.0 as usize].sig.name.clone(), closure: k.2, ..Default::default() });
         self.done.insert(k.clone(), i); self.todo.push((k, i)); i
     }
     fn body(&mut self, k: Key, id: u32) {
@@ -62,7 +62,7 @@ impl Lw<'_> {
             if t.sig.ext { self.ext(d, &t.sig.name.clone(), args, &k.1, t.sig.sp) } else { let f = self.func((k.0, k.1, false)); self.i(I::Call(d, f, args)) }
             self.i(I::Ret(d)); return self.finish(id, n + 1, true);
         }
-        let n = t.sig.ps.len() as u32; let locals = t.locals.iter().map(|t| t.subst(&k.1)).collect();
+        let n = t.sig.ps.len() as u32; self.out.fns[id as usize].moved = t.sig.ps.iter().enumerate().map(|p| (p.1.2 as u64) << p.0.min(63)).sum(); let locals = t.locals.iter().map(|t| t.subst(&k.1)).collect();
         self.f = Self::fb(0, locals); self.f.outs = t.sig.ps.iter().enumerate().filter(|p| p.1.2).map(|p| p.0 as V).collect();
         let b = t.body.as_ref().expect("checked body"); let v = self.e(b); self.ret(v, b); self.finish(id, n, false);
     }
@@ -76,6 +76,10 @@ impl Lw<'_> {
     fn konst(&mut self, v: i64) -> V { let r = self.reg(); self.i(I::Const(r, v)); r }
     fn t(&self, t: &Ty) -> Ty { t.subst(&self.ta) }
     fn is_ref(&self, t: &Ty) -> bool { self.t(t).is_ref() }
+    /// Always an object; only a variant without values is something else.
+    fn sure(&self, t: &Ty) -> bool { match self.t(t) { Ty::Str | Ty::List(_) | Ty::Map(..) | Ty::Fn(..) => true, Ty::Adt(id, _) => self.p.adts[id as usize].is_struct, _ => false } }
+    fn dup(&mut self, r: V, t: &Ty) { let s = self.sure(t); self.i(I::Dup(r, s)) }
+    fn uniq(&mut self, r: V, s: bool) { self.i(I::Uniq(r, r, s)) }
     fn str(&mut self, s: &str) -> u32 { if let Some(i) = self.strs.get(s) { return *i } let i = self.out.strs.len() as u32; self.out.strs.push(s.into()); self.strs.insert(s.into(), i); i }
     fn site(&mut self, sp: Span) -> u32 { if let Some(i) = self.sites.get(&(sp.f, sp.s)) { return *i } let i = self.out.sites.len() as u32; self.out.sites.push(self.files.at(sp)); self.sites.insert((sp.f, sp.s), i); i }
     fn tid(&mut self, t: &Ty) -> u32 {
@@ -90,15 +94,18 @@ impl Lw<'_> {
     fn rt(&mut self, d: V, n: &str, a: Vec<V>, sp: Span) { let s = self.site(sp); self.i(I::Rt(d, rt::id(n), a, s)) }
     fn ext(&mut self, d: V, n: &str, mut a: Vec<V>, ta: &[Ty], sp: Span) {
         // what a machine does in one instruction needs no call
-        let bits = match n { "bit_and" => BO::And, "bit_or" => BO::Or, "bit_xor" => BO::Xor, "wrap_add" => BO::Add, "wrap_sub" => BO::Sub, "wrap_mul" => BO::Mul, "wrap_shift_left" => BO::Shl, "wrap_shift_right" => BO::Shr, _ => { match n { "f64.sqrt" => return self.i(I::Float(FO::Sqrt, d, a[0])), "f64.floor" => return self.i(I::Float(FO::Floor, d, a[0])), "f64.ceil" => return self.i(I::Float(FO::Ceil, d, a[0])), "List.len" | "str.bytes" => return self.i(I::Len(d, a[0])), "List.push" => { if self.is_ref(&ta[0]) { self.i(I::Dup(a[1])) } let e = self.t(&ta[0]).elem(); self.i(I::Push(a[0], a[1], e)); return self.i(I::Const(d, 0)) } _ => {} } for t in ta { let i = self.tid(t); a.push(self.konst(i as i64)) } return self.rt(d, n, a, sp) } };
+        let bits = match n { "bit_and" => BO::And, "bit_or" => BO::Or, "bit_xor" => BO::Xor, "wrap_add" => BO::Add, "wrap_sub" => BO::Sub, "wrap_mul" => BO::Mul, "wrap_shift_left" => BO::Shl, "wrap_shift_right" => BO::Shr, _ => { match n { "f64.sqrt" => return self.i(I::Float(FO::Sqrt, d, a[0])), "f64.floor" => return self.i(I::Float(FO::Floor, d, a[0])), "f64.ceil" => return self.i(I::Float(FO::Ceil, d, a[0])), "List.len" | "str.bytes" => return self.i(I::Len(d, a[0])), "List.push" => { if self.is_ref(&ta[0]) { self.dup(a[1], &ta[0]) } let e = self.t(&ta[0]).elem(); self.i(I::Push(a[0], a[1], e)); return self.i(I::Const(d, 0)) } _ => {} } for t in ta { let i = self.tid(t); a.push(self.konst(i as i64)) } return self.rt(d, n, a, sp) } };
         let Ty::Int(k) = self.t(&ta[0]) else { unreachable!() }; self.i(I::Bits(bits, k, d, a[0], a[1]))
     }
-    fn owned(&mut self, r: V, t: &Ty) -> Val { if self.is_ref(t) { self.f.clean.push(Cl::Reg(r)); Val { r, own: true } } else { Val { r, own: false } } }
+    fn owned(&mut self, r: V, t: &Ty) -> Val { if self.is_ref(t) { self.own(r, t); Val { r, own: true } } else { Val { r, own: false } } }
+    /// This register has to be freed at the end of the block.
+    fn own(&mut self, r: V, t: &Ty) { if self.sure(t) { self.f.sure.insert(r); } self.f.clean.push(Cl::Reg(r)) }
+    fn drop(&mut self, r: V) { let s = self.f.sure.contains(&r); self.i(I::Drop(r, s)) }
     fn forget(&mut self, r: V) { let i = self.f.clean.iter().rposition(|c| *c == Cl::Reg(r)).expect("owned value"); self.f.clean.remove(i); }
     /// Hands the value over: afterwards the receiver owns it.
-    fn take(&mut self, v: Val, t: &Ty) -> V { if v.own { self.forget(v.r) } else if self.is_ref(t) { self.i(I::Dup(v.r)) } v.r }
-    fn release(&mut self, v: Val) { if v.own { self.forget(v.r); self.i(I::Drop(v.r)) } }
-    fn unwind(&mut self, depth: usize) { for c in self.f.clean[depth..].to_vec().into_iter().rev() { match c { Cl::Reg(r) => self.i(I::Drop(r)), Cl::Prov(n) => { let (d, n) = (self.reg(), self.konst(n as i64)); self.i(I::Rt(d, rt::id("%unprovide"), vec![n], 0)) } } } }
+    fn take(&mut self, v: Val, t: &Ty) -> V { if v.own { self.forget(v.r) } else if self.is_ref(t) { self.dup(v.r, t) } v.r }
+    fn release(&mut self, v: Val) { if v.own { self.forget(v.r); self.drop(v.r) } }
+    fn unwind(&mut self, depth: usize) { for c in self.f.clean[depth..].to_vec().into_iter().rev() { match c { Cl::Reg(r) => self.drop(r), Cl::Prov(n) => { let (d, n) = (self.reg(), self.konst(n as i64)); self.i(I::Rt(d, rt::id("%unprovide"), vec![n], 0)) } } } }
     fn leave(&mut self, depth: usize) { self.unwind(depth); self.f.clean.truncate(depth) }
     fn ret(&mut self, v: Val, e: &TE) { let r = self.take(v, &e.ty); self.unwind(0); for (i, o) in self.f.outs.clone().into_iter().enumerate() { let l = self.f.base + o; self.i(I::Out(i as u32, l)) } self.i(I::Ret(r)); let b = self.blk(); self.at(b) }
     /// Evaluates several values from left to right; a value stays what it was even if a later one changes the variable.
@@ -106,7 +113,7 @@ impl Lw<'_> {
         let mut o = vec![];
         for (i, e) in v.iter().enumerate() {
             let mut x = self.e(e);
-            if !x.own && (own || v[i + 1..].iter().any(|l| changes(l))) { let r = self.reg(); self.i(I::Mov(r, x.r)); if self.is_ref(&e.ty) { self.i(I::Dup(r)) } x = self.owned(r, &e.ty) }
+            if !x.own && (own || v[i + 1..].iter().any(|l| changes(l))) { let r = self.reg(); self.i(I::Mov(r, x.r)); if self.is_ref(&e.ty) { self.dup(r, &e.ty) } x = self.owned(r, &e.ty) }
             o.push(x)
         }
         o
@@ -126,8 +133,8 @@ impl Lw<'_> {
     fn kts(&mut self, p: &Place) -> Vec<u32> { p.steps.iter().map(|s| match s { Step::Key(e) => self.tid(&e.ty), Step::Idx(_, t) => self.t(t).elem() as u32, _ => 0 }).collect() }
     /// The unshared container that holds the last step of `p` (which has at least one step).
     fn holder(&mut self, root: V, ix: &[(V, u8)], kt: &[u32], sp: Span) -> V {
-        self.i(I::Uniq(root)); let mut c = root;
-        for k in 0..ix.len() - 1 { let ch = self.raw_get(c, ix[k], kt[k], sp); self.i(I::Uniq(ch)); self.raw_put(c, ix[k], ch, kt[k]); c = ch }
+        self.uniq(root, true); let mut c = root;
+        for k in 0..ix.len() - 1 { let ch = self.raw_get(c, ix[k], kt[k], sp); self.uniq(ch, true); self.raw_put(c, ix[k], ch, kt[k]); c = ch }
         c
     }
     fn drop_keys(&mut self, p: &Place, ix: &[(V, u8)]) { for (s, i) in p.steps.iter().zip(ix) { if let Step::Key(e) = s { if self.is_ref(&e.ty) { self.release(Val { r: i.0, own: true }) } } } }
@@ -135,12 +142,12 @@ impl Lw<'_> {
         let str_add = op == Some(Op::Add) && self.t(&p.ty) == Ty::Str;
         let v = self.many(&[val], true)[0]; let (root, ix) = self.walk(p); let kt = self.kts(p); let rf = self.is_ref(&p.ty);
         if str_add {
-            let c = if ix.is_empty() { self.i(I::Uniq(root)); root } else { let h = self.holder(root, &ix, &kt, sp); let l = ix.len() - 1; let ch = self.raw_get(h, ix[l], kt[l], sp); self.i(I::Uniq(ch)); self.raw_put(h, ix[l], ch, kt[l]); ch };
+            let c = if ix.is_empty() { self.uniq(root, true); root } else { let h = self.holder(root, &ix, &kt, sp); let l = ix.len() - 1; let ch = self.raw_get(h, ix[l], kt[l], sp); self.uniq(ch, true); self.raw_put(h, ix[l], ch, kt[l]); ch };
             let d = self.reg(); self.rt(d, "str.push", vec![c, v.r], sp); self.release(v); return self.drop_keys(p, &ix);
         }
         if ix.is_empty() {
             if let Some(op) = op { let (k, s) = (self.nk(&p.ty), self.site(sp)); self.i(I::Arith(op, k, root, root, v.r, s)) }
-            else { let r = self.take(v, &p.ty); if rf { self.i(I::Drop(root)) } self.i(I::Mov(root, r)) }
+            else { let r = self.take(v, &p.ty); if rf { let s = self.sure(&p.ty); self.i(I::Drop(root, s)) } self.i(I::Mov(root, r)) }
             return;
         }
         let h = self.holder(root, &ix, &kt, sp); let l = ix.len() - 1; let last = ix[l];
@@ -148,7 +155,7 @@ impl Lw<'_> {
         else {
             let r = self.take(v, &p.ty);
             if last.1 == 2 { let (d, a, b) = (self.reg(), self.konst(kt[l] as i64), self.tid(&p.ty)); let b = self.konst(b as i64); self.rt(d, "%map_set", vec![h, last.0, r, a, b], sp) }
-            else { let o = self.raw_get(h, last, kt[l], sp); self.raw_put(h, last, r, kt[l]); if rf { self.i(I::Drop(o)) } }
+            else { let o = self.raw_get(h, last, kt[l], sp); self.raw_put(h, last, r, kt[l]); if rf { let s = self.sure(&p.ty); self.i(I::Drop(o, s)) } }
         }
         self.drop_keys(p, &ix)
     }
@@ -156,7 +163,7 @@ impl Lw<'_> {
     // ---- statements
     fn stmt(&mut self, s: &TS) {
         match s {
-            TS::Let(l, x) => { let v = self.e(x); let r = self.take(v, &x.ty); let d = self.f.base + *l as V; self.i(I::Mov(d, r)); if self.is_ref(&x.ty) { self.f.clean.push(Cl::Reg(d)) } }
+            TS::Let(l, x) => { let v = self.e(x); let r = self.take(v, &x.ty); let d = self.f.base + *l as V; self.i(I::Mov(d, r)); if self.is_ref(&x.ty) { self.own(d, &x.ty) } }
             TS::Set(p, op, v, sp) => self.set(p, *op, v, *sp),
             TS::Expr(x) => { let v = self.e(x); self.release(v) }
             TS::While(c, b) => {
@@ -167,8 +174,10 @@ impl Lw<'_> {
                 let v = self.many(&[lo, hi], false); let (i, h) = (self.f.base + *var as V, self.reg()); let c = self.reg(); self.i(I::Mov(c, v[0].r)); self.i(I::Mov(h, v[1].r)); let k = self.nk(&lo.ty);
                 let (hd, bd, nx, st, end) = (self.blk(), self.blk(), self.blk(), self.blk(), self.blk()); let t = self.reg();
                 self.i(I::Jmp(hd)); self.at(hd); self.i(I::Cmp(if *inc { Op::Le } else { Op::Lt }, k, t, c, h)); self.i(I::Br(t, bd, end)); self.at(bd); self.i(I::Mov(i, c));
-                self.looped(body, end, nx); self.i(I::Jmp(nx)); self.at(nx); self.i(I::Cmp(Op::Lt, k, t, c, h)); self.i(I::Br(t, st, end)); self.at(st);
-                let one = self.konst(1); self.step(c, one); self.i(I::Poll); self.i(I::Jmp(hd)); self.at(end)
+                self.looped(body, end, nx); self.i(I::Jmp(nx)); self.at(nx);
+                // `..=` may end at the largest number, so it asks before it goes on; the test at the top is then only for the first turn
+                if *inc { self.i(I::Cmp(Op::Lt, k, t, c, h)); self.i(I::Br(t, st, end)) } else { self.i(I::Jmp(st)) } self.at(st);
+                let one = self.konst(1); self.step(c, one); self.i(I::Poll); self.i(I::Jmp(if *inc { bd } else { hd })); self.at(end)
             }
             TS::Each { var, list, body } => {
                 let l = self.many(&[list], true)[0]; let (i, n, t) = (self.konst(0), self.reg(), self.reg()); self.i(I::Len(n, l.r)); let (hd, bd, nx, end) = (self.blk(), self.blk(), self.blk(), self.blk());
@@ -185,7 +194,7 @@ impl Lw<'_> {
         }
     }
     /// One further in a loop that has just compared with its end, so it cannot run over.
-    fn step(&mut self, c: V, one: V) { self.i(I::Bits(BO::Add, IK::I64, c, c, one)) }
+    fn step(&mut self, c: V, one: V) { self.i(I::Bits(BO::Step, IK::I64, c, c, one)) }
     fn looped(&mut self, b: &TE, brk: u32, cont: u32) { let depth = self.f.clean.len(); self.f.loops.push(Loop { brk, cont, depth }); let v = self.e(b); self.release(v); self.f.loops.pop(); }
     fn cmp(&mut self, op: Op, t: &Ty, a: V, b: V, sp: Span) -> V {
         let t = self.t(t); let d = self.reg();
@@ -198,7 +207,7 @@ impl Lw<'_> {
     }
 
     // ---- expressions
-    fn project(&mut self, b: Val, r: V, t: &Ty) -> Val { if b.own { if self.is_ref(t) { self.i(I::Dup(r)) } self.release(b); self.owned(r, t) } else { Val { r, own: false } } }
+    fn project(&mut self, b: Val, r: V, t: &Ty) -> Val { if b.own { if self.is_ref(t) { self.dup(r, t) } self.release(b); self.owned(r, t) } else { Val { r, own: false } } }
     fn new(&mut self, tag: u32, v: &[&TE]) -> V {
         let vals = self.many(v, false); let mut mask = 0; let regs: Vec<V> = vals.iter().zip(v).enumerate().map(|(i, (x, e))| { if self.is_ref(&e.ty) { mask |= 1u64 << i } self.take(*x, &e.ty) }).collect();
         let d = self.reg(); self.i(I::New(d, tag, mask, regs)); d
@@ -232,12 +241,12 @@ impl Lw<'_> {
             }
             TK::FnRef(id, ta) => { let ta = ta.iter().map(|t| self.t(t)).collect(); let f = self.func((*id, ta, true)); let d = self.reg(); self.i(I::New(d, f, 0, vec![])); self.owned(d, &e.ty) }
             TK::Lambda(l) => {
-                let id = self.out.fns.len() as u32; self.out.fns.push(IFn { name: "|...|".into(), params: 0, regs: 0, blocks: vec![], closure: true });
+                let id = self.out.fns.len() as u32; self.out.fns.push(IFn { name: "|...|".into(), closure: true, ..Default::default() });
                 let n = l.ps.len() as u32; let locals: Vec<Ty> = l.locals.iter().map(|t| self.t(t)).collect(); let inner = Self::fb(n + 1, locals.clone()); let outer = std::mem::replace(&mut self.f, inner);
                 for (i, p) in l.ps.iter().enumerate() { let d = self.f.base + *p as V; self.i(I::Mov(d, i as V + 1)) }
                 for (i, c) in l.caps.iter().enumerate() { let d = self.f.base + c.1 as V; self.i(I::Get(d, 0, i as u32)) }
                 let v = self.e(&l.body); self.ret(v, &l.body); let done = std::mem::replace(&mut self.f, outer); let keep = std::mem::replace(&mut self.f, done); self.finish(id, n + 1, true); self.f = keep;
-                let mut mask = 0; let mut a = vec![]; for (i, c) in l.caps.iter().enumerate() { let r = self.f.base + c.0 as V; if locals[c.1].is_ref() { mask |= 1 << i; self.i(I::Dup(r)) } a.push(r) }
+                let mut mask = 0; let mut a = vec![]; for (i, c) in l.caps.iter().enumerate() { let r = self.f.base + c.0 as V; if locals[c.1].is_ref() { mask |= 1 << i; self.dup(r, &locals[c.1]) } a.push(r) }
                 let d = self.reg(); self.i(I::New(d, id, mask, a)); self.owned(d, &e.ty)
             }
             TK::Call(id, ta, args) => {
@@ -247,7 +256,7 @@ impl Lw<'_> {
                 for x in args { match x { TArg::Val(_) => a.push(vi.next().unwrap().r), TArg::Mut(p) => {
                     let (root, ix) = self.walk(p); let kt = self.kts(p); let l = ix.len().wrapping_sub(1);
                     let (h, v) = if ix.is_empty() { (None, root) } else { let h = self.holder(root, &ix, &kt, e.sp); (Some(h), self.raw_get(h, ix[l], kt[l], e.sp)) };
-                    if sig.ext { self.i(I::Uniq(v)); if let Some(h) = h { self.raw_put(h, ix[l], v, kt[l]) } a.push(v) }
+                    if sig.ext { let s = self.sure(&p.ty); self.uniq(v, s); if let Some(h) = h { self.raw_put(h, ix[l], v, kt[l]) } a.push(v) }
                     else { let m = self.reg(); self.i(I::Mov(m, v)); let z = self.konst(0); match h { None => self.i(I::Mov(root, z)), Some(h) => self.raw_put(h, ix[l], z, kt[l]) } a.push(m); back.push((root, h, if h.is_some() { Some((ix[l], kt[l])) } else { None })) }
                     keys.push((p, ix));
                 } } }
@@ -292,7 +301,7 @@ impl Lw<'_> {
                     let (go, next) = (self.blk(), self.blk());
                     for (i, p) in a.pats.iter().enumerate() {
                         let no = if i + 1 == a.pats.len() { next } else { self.blk() }; let mut b = vec![]; self.test(p, v.r, &s.ty, no, &mut b); let depth = self.f.clean.len();
-                        for (l, r, t) in b { let x = self.f.base + l as V; self.i(I::Mov(x, r)); if self.is_ref(&t) { self.i(I::Dup(x)); self.f.clean.push(Cl::Reg(x)) } }
+                        for (l, r, t) in b { let x = self.f.base + l as V; self.i(I::Mov(x, r)); if self.is_ref(&t) { self.dup(x, &t); self.own(x, &t) } }
                         if let Some(g) = &a.guard { let gv = self.e(g); let (y, n) = (self.blk(), self.blk()); self.i(I::Br(gv.r, y, n)); self.at(n); self.unwind(depth); self.i(I::Jmp(no)); self.at(y) }
                         if i + 1 < a.pats.len() { self.i(I::Jmp(go)); self.at(no) } else { self.i(I::Jmp(go)); self.at(go); let x = self.e(&a.body); let r = self.take(x, &a.body.ty); self.i(I::Mov(d, r)); self.leave(depth); self.i(I::Jmp(end)) }
                     }

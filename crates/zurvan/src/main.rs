@@ -13,6 +13,7 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
   zurvan deploy [PATH] --to NAME   put it on a cPanel host (~/.zurvan/hosts.json)
   zurvan fmt [PATH]            tidy the code (--check: only look)
   zurvan update                get the newest version (--check: only look)
+  zurvan show [PATH] [FUNCTION] [-o FILE]   what the compiler makes of a function
   zurvan guide [WORD]          the language in one page, or the part about a word
   zurvan version
 
@@ -67,6 +68,11 @@ fn main() {
         "deploy" => {
             let to = flag("--to", true).unwrap_or_else(|| die("where to? `zurvan deploy --to NAME`".into())); let p = load(a.first().map_or(".", |s| s)); if p.main.is_none() { die("there is no `fn main()`".into()) }
             match zurvan::deploy::deploy(pack(p, "linux"), &to, &|m| println!("  {m}")) { Ok(m) => println!("{m}"), Err(e) => die(e) }
+        }
+        "show" => { // what the compiler makes of a function
+            let bin = flag("-o", true); let mut p = load(a.first().map_or(".", |s| s)); let w = a.get(1).cloned(); zurvan::opt::optimize(&mut p); let k = zurvan::opt::used(&p); let c = zurvan::x64::compile(&p, &k).unwrap_or_else(|e| die(e)); let mut out = String::new();
+            for (i, f) in p.fns.iter().enumerate() { if !k[i] || w.as_ref().is_some_and(|w| *w != f.name) { continue } let start = c.at[i] as usize; let end = c.at.iter().filter(|a| **a != zurvan::x64::NONE && **a as usize > start).min().map_or(c.bytes.len(), |a| *a as usize); out += &format!("{} (function {i}, {} registers, {} bytes)\n", f.name, f.regs, end - start); for (b, c) in f.blocks.iter().enumerate() { out += &format!("  {b}:\n"); for x in c { out += &format!("    {x:?}\n") } } if let Some(o) = &bin { std::fs::write(o, &c.bytes[start..end]).unwrap_or_else(|e| die(e.to_string())) } }
+            print!("{out}")
         }
         "fmt" => {
             let look = flag("--check", false).is_some(); let mut n = 0; let src = run::sources(Path::new(a.first().map_or(".", |s| s))).unwrap_or_else(|e| die(e)); let mut bad = 0;

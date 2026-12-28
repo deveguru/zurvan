@@ -1,0 +1,451 @@
+//! The optimizer: register code to better register code. The reference engine runs the program as it was written, the
+//! fast one runs what comes out of here, and the tests compare the two.
+//!
+//! Every function goes through a few rounds: put small functions in place, turn loops so that they test at the end,
+//! then a form where every register is written once (SSA) for the real work, and back.
+use crate::{ast::Op, ir::*, lower::INSIDE, rt::{self, IK}, vm};
+use std::collections::{HashMap, HashSet};
+
+/// Every pass can be switched off by name, `ZURVAN_WITHOUT=inline,values`, so that a wrong answer shows which one is to blame.
+pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "alloc", "push", "uniq", "switch"];
+pub fn without(n: &str) -> bool { static W: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| std::env::var("ZURVAN_WITHOUT").unwrap_or_default().split(',').map(String::from).collect()); W.iter().any(|x| x == n || x == "all") }
+
+type Blocks = Vec<Vec<I>>;
+const NO: u32 = u32::MAX;
+
+// ---- the shape of a function
+pub struct Loop { pub head: u32, pub body: Vec<bool>, pub latch: Vec<u32> }
+/// Predecessors, dominators and loops. The blocks must be in the order that `tidy` gives them.
+pub struct Shape { pub preds: Vec<Vec<u32>>, idom: Vec<u32>, span: Vec<(u32, u32)>, pub depth: Vec<u32>, pub loops: Vec<Loop> }
+fn next(b: &[I]) -> Vec<u32> { b.last().map_or(vec![], |i| i.next()) }
+impl Shape {
+    pub fn new(b: &[Vec<I>]) -> Shape {
+        let n = b.len(); let mut preds = vec![vec![]; n]; for (i, c) in b.iter().enumerate() { for t in next(c) { preds[t as usize].push(i as u32) } }
+        let mut idom = vec![NO; n]; idom[0] = 0; let mut again = true;
+        while again { again = false; for i in 1..n { let mut d = NO; for &p in &preds[i] { if idom[p as usize] == NO { continue } if d == NO { d = p } else { let (mut x, mut y) = (p, d); while x != y { while x > y { x = idom[x as usize] } while y > x { y = idom[y as usize] } } d = x } } if d != idom[i] { idom[i] = d; again = true } } }
+        let mut kids = vec![vec![]; n]; for i in 1..n { if idom[i] != NO { kids[idom[i] as usize].push(i as u32) } }
+        let mut span = vec![(0, 0); n]; let mut t = 0; let mut st = vec![(0u32, false)]; while let Some((x, done)) = st.pop() { t += 1; if done { span[x as usize].1 = t } else { span[x as usize].0 = t; st.push((x, true)); for k in &kids[x as usize] { st.push((*k, false)) } } }
+        let mut s = Shape { preds, idom, span, depth: vec![0; n], loops: vec![] };
+        for h in 0..n as u32 {
+            let latch: Vec<u32> = s.preds[h as usize].iter().copied().filter(|p| s.dom(h, *p)).collect(); if latch.is_empty() { continue }
+            let mut body = vec![false; n]; body[h as usize] = true; let mut st = latch.clone(); while let Some(x) = st.pop() { if !std::mem::replace(&mut body[x as usize], true) { st.extend(&s.preds[x as usize]) } }
+            for i in 0..n { s.depth[i] += body[i] as u32 } s.loops.push(Loop { head: h, body, latch })
+        }
+        s
+    }
+    /// Whether every way to `b` passes `a`.
+    pub fn dom(&self, a: u32, b: u32) -> bool { let (x, y) = (self.span[a as usize], self.span[b as usize]); x.0 <= y.0 && y.1 <= x.1 }
+}
+/// Which registers are still needed at the start of every block.
+pub fn live_in(b: &[Vec<I>], regs: u32) -> Vec<Vec<u64>> {
+    let w = (regs as usize).div_ceil(64); let mut gen_ = vec![vec![0u64; w]; b.len()]; let mut kill = gen_.clone();
+    for (i, c) in b.iter().enumerate() { for x in c { x.uses(|u| if kill[i][u as usize / 64] >> (u % 64) & 1 == 0 { gen_[i][u as usize / 64] |= 1 << (u % 64) }); if let Some(d) = x.def() { kill[i][d as usize / 64] |= 1 << (d % 64) } } }
+    let mut live = gen_.clone(); let mut again = true;
+    while again { again = false; for i in (0..b.len()).rev() { for t in next(&b[i]) { for k in 0..w { let v = live[i][k] | live[t as usize][k] & !kill[i][k]; if v != live[i][k] { live[i][k] = v; again = true } } } } }
+    live
+}
+/// Removes what cannot be reached, joins blocks that follow each other, and numbers the blocks so that everything comes after what leads to it.
+pub fn tidy(b: &mut Blocks) {
+    for c in b.iter_mut() { if let Some(i) = c.iter().position(|i| i.ends()) { c.truncate(i + 1) } if let Some(I::Br(_, y, n)) = c.last() { if y == n { let y = *y; c.pop(); c.push(I::Jmp(y)) } } }
+    // a block that only goes on is left out
+    let to: Vec<u32> = (0..b.len()).map(|i| { let mut t = i; for _ in 0..b.len() { match b[t][..] { [I::Jmp(n)] => t = n as usize, _ => break } } t as u32 }).collect();
+    for c in b.iter_mut() { if let Some(l) = c.last_mut() { l.retarget(|t| *t = to[*t as usize]) } if let Some(I::Br(_, y, n)) = c.last() { if y == n { let y = *y; c.pop(); c.push(I::Jmp(y)) } } }
+    let mut ways = vec![0u32; b.len()]; ways[0] = 1; let mut seen = vec![false; b.len()]; let mut st = vec![0]; while let Some(x) = st.pop() { if std::mem::replace(&mut seen[x as usize], true) { continue } for t in next(&b[x as usize]) { ways[t as usize] += 1; st.push(t) } }
+    for i in 0..b.len() { if !seen[i] { continue } while let Some(&I::Jmp(t)) = b[i].last() { if ways[t as usize] != 1 || t as usize == i { break } b[i].pop(); let more = std::mem::take(&mut b[t as usize]); seen[t as usize] = false; b[i].extend(more) } }
+    let mut order = vec![]; let mut state = vec![0u8; b.len()]; let mut st = vec![(0u32, false)];
+    while let Some((x, done)) = st.pop() { if done { order.push(x); continue } if std::mem::replace(&mut state[x as usize], 1) != 0 { continue } st.push((x, true)); for t in next(&b[x as usize]) { if state[t as usize] == 0 { st.push((t, false)) } } }
+    order.reverse(); let mut new = vec![NO; b.len()]; for (i, x) in order.iter().enumerate() { new[*x as usize] = i as u32 }
+    *b = order.iter().map(|x| { let mut c = std::mem::take(&mut b[*x as usize]); if let Some(l) = c.last_mut() { l.retarget(|t| *t = new[*t as usize]) } c }).collect();
+}
+
+// ---- whole programs
+/// What the passes know about the rest of the program.
+struct World { elem: Vec<u8>, is_ref: Vec<bool>, get: u16, changes: Vec<bool>, keeps: Vec<bool>, calm: Vec<bool>, reads: Vec<bool>, fresh: Vec<bool>, moved: Vec<u64> }
+/// Built-in functions that change an argument in place; a test compares this list with the declarations of the library.
+pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert", "List.remove", "List.clear", "List.sort", "List.append", "List.reserve", "List.reverse", "Map.remove", "%map_set", "%map_raw"];
+/// Built-in functions that keep an argument, so that it may have another owner afterwards.
+const KEEPS: &[&str] = &["%list", "%map", "%map_set", "%map_raw", "%provide", "List.insert", "List.filled"];
+/// Built-in functions that only calculate: they never give a value another owner.
+const CALM: &[&str] = &["%frem", "%eq", "%cmp", "%concat", "print", "str.len", "str.bytes", "f64.sin", "f64.cos", "f64.tan", "f64.exp", "f64.ln", "f64.pow", "f64.round", "f64.is_nan", "f64.atan2", "f64.log10", "f64.fixed", "abs", "div_ceil", "shift_left", "shift_right", "str.push", "str.contains", "str.starts_with", "str.ends_with", "Map.has", "Map.len", "panic", "%assert"];
+/// Built-in functions that only look at their arguments, but may give what is inside them another owner.
+const READS: &[&str] = &["%map_at", "Map.get", "Map.keys", "Map.values", "List.get", "List.slice", "List.concat", "List.contains", "List.len", "str.slice", "str.chars", "str.split", "str.join", "str.find", "str.code", "str.trim", "Json.encode"];
+/// Their result has one owner.
+const FRESH: &[&str] = &["%list", "%map", "%concat", "List.concat", "List.slice", "List.filled", "Map.keys", "Map.values"];
+
+pub fn optimize(p: &mut IProg) {
+    let set = |l: &[&str]| rt::TABLE.iter().map(|x| l.contains(&x.0)).collect();
+    let w = World { elem: p.types.iter().map(|t| t.elem()).collect(), is_ref: p.types.iter().map(|t| t.is_ref()).collect(), get: rt::id("List.get"), changes: set(CHANGES), keeps: set(KEEPS), calm: set(CALM), reads: set(READS), fresh: set(FRESH), moved: p.fns.iter().map(|f| f.moved).collect() };
+    // functions that are called come before those that call them
+    let n = p.fns.len(); let mut called = vec![0u32; n]; for i in p.fns.iter().flat_map(|f| &f.blocks).flatten() { if let I::Call(_, f, _) = i { called[*f as usize] += 1 } else if let I::New(_, t, _, _) = i { if p.fns.get(*t as usize).is_some_and(|f| f.closure) { called[*t as usize] += 1 } } }
+    let mut order = vec![]; let mut state = vec![false; n]; let mut st: Vec<(u32, bool)> = vec![];
+    for f in 0..n as u32 { st.push((f, false)); while let Some((x, done)) = st.pop() { if done { order.push(x); continue } if std::mem::replace(&mut state[x as usize], true) { continue } st.push((x, true)); for i in p.fns[x as usize].blocks.iter().flatten() { match i { I::Call(_, f, _) => st.push((*f, false)), I::New(_, t, _, _) if p.fns.get(*t as usize).is_some_and(|f| f.closure) => st.push((*t, false)), _ => {} } } } }
+    let mut done = vec![false; n];
+    for id in order { let mut f = std::mem::take(&mut p.fns[id as usize]); function(&mut f, id, p, &done, &called, &w); p.fns[id as usize] = f; done[id as usize] = true }
+}
+/// Functions that can still be reached; the others were put in place everywhere.
+pub fn used(p: &IProg) -> Vec<bool> {
+    let mut u = vec![false; p.fns.len()]; let mut st: Vec<u32> = p.tests.iter().map(|t| t.f).chain(p.main).collect();
+    while let Some(x) = st.pop() { if std::mem::replace(&mut u[x as usize], true) { continue } for i in p.fns[x as usize].blocks.iter().flatten() { match i { I::Call(_, f, _) => st.push(*f), I::New(_, t, _, _) if p.fns.get(*t as usize).is_some_and(|f| f.closure) => st.push(*t), _ => {} } } } u
+}
+fn size(f: &IFn) -> usize { f.blocks.iter().map(|b| b.len()).sum() }
+fn function(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], w: &World) {
+    expand(f, w); tidy(&mut f.blocks); let mut selfish = true;
+    for round in 0..5 {
+        let put = !without("inline") && inline(f, id, p, done, called, std::mem::take(&mut selfish)); if put { tidy(&mut f.blocks) }
+        if round > 0 && !put { break }
+        if !without("thread") { turn(f); for _ in 0..3 { if !thread(f) { break } } }
+        if without("values") { break }
+        Ssa::new(f, w).run(f); tidy(&mut f.blocks)
+    }
+}
+/// Built-in things that are better as several small steps.
+fn expand(f: &mut IFn, w: &World) {
+    let mut regs = f.regs; let mut r = || { regs += 1; regs - 1 }; let mut i = 0;
+    while i < f.blocks.len() {
+        let old = std::mem::take(&mut f.blocks[i]); let mut o = vec![]; let mut at = i;
+        for x in old { match x {
+            I::At(d, l, k, s, e) => { if s != INSIDE { let n = r(); o.push(I::Len(n, l)); o.push(I::Chk(k, n, s)) } let q = r(); o.push(I::Ptr(q, l)); o.push(I::Ld(d, q, k, e)) }
+            I::AtPut(l, k, v, e) => { let q = r(); o.push(I::Ptr(q, l)); o.push(I::St(q, k, v, e)) }
+            I::Rt(d, g, a, _) if g == w.get && konst(&o, a[2]).is_some() => {
+                let t = konst(&o, a[2]).unwrap() as usize; let (n, c, q, x) = (r(), r(), r(), r()); let k = f.blocks.len() as u32; let (l, i) = (a[0], a[1]);
+                // one compare is enough when it is done without a sign
+                o.push(I::Len(n, l)); o.push(I::Cmp(Op::Lt, NK::I(IK::U64), c, i, n)); o.push(I::Br(c, k, k + 1)); f.blocks[at] = std::mem::take(&mut o); at = k as usize + 2;
+                let mut y = vec![I::Ptr(q, l), I::Ld(x, q, i, w.elem[t])]; if w.is_ref[t] { y.push(I::Dup(x, false)) } y.push(I::New(d, 1, w.is_ref[t] as u64, vec![x])); y.push(I::Jmp(k + 2)); f.blocks.push(y); f.blocks.push(vec![I::Const(d, 1), I::Jmp(k + 2)]); f.blocks.push(vec![])
+            }
+            x => o.push(x),
+        } }
+        f.blocks[at] = o; i += 1
+    }
+    f.regs = regs
+}
+fn konst(o: &[I], v: V) -> Option<i64> { o.iter().rev().find(|i| i.def() == Some(v)).and_then(|i| if let I::Const(_, k) = i { Some(*k) } else { None }) }
+
+fn inline(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], selfish: bool) -> bool {
+    let mut depth: Vec<(u32, u32)> = Shape::new(&f.blocks).depth.into_iter().map(|d| (d, 0)).collect(); let me = if selfish && size(f) <= 30 { Some(f.clone()) } else { None }; let mut any = false; let mut i = 0; let mut all = size(f);
+    while i < f.blocks.len() {
+        // how deep in loops, and how often this function is already inside itself
+        let (d0, own) = depth[i];
+        let Some(k) = f.blocks[i].iter().position(|x| if let I::Call(_, g, _) = x { let g = *g; if g == id { me.is_some() && own < 3 && all < 250 } else { let s = size(&p.fns[g as usize]); done[g as usize] && (s <= 30 || s <= 110 && d0 > 0 || s <= 500 && called[g as usize] == 1) && all + s < 2500 } } else { false }) else { i += 1; continue };
+        let rest = f.blocks[i].split_off(k + 1); let Some(I::Call(d, g, a)) = f.blocks[i].pop() else { unreachable!() }; let g = if g == id { me.as_ref().unwrap() } else { &p.fns[g as usize] }; all += size(g);
+        let (r, b) = (f.regs, f.blocks.len() as u32); let after = b + g.blocks.len() as u32; f.regs += g.regs + 8; let outs = r + g.regs;
+        for (i2, x) in a.into_iter().enumerate() { f.blocks[i].push(I::Mov(r + i2 as V, x)) } f.blocks[i].push(I::Jmp(b));
+        for c in &g.blocks { depth.push((d0, own + 1)); f.blocks.push(c.iter().flat_map(|x| { let mut x = x.clone(); x.change(|u| *u += r, |d| *d += r); x.retarget(|t| *t += b); match x { I::Ret(v) => vec![I::Mov(d, v), I::Jmp(after)], I::Out(i, v) => vec![I::Mov(outs + i, v)], x => vec![x] } }).collect()) }
+        // what comes back for `mut` parameters
+        let mut head = true; depth.push((d0, own)); f.blocks.push(rest.into_iter().map(|x| match x { I::In(d, i) if head => I::Mov(d, outs + i), x => { head = false; x } }).collect()); any = true;
+        // the rest of this block is looked at later, as a new block
+    }
+    any
+}
+
+/// Loops test at their end: the test at the top is copied to every place that leads to it.
+fn turn(f: &mut IFn) {
+    for _ in 0..40 {
+        let s = Shape::new(&f.blocks); let mut hit = false;
+        for l in &s.loops {
+            let h = l.head as usize; let c = &f.blocks[h]; let Some(I::Br(_, y, n)) = c.last() else { continue };
+            let stay = if l.body[*y as usize] { *y } else { *n } as usize; if matches!(f.blocks[stay].last(), Some(I::Jmp(t)) if *t == l.head) && f.blocks[stay].iter().all(|i| matches!(i, I::Mov(..) | I::Jmp(_))) { continue } // it tests at the end already
+            if c.len() > 14 || l.body[*y as usize] == l.body[*n as usize] || s.preds[h].len() > 5 || l.latch.iter().any(|x| *x == l.head || !matches!(f.blocks[*x as usize].last(), Some(I::Jmp(_)))) { continue }
+            if s.preds[h].iter().any(|p| !matches!(f.blocks[*p as usize].last(), Some(I::Jmp(_)))) { continue }
+            let c = c.clone(); for p in &s.preds[h] { f.blocks[*p as usize].pop(); f.blocks[*p as usize].extend(c.iter().cloned()) } hit = true; break
+        }
+        if !hit { return } tidy(&mut f.blocks)
+    }
+}
+/// A block that decides something which one of the ways to it already knows is copied for that way, without the decision.
+fn thread(f: &mut IFn) -> bool {
+    let s = Shape::new(&f.blocks); let heads: HashSet<u32> = s.loops.iter().map(|l| l.head).collect(); let n = f.blocks.len(); let mut any = false;
+    for p in 0..n as u32 { for t in next(&f.blocks[p as usize]) {
+        let c = &f.blocks[t as usize]; if heads.contains(&t) || s.preds[t as usize].len() < 2 || c.len() > 12 || !matches!(c.last(), Some(I::Br(..) | I::Switch(..))) || f.blocks.len() > n + 200 { continue }
+        // (value, tag) of registers, as far as the last blocks tell
+        let mut k: HashMap<V, (Option<i64>, Option<i64>)> = HashMap::new();
+        fn see(k: &mut HashMap<V, (Option<i64>, Option<i64>)>, i: &I) { let Some(d) = i.def() else { return }; let v = match i { I::Const(_, v) => (Some(*v), if *v & 1 == 1 { Some(*v >> 1) } else { None }), I::New(_, t, _, _) => (None, Some(*t as i64)), I::Mov(_, a) | I::Uniq(_, a, _) => k.get(a).copied().unwrap_or_default(), I::Tag(_, a) => (k.get(a).and_then(|x| x.1), None), I::Not(_, a) => (k.get(a).and_then(|x| x.0).map(|v| (v == 0) as i64), None),
+            I::Cmp(op, nk, _, a, b) => (k.get(a).and_then(|x| x.0).zip(k.get(b).and_then(|x| x.0)).map(|(x, y)| vm::cmp(*op, *nk, x as u64, y as u64) as i64), None), _ => (None, None) }; k.insert(d, v); }
+        for i in &f.blocks[p as usize] { see(&mut k, i) }
+        if let Some(I::Br(c, y, n)) = f.blocks[p as usize].last() { if y != n { if *n == t { k.insert(*c, (Some(0), None)); } else { k.insert(*c, (Some(1), None)); } } }
+        for i in c { see(&mut k, i) }
+        let go = match c.last().unwrap() { I::Br(x, y, n) => k.get(x).and_then(|x| x.0).map(|v| if v != 0 { *y } else { *n }), I::Switch(x, lo, to, no) => k.get(x).and_then(|x| x.0).map(|v| v.checked_sub(*lo).and_then(|i| to.get(usize::try_from(i).ok()?).copied()).unwrap_or(*no)), _ => None };
+        if let Some(go) = go { let mut c = c.clone(); c.pop(); c.push(I::Jmp(go)); let new = f.blocks.len() as u32; f.blocks.push(c); f.blocks[p as usize].last_mut().unwrap().retarget(|x| if *x == t { *x = new }); any = true }
+    } }
+    if any { tidy(&mut f.blocks) } any
+}
+
+// ---- every register written once
+struct Phi { d: V, a: Vec<V> }
+struct Ssa<'a> { w: &'a World, b: Blocks, phi: Vec<Vec<Phi>>, s: Shape, n: V, params: V, konst: HashMap<i64, V>, def: Vec<Option<(u32, I)>>, moved: u64 }
+type Key = (u8, u64, u64, u64);
+// kinds of memory: heads of lists and texts, elements by size, fields by position, and how many owners things have
+const HEAD: usize = 0; const ELEM: usize = 1; const FIELD: usize = 8; const FIELDS: usize = 24; const OWNERS: usize = 32; const KINDS: usize = 33;
+fn field(i: u32) -> usize { FIELD + (i as usize).min(FIELDS - 1) }
+
+impl<'a> Ssa<'a> {
+    fn new(f: &mut IFn, w: &'a World) -> Self {
+        // room before every loop, for what can be done once
+        let s = Shape::new(&f.blocks); let heads: Vec<(u32, Vec<u32>)> = s.loops.iter().map(|l| (l.head, l.latch.clone())).collect();
+        for (h, latch) in heads { let out: Vec<u32> = s.preds[h as usize].iter().copied().filter(|p| !latch.contains(p)).collect(); let n = f.blocks.len() as u32; f.blocks.push(vec![I::Jmp(h)]); for p in out { let l = f.blocks[p as usize].last_mut().unwrap(); l.retarget(|t| if *t == h { *t = n }) } if h == 0 { unreachable!("a loop at the entry") } }
+        order(&mut f.blocks); let s = Shape::new(&f.blocks); let n = f.blocks.len(); let live = live_in(&f.blocks, f.regs);
+        // where two values of one register meet
+        let mut df = vec![vec![]; n]; for b in 0..n { if s.preds[b].len() > 1 { for &p in &s.preds[b] { let mut r = p; while r != s.idom[b] { if !df[r as usize].contains(&(b as u32)) { df[r as usize].push(b as u32) } r = s.idom[r as usize] } } } }
+        let mut at: Vec<Vec<u32>> = vec![vec![]; f.regs as usize]; for (b, c) in f.blocks.iter().enumerate() { for i in c { if let Some(d) = i.def() { if at[d as usize].last() != Some(&(b as u32)) { at[d as usize].push(b as u32) } } } }
+        let mut phi: Vec<Vec<Phi>> = (0..n).map(|_| vec![]).collect(); let mut of: Vec<Vec<V>> = vec![vec![]; n];
+        for r in 0..f.regs { let mut st = at[r as usize].clone(); if r < f.params { st.push(0) } if st.len() < 2 && r >= f.params && st.iter().all(|b| !s.loops.iter().any(|l| l.body[*b as usize])) { continue } while let Some(b) = st.pop() { for &t in &df[b as usize] { if live[t as usize][r as usize / 64] >> (r % 64) & 1 == 1 && !of[t as usize].contains(&r) { of[t as usize].push(r); phi[t as usize].push(Phi { d: 0, a: vec![0; s.preds[t as usize].len()] }); st.push(t) } } } }
+        let mut me = Ssa { w, b: std::mem::take(&mut f.blocks), phi, s, n: f.params, params: f.params, konst: HashMap::new(), def: vec![], moved: f.moved };
+        let undef = me.konst(0); let mut now: Vec<V> = (0..f.regs).map(|r| if r < f.params { r } else { undef }).collect();
+        let mut kids = vec![vec![]; n]; for i in 1..n { kids[me.s.idom[i] as usize].push(i as u32) }
+        enum Go { In(u32), Back(Vec<(V, V)>) } let mut st = vec![Go::In(0)];
+        while let Some(g) = st.pop() { match g { Go::Back(u) => for (r, o) in u.into_iter().rev() { now[r as usize] = o }, Go::In(b) => {
+            let mut undo = vec![]; let bi = b as usize; for (k, r) in of[bi].iter().enumerate() { let d = me.n; me.n += 1; me.phi[bi][k].d = d; undo.push((*r, now[*r as usize])); now[*r as usize] = d }
+            let mut n2 = me.n; for i in &mut me.b[bi] { let mut old = None; i.change(|u| *u = now[*u as usize], |d| { old = Some(*d); *d = n2; }); if let Some(r) = old { undo.push((r, now[r as usize])); now[r as usize] = n2; n2 += 1 } } me.n = n2;
+            for t in next(&me.b[bi]) { let k = me.s.preds[t as usize].iter().position(|p| *p == b).unwrap(); for (j, r) in of[t as usize].iter().enumerate() { me.phi[t as usize][j].a[k] = now[*r as usize] } }
+            st.push(Go::Back(undo)); for k in &kids[bi] { st.push(Go::In(*k)) }
+        } } }
+        me
+    }
+    fn konst(&mut self, v: i64) -> V { number(&mut self.konst, &mut self.n, v) }
+    fn run(mut self, f: &mut IFn) {
+        self.values(); self.values();
+        if !without("hoist") && self.hoist_uniq() { self.values(); for _ in 0..4 { if !self.hoist_uniq() { break } self.values() } self.values() }
+        if !without("count") { self.count() } if !without("hoist") { self.hoist() }
+        self.values(); self.sweep(); self.out(f)
+    }
+    fn index(&mut self) { let mut d = vec![None; self.n as usize]; for (v, r) in &self.konst { d[*r as usize] = Some((0, I::Const(*r, *v))) } for (b, c) in self.b.iter().enumerate() { for i in c { if let Some(x) = i.def() { d[x as usize] = Some((b as u32, i.clone())) } } } self.def = d }
+    fn d(&self, v: V) -> Option<&I> { self.def.get(v as usize)?.as_ref().map(|x| &x.1) }
+    fn k(&self, v: V) -> Option<i64> { if let Some(I::Const(_, k)) = self.d(v) { Some(*k) } else { None } }
+
+    /// Values that may get another owner, or whose object somebody else may already hold. A value that goes on under a new
+    /// name (`Uniq`, a meeting of ways) is not used under the old one any more, so what happens later does not count here.
+    fn shared(&self) -> Vec<bool> {
+        let mut bad = vec![false; self.n as usize];
+        for i in self.b.iter().flatten() { match i {
+            I::Get(..) | I::Len(..) | I::Ptr(..) | I::Tag(..) | I::Drop(..) | I::Uniq(..) => {} I::Put(_, _, v) | I::Push(_, v, _) => bad[*v as usize] = true,
+            I::Rt(_, f, ..) if self.w.calm[*f as usize] || self.w.reads[*f as usize] => {} I::Rt(_, f, a, _) if !self.w.keeps[*f as usize] && self.w.changes[*f as usize] => a[1..].iter().for_each(|x| bad[*x as usize] = true),
+            i => i.uses(|u| bad[u as usize] = true),
+        } }
+        let ph: Vec<(V, V)> = self.phi.iter().flatten().flat_map(|p| p.a.iter().map(|a| (p.d, *a))).collect(); let mut again = true;
+        while again { again = false; for (d, x) in &ph { if bad[*x as usize] && !bad[*d as usize] && self.k(*x).is_none() { bad[*d as usize] = true; again = true } } }
+        bad
+    }
+    /// Values that are the only name of an object with one owner.
+    fn alone(&self) -> Vec<bool> {
+        let bad = self.shared(); let mut a: Vec<bool> = (0..self.n).map(|v| !bad[v as usize] && match self.d(v) { Some(I::New(..) | I::Uniq(..)) => true, Some(I::Rt(_, f, ..)) => self.w.fresh[*f as usize], _ => false }).collect();
+        for p in self.phi.iter().flatten() { a[p.d as usize] = !bad[p.d as usize] } let mut again = true;
+        while again { again = false; for p in self.phi.iter().flatten() { if a[p.d as usize] && p.a.iter().any(|x| !a[*x as usize]) { a[p.d as usize] = false; again = true } } } a
+    }
+    /// The kinds of memory that an instruction changes.
+    fn kills(&self, i: &I) -> u64 { match i { I::Push(..) => 1 << HEAD, I::St(_, _, _, e) => 1 << (ELEM + *e as usize), I::Put(_, i, _) => 1 << field(*i), I::Rt(_, f, ..) => if self.w.changes[*f as usize] { u64::MAX } else if self.w.calm[*f as usize] { 0 } else { 1 << OWNERS }, I::Dup(..) | I::Call(..) | I::CallV(..) | I::Uniq(..) => 1 << OWNERS, _ => 0 } }
+
+    /// Calculates what is known already, and never the same thing twice.
+    fn values(&mut self) {
+        self.index(); let alone = if without("uniq") { vec![false; self.n as usize] } else { self.alone() }; let nb = self.b.len(); let mut rep: Vec<V> = (0..self.n).collect();
+        let mut have: HashMap<Key, Vec<(u32, V)>> = HashMap::new(); let mut facts: HashMap<V, Vec<(u32, bool)>> = HashMap::new(); let mut vout: Vec<Option<[u32; KINDS]>> = vec![None; nb]; let mut ver = 1u32;
+        let lk: HashMap<u32, u64> = self.s.loops.iter().map(|l| (l.head, self.b.iter().enumerate().filter(|b| l.body[b.0]).flat_map(|b| b.1).fold(0, |m, i| m | self.kills(i)))).collect();
+        fn find(rep: &[V], mut v: V) -> V { while rep[v as usize] != v { v = rep[v as usize] } v }
+        for b in 0..nb as u32 {
+            let bi = b as usize; let mut m: Option<[u32; KINDS]> = None; let mut open = false;
+            for p in &self.s.preds[bi] { match (&mut m, &vout[*p as usize]) { (_, None) => open = true, (m @ None, Some(v)) => *m = Some(*v), (Some(m), Some(v)) => for k in 0..KINDS { if m[k] != v[k] { m[k] = 0 } } } }
+            let mut m = m.unwrap_or([1; KINDS]); if open { let kill = lk.get(&b).copied().unwrap_or(u64::MAX); for (k, m) in m.iter_mut().enumerate() { if kill >> k & 1 == 1 { *m = 0 } } } for m in &mut m { if *m == 0 { ver += 1; *m = ver } }
+            // one way in: the condition of the branch is known here
+            if let [p] = self.s.preds[bi][..] { if let Some(I::Br(c, y, n)) = self.b[p as usize].last() { if y != n { let c = find(&rep, *c); let v = *y == b; facts.entry(c).or_default().push((b, v)); if let Some(I::Not(_, x)) = self.d(c) { facts.entry(find(&rep, *x)).or_default().push((b, !v)) } } } }
+            let mut keep = vec![]; for mut p in std::mem::take(&mut self.phi[bi]) { for a in &mut p.a { *a = find(&rep, *a) } let mut one = None; let mut many = false; for a in &p.a { if *a == p.d { continue } match one { None => one = Some(*a), Some(o) if o != *a => many = true, _ => {} } } if !many { if let Some(o) = one { rep[p.d as usize] = o; continue } } keep.push(p) } 
+            let mut seen: HashMap<Vec<V>, V> = HashMap::new(); keep.retain(|p| match seen.get(&p.a) { Some(o) => { rep[p.d as usize] = *o; false } None => { seen.insert(p.a.clone(), p.d); true } }); self.phi[bi] = keep;
+            let mut out = Vec::with_capacity(self.b[bi].len());
+            for mut i in std::mem::take(&mut self.b[bi]) {
+                // asked with the name in the program: another name for the same object may be shared later
+                let single = if let I::Uniq(_, x, _) = &i { alone.get(*x as usize) == Some(&true) } else { false };
+                i.change(|u| *u = find(&rep, *u), |_| {}); if let Some(d) = i.def() { self.def[d as usize] = Some((b, i.clone())) }
+                let look = |have: &HashMap<Key, Vec<(u32, V)>>, k: &Key| have.get(k).and_then(|l| l.iter().rev().find(|x| self.s.dom(x.0, b)).map(|x| x.1));
+                let known = |v: V| facts.get(&v).and_then(|l| l.iter().rev().find(|x| self.s.dom(x.0, b)).map(|x| x.1));
+                if let I::Br(c, ..) = &mut i { if let Some(v) = known(*c) { let k = number(&mut self.konst, &mut self.n, v as i64); if k as usize >= rep.len() { rep.push(k); self.def.push(Some((0, I::Const(k, v as i64)))) } *c = k } }
+                // same value as something else, or a number
+                enum R { Same(V), Num(i64), Key(Key), Keep, Gone } let kk = |v: V| self.k(v);
+                let r = match &mut i {
+                    I::Const(_, v) => R::Num(*v), I::Mov(_, s) => R::Same(*s), I::Str(_, s) => R::Key((1, *s as u64, 0, 0)),
+                    I::Arith(op, nk, _, x, y, _) => {
+                        let (a, c) = (kk(*x), kk(*y)); let one = if *nk == NK::F { 1f64.to_bits() as i64 } else { 1 }; let int = *nk != NK::F;
+                        if let (Some(a), Some(c)) = (a, c) { match vm::arith(*op, *nk, a as u64, c as u64) { Ok(v) if int || !f64::from_bits(v).is_nan() => R::Num(v as i64), _ => R::Keep } }
+                        else if matches!(op, Op::Mul | Op::Div) && c == Some(one) || int && matches!(op, Op::Add | Op::Sub) && c == Some(0) { R::Same(*x) } else if *op == Op::Mul && a == Some(one) || int && *op == Op::Add && a == Some(0) { R::Same(*y) }
+                        else { if int && matches!(op, Op::Add | Op::Mul) && (a.is_some() || c.is_none() && *x > *y) { std::mem::swap(x, y) } R::Key((2, (*op as u64) << 8 | nk_code(*nk), *x as u64, *y as u64)) }
+                    }
+                    I::Cmp(op, nk, d, x, y) => {
+                        let int = *nk != NK::F; if let (Some(a), Some(c)) = (kk(*x), kk(*y)) { R::Num(vm::cmp(*op, *nk, a as u64, c as u64) as i64) } else if int && x == y { R::Num(matches!(op, Op::Eq | Op::Le | Op::Ge) as i64) } else {
+                            let me = cmp_key(*op, *nk, *x, *y); let v = look(&have, &me); if let Some(k) = v.and_then(known) { R::Num(k as i64) } else if let Some(k) = if int { look(&have, &cmp_key(negate(*op), *nk, *x, *y)).and_then(known) } else { None } { R::Num(!k as i64) } else {
+                                // 0 <= i < n in one compare without a sign; the sign is often known
+                                let less = *op == Op::Lt && *nk == NK::I(IK::U64) && self.less(*x, *y, b, &look, &known, &have, &rep); let _ = d; if less { R::Num(1) } else { R::Key(me) } }
+                        }
+                    }
+                    I::Not(d, x) => match (kk(*x), self.d(*x)) { (Some(v), _) => R::Num((v == 0) as i64), (_, Some(I::Cmp(op, nk, _, a, c))) if *nk != NK::F || matches!(op, Op::Eq | Op::Ne) => { let (op, nk, d, a, c) = (negate(*op), *nk, *d, find(&rep, *a), find(&rep, *c)); i = I::Cmp(op, nk, d, a, c); R::Key(cmp_key(op, nk, a, c)) } _ => R::Key((4, *x as u64, 0, 0)) },
+                    I::Neg(nk, _, x, _) => match (kk(*x), *nk) { (Some(v), NK::F) => R::Num((-f64::from_bits(v as u64)).to_bits() as i64), (Some(v), nk) => match vm::arith(Op::Sub, nk, 0, v as u64) { Ok(v) => R::Num(v as i64), _ => R::Keep }, _ => R::Key((5, nk_code(*nk), *x as u64, 0)) },
+                    I::Conv(a, t, _, x, _) => if fits(*a, *t) { R::Same(*x) } else if let Some(v) = kk(*x) { match vm::conv(*a, *t, v as u64) { Ok(v) => R::Num(v as i64), _ => R::Keep } } else { R::Key((6, nk_code(*a) << 8 | nk_code(*t), *x as u64, 0)) },
+                    I::Bits(o, k, _, x, y) => { let (a, c) = (kk(*x), kk(*y)); if let (Some(a), Some(c)) = (a, c) { R::Num(vm::bits(*o, *k, a as u64, c as u64) as i64) } else if matches!(o, BO::Add | BO::Sub | BO::Or | BO::Xor | BO::Shl | BO::Shr) && c == Some(0) { R::Same(*x) } else { if matches!(o, BO::And | BO::Or | BO::Xor | BO::Add | BO::Mul) && (a.is_some() || c.is_none() && *x > *y) { std::mem::swap(x, y) } let o = if *o == BO::Step { BO::Add } else { *o }; R::Key((7, (o as u64) << 8 | nk_code(NK::I(*k)), *x as u64, *y as u64)) } }
+                    I::Float(o, _, x) => R::Key((8, *o as u64, *x as u64, 0)),
+                    I::Get(_, x, f) => R::Key((9, *x as u64, *f as u64, m[field(*f)] as u64)),
+                    I::Tag(_, x) => { let x = self.root(*x, &rep); match self.d(x) { Some(I::New(_, t, _, _)) => R::Num(*t as i64), Some(I::Const(_, v)) if *v & 1 == 1 => R::Num(*v >> 1), _ => R::Key((10, x as u64, 0, 0)) } }
+                    I::Len(_, x) => R::Key((11, *x as u64, m[HEAD] as u64, 0)), I::Ptr(_, x) => R::Key((12, *x as u64, m[HEAD] as u64, 0)),
+                    I::Chk(x, n, _) => if look(&have, &(13, *x as u64, *n as u64, 0)).is_some() || matches!((kk(*x), kk(*n)), (Some(a), Some(c)) if (a as u64) < c as u64) || self.less(*x, *n, b, &look, &known, &have, &rep) { R::Gone } else { have.entry((13, *x as u64, *n as u64, 0)).or_default().push((b, 0)); R::Keep },
+                    I::Ld(_, p, x, e) => R::Key((14, *p as u64 | (*e as u64) << 32, *x as u64, m[ELEM + *e as usize] as u64)),
+                    I::St(p, x, v, e) => { let k = |m: u32| (14, *p as u64 | (*e as u64) << 32, *x as u64, m as u64); let q = ELEM + *e as usize; if look(&have, &k(m[q])) == Some(*v) { R::Gone } else { ver += 1; m[q] = ver; have.entry(k(ver)).or_default().push((b, *v)); R::Keep } }
+                    I::Put(x, f, v) => { let o = *x as u64; let q = field(*f); if look(&have, &(9, o, *f as u64, m[q] as u64)) == Some(*v) { R::Gone } else { ver += 1; m[q] = ver; have.entry((9, o, *f as u64, ver as u64)).or_default().push((b, *v)); R::Keep } }
+                    I::New(d, _, _, a) => { for (f, v) in a.iter().enumerate() { have.entry((9, *d as u64, f as u64, m[field(f as u32)] as u64)).or_default().push((b, *v)) } R::Keep }
+                    I::Uniq(d, x, _) => if kk(*x).is_some() || single || !without("uniq") && look(&have, &(15, *x as u64, m[OWNERS] as u64, 0)).is_some() { R::Same(*x) } else {
+                        // what is known about the inside of the old object is true for the new one, until one of them changes
+                        let mut ks: Vec<(Key, Key)> = (0..FIELDS as u64).map(|f| { let v = m[field(f as u32)] as u64; ((9, *x as u64, f, v), (9, *d as u64, f, v)) }).collect(); ks.push(((11, *x as u64, m[HEAD] as u64, 0), (11, *d as u64, m[HEAD] as u64, 0)));
+                        for (o, n) in ks { if let Some(v) = look(&have, &o) { have.entry(n).or_default().push((b, v)) } }
+                        ver += 1; m[OWNERS] = ver; have.entry((15, *d as u64, ver as u64, 0)).or_default().push((b, 0)); R::Keep },
+                    I::Dup(x, _) | I::Drop(x, _) if kk(*x).is_some() => R::Gone,
+                    I::CallV(d, f, a) => { ver += 1; m[OWNERS] = ver; if let Some(I::New(_, t, _, _)) = self.d(*f) { let mut v = vec![*f]; v.append(a); i = I::Call(*d, *t, v) } R::Keep }
+                    i => { let k = self.kills(i); if k != 0 { ver += 1; for (j, m) in m.iter_mut().enumerate() { if k >> j & 1 == 1 { *m = ver } } } R::Keep }
+                };
+                match r {
+                    R::Same(v) => rep[i.def().unwrap() as usize] = v,
+                    R::Num(v) => { let d = i.def().unwrap(); let k = number(&mut self.konst, &mut self.n, v); if k as usize >= rep.len() { rep.push(k); self.def.push(Some((0, I::Const(k, v)))) } rep[d as usize] = k }
+                    R::Key(k) => { let d = i.def().unwrap(); if let Some(v) = look(&have, &k) { rep[d as usize] = v } else { have.entry(k).or_default().push((b, d)); self.def[d as usize] = Some((b, i.clone())); out.push(i) } }
+                    R::Keep => { if let Some(d) = i.def() { self.def[d as usize] = Some((b, i.clone())) } out.push(i) } R::Gone => {}
+                }
+            }
+            self.b[bi] = out; vout[bi] = Some(m)
+        }
+        for c in &mut self.b { for i in c { i.change(|u| *u = find(&rep, *u), |_| {}) } } for p in self.phi.iter_mut().flatten() { for a in &mut p.a { *a = find(&rep, *a) } }
+    }
+    /// The object before it was made unshared: its tag is the same.
+    fn root(&self, mut v: V, rep: &[V]) -> V { while let Some(I::Uniq(_, x, _)) = self.d(v) { v = *x; while rep[v as usize] != v { v = rep[v as usize] } } v }
+    /// `i` is certainly a place inside a list of `n` elements.
+    fn less(&self, i: V, n: V, b: u32, look: &dyn Fn(&HashMap<Key, Vec<(u32, V)>>, &Key) -> Option<V>, known: &dyn Fn(V) -> Option<bool>, have: &HashMap<Key, Vec<(u32, V)>>, rep: &[V]) -> bool {
+        let k = NK::I(IK::I64); let find = |mut v: V| { while rep[v as usize] != v { v = rep[v as usize] } v }; if !self.positive(i, &mut vec![]) { return false }
+        if look(have, &cmp_key(Op::Lt, k, i, n)).and_then(known) == Some(true) || look(have, &cmp_key(Op::Ge, k, i, n)).and_then(known) == Some(false) { return true }
+        // the counter of a loop: every way to its start has just compared it
+        let Some(h) = self.phi.iter().position(|p| p.iter().any(|p| p.d == i)) else { return false }; let a = &self.phi[h].iter().find(|p| p.d == i).unwrap().a; if !self.s.dom(h as u32, b) { return false }
+        self.s.preds[h].iter().zip(a).all(|(p, a)| { let a = find(*a); let (mut t, mut to) = (*p, h as u32);
+            if let (Some(x), Some(y)) = (self.k(a), self.k(n)) { return x < y }
+            for _ in 0..8 { match self.b[t as usize].last() { Some(I::Br(c, y, z)) if y != z => { let yes = *y == to; return match self.d(find(*c)) { Some(I::Cmp(op, nk, _, x, m)) => { let (x, m) = (find(*x), find(*m)); *nk == k && (x == a && m == n && (*op == Op::Lt && yes || *op == Op::Ge && !yes) || x == n && m == a && (*op == Op::Gt && yes || *op == Op::Le && !yes)) } _ => false } } Some(I::Jmp(_)) => { let [q] = self.s.preds[t as usize][..] else { return false }; to = t; t = q } _ => return false } } false })
+    }
+    /// Never below zero.
+    fn positive(&self, v: V, seen: &mut Vec<V>) -> bool {
+        if seen.contains(&v) { return true } if seen.len() > 24 { return false }
+        match self.d(v) { Some(i) => match i { I::Const(_, k) => *k >= 0, I::Len(..) | I::Tag(..) | I::Cmp(..) => true, I::Ld(_, _, _, e) => matches!(*e, zurvan_core::ek::U8 | zurvan_core::ek::U16 | zurvan_core::ek::U32), I::Bits(BO::Step, _, _, x, _) => { seen.push(v); self.positive(*x, seen) }
+                I::Bits(BO::And, _, _, x, y) => { seen.push(v); let n = seen.len(); self.positive(*x, seen) || { seen.truncate(n); self.positive(*y, seen) } } I::Arith(Op::Add | Op::Mul | Op::Div, NK::I(k), _, x, y, _) if *k != IK::U64 => { seen.push(v); self.positive(*x, seen) && self.positive(*y, seen) } I::Arith(Op::Rem, NK::I(k), _, x, _, _) if *k != IK::U64 => { seen.push(v); self.positive(*x, seen) } I::Conv(NK::I(IK::U8 | IK::U16 | IK::U32), NK::I(_), ..) => true, _ => false },
+            None => match self.phi.iter().flatten().find(|p| p.d == v) { Some(p) => { seen.push(v); p.a.iter().all(|a| self.positive(*a, seen)) } None => false } }
+    }
+
+    fn pre(&self, l: &Loop) -> Option<u32> { let mut o = self.s.preds[l.head as usize].iter().filter(|p| !l.latch.contains(p)); let p = *o.next()?; if o.next().is_some() || !matches!(self.b[p as usize].last(), Some(I::Jmp(_))) { return None } Some(p) }
+    /// A list that a loop changes again and again is made unshared once, before the loop.
+    fn hoist_uniq(&mut self) -> bool {
+        self.index(); let (bad, alone) = (self.shared(), self.alone()); let mut plan = vec![]; let of: HashMap<V, (usize, usize)> = self.phi.iter().enumerate().flat_map(|(b, p)| p.iter().enumerate().map(move |(k, p)| (p.d, (b, k)))).collect();
+        for l in &self.s.loops {
+            let Some(pre) = self.pre(l) else { continue }; let h = l.head as usize; let pk = self.s.preds[h].iter().position(|p| *p == pre).unwrap();
+            'phi: for (k, p) in self.phi[h].iter().enumerate() {
+                if bad[p.d as usize] || alone[p.a[pk] as usize] || self.k(p.a[pk]).is_some() { continue }
+                // everything that this register can be inside the loop comes from itself
+                let mut st: Vec<V> = p.a.iter().enumerate().filter(|a| a.0 != pk).map(|a| *a.1).collect(); let mut seen = HashSet::from([p.d]); let mut sure = None;
+                while let Some(v) = st.pop() { if !seen.insert(v) { continue } match (self.def[v as usize].as_ref(), of.get(&v)) { (Some((b, I::Uniq(_, x, s))), _) if l.body[*b as usize] => { sure = Some(sure.unwrap_or(true) && *s); st.push(*x) } (_, Some((b, k))) if l.body[*b] => st.extend(&self.phi[*b][*k].a), _ => continue 'phi } }
+                if let Some(s) = sure { plan.push((h, k, pk, pre, s)) }
+            }
+        }
+        let any = !plan.is_empty(); for (h, k, pk, pre, s) in plan { let d = self.n; self.n += 1; let x = std::mem::replace(&mut self.phi[h][k].a[pk], d); let c = &mut self.b[pre as usize]; let at = c.len() - 1; c.insert(at, I::Uniq(d, x, s)) } any
+    }
+    /// What gives the same in every turn of a loop is calculated once, before it.
+    fn hoist(&mut self) {
+        self.index(); let mut at: Vec<u32> = (0..self.n).map(|v| self.def[v as usize].as_ref().map_or(0, |x| x.0)).collect(); for (b, p) in self.phi.iter().enumerate() { for p in p { at[p.d as usize] = b as u32 } }
+        for li in (0..self.s.loops.len()).rev() {
+            let l = &self.s.loops[li]; let Some(pre) = self.pre(l) else { continue }; let kill = self.b.iter().enumerate().filter(|b| l.body[b.0]).flat_map(|b| b.1).fold(0, |m, i| m | self.kills(i));
+            let exits: Vec<u32> = (0..self.b.len() as u32).filter(|b| l.body[*b as usize] && next(&self.b[*b as usize]).iter().any(|t| !l.body[*t as usize])).collect(); let body: Vec<usize> = (0..self.b.len()).filter(|b| l.body[*b]).collect(); let body_set = l.body.clone(); let head = l.head as usize; let mut up = vec![];
+            for b in body {
+                // runs in the first turn whatever happens
+                let always = exits.iter().all(|e| self.s.dom(b as u32, *e)) && l.latch.iter().all(|e| self.s.dom(b as u32, *e)); let mut quiet = b == head;
+                let c = std::mem::take(&mut self.b[b]); let mut keep = vec![];
+                for i in c {
+                    let mut fixed = true; i.uses(|u| fixed &= !body_set[at[u as usize] as usize] || self.konst_def(u));
+                    let free = |k: usize| kill >> k & 1 == 0;
+                    let go = fixed && match &i { I::Str(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Neg(NK::F, ..) => true, I::Arith(op, NK::F, ..) if *op != Op::Rem => true, I::Conv(a, t, ..) if fits(*a, *t) || *t == NK::F => true, I::Len(..) | I::Ptr(..) => free(HEAD), I::Get(_, _, f) => always && quiet && free(field(*f)), I::Tag(..) => always, I::Chk(..) | I::Arith(..) | I::Neg(..) | I::Conv(..) => quiet, I::Ld(_, _, _, e) => always && quiet && free(ELEM + *e as usize), _ => false };
+                    if go { if let Some(d) = i.def() { at[d as usize] = pre } up.push(i) } else { quiet &= matches!(i, I::Get(..) | I::Ld(..) | I::Len(..) | I::Ptr(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Tag(..) | I::Str(..) | I::Arith(_, NK::F, ..)); keep.push(i) }
+                }
+                self.b[b] = keep
+            }
+            let c = &mut self.b[pre as usize]; let j = c.pop().unwrap(); c.extend(up); c.push(j)
+        }
+    }
+    fn konst_def(&self, u: V) -> bool { matches!(self.d(u), Some(I::Const(..))) }
+
+    /// Counting that changes nothing. What hangs on a parameter that is only lent to this function lives as long as the
+    /// function runs, so nobody has to own it as well.
+    fn count(&mut self) {
+        self.index(); let n = self.n as usize; let mut root = vec![false; n]; for p in 0..self.params.min(63) { root[p as usize] = self.moved >> p & 1 == 0 }
+        let mut fixed = vec![false; n]; // passed on or changed, so its counts matter
+        for i in self.b.iter().flatten() { match i { I::Get(..) | I::Tag(..) | I::Len(..) | I::Ptr(..) | I::Ld(..) | I::Cmp(..) | I::Dup(..) | I::Drop(..) | I::CallV(..) => {} I::Call(_, g, a) => for (k, x) in a.iter().enumerate() { if self.w.moved[*g as usize] >> k.min(63) & 1 == 1 { fixed[*x as usize] = true } }, I::Rt(_, f, a, _) if !self.w.keeps[*f as usize] => if self.w.changes[*f as usize] { fixed[a[0] as usize] = true }, i => i.uses(|u| fixed[u as usize] = true) } }
+        for p in self.phi.iter().flatten() { for a in &p.a { fixed[*a as usize] = true } }
+        // a root may be given another owner, but must not be changed or handed over here
+        let mut lost = vec![false; n]; for i in self.b.iter().flatten() { match i { I::Uniq(_, x, _) | I::Out(_, x) => lost[*x as usize] = true, I::Put(x, ..) | I::Push(x, ..) => lost[*x as usize] = true, I::Rt(_, f, a, _) if self.w.changes[*f as usize] => lost[a[0] as usize] = true, I::Call(_, g, a) => for (k, x) in a.iter().enumerate() { if self.w.moved[*g as usize] >> k.min(63) & 1 == 1 { lost[*x as usize] = true } }, _ => {} } }
+        for p in self.phi.iter().flatten() { for a in &p.a { lost[*a as usize] = true } }
+        for i in 0..n { root[i] &= !lost[i] } let mut lent = root;
+        for c in &self.b { for i in c { match i { I::Get(d, x, _) => lent[*d as usize] = lent[*x as usize], I::Ptr(d, x) => lent[*d as usize] = lent[*x as usize], I::Ld(d, p, _, _) => lent[*d as usize] = lent[*p as usize], _ => {} } } }
+        for c in &mut self.b { c.retain(|i| !matches!(i, I::Dup(x, _) | I::Drop(x, _) if *x >= self.params && lent[*x as usize] && !fixed[*x as usize])) }
+        // one more and at once one less
+        for c in &mut self.b { let mut i = 0; while i < c.len() { if let I::Dup(x, _) = c[i] { let mut j = i + 1; while j < c.len() { match &c[j] { I::Drop(y, _) if *y == x => { c.remove(j); c.remove(i); i = i.wrapping_sub(1); break } I::Get(..) | I::Ld(..) | I::Tag(..) | I::Len(..) | I::Ptr(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Arith(..) | I::Not(..) | I::Neg(..) | I::Conv(..) | I::Str(..) | I::Chk(..) | I::Dup(..) => j += 1, _ => break } } } i = i.wrapping_add(1) } }
+    }
+    /// Leaves out what nobody asks for.
+    fn sweep(&mut self) {
+        let n = self.n as usize; let mut need = vec![false; n]; let mut st: Vec<V> = vec![]; self.index(); let of: HashMap<V, (usize, usize)> = self.phi.iter().enumerate().flat_map(|(b, p)| p.iter().enumerate().map(move |(k, p)| (p.d, (b, k)))).collect();
+        for i in self.b.iter().flatten() { if !idle(i) { i.uses(|u| st.push(u)) } }
+        while let Some(v) = st.pop() { if std::mem::replace(&mut need[v as usize], true) { continue } if let Some((b, k)) = of.get(&v) { st.extend(&self.phi[*b][*k].a) } else if let Some(i) = self.d(v) { if idle(i) { i.uses(|u| st.push(u)) } } }
+        for c in &mut self.b { c.retain(|i| !idle(i) || need[i.def().unwrap() as usize]) } for p in &mut self.phi { p.retain(|p| need[p.d as usize]) } self.konst.retain(|_, r| need[*r as usize])
+    }
+
+    /// Objects that never leave the function need no memory: their fields become registers. Every owner of such an object
+    /// then owns one share of each field, so counting the object becomes counting the fields.
+    fn scalars(&self) -> HashMap<V, (V, u64)> {
+        let mut o = HashMap::new(); if without("scalar") { return o } let n = self.n as usize; let mut up: Vec<V> = (0..self.n).collect(); fn top(up: &mut [V], mut v: V) -> V { while up[v as usize] != v { up[v as usize] = up[up[v as usize] as usize]; v = up[v as usize] } v }
+        let join = |up: &mut Vec<V>, a, b| { let (a, b) = (top(up, a), top(up, b)); up[a as usize] = b };
+        for p in self.phi.iter().flatten() { for a in &p.a { if self.k(*a).is_none_or(|k| k & 1 == 0) { join(&mut up, p.d, *a) } } } for i in self.b.iter().flatten() { if let I::Uniq(d, x, _) = i { join(&mut up, *d, *x) } }
+        let mut bad = vec![false; n]; let mut info: HashMap<V, (usize, u64, u64)> = HashMap::new(); // fields, objects, numbers
+        for v in 0..self.params { let t = top(&mut up, v); bad[t as usize] = true } for (k, r) in &self.konst { if k & 1 == 0 { let t = top(&mut up, *r); bad[t as usize] = true } }
+        for i in self.b.iter().flatten() { match i {
+            I::New(d, _, m, a) => { let t = top(&mut up, *d); let x = info.entry(t).or_default(); x.0 = x.0.max(a.len()); x.1 |= m; x.2 |= !m & ((1u64 << a.len().min(63)) - 1); if a.len() > 16 { bad[t as usize] = true } for u in a { let t = top(&mut up, *u); bad[t as usize] = true } }
+            I::Get(d, ..) | I::Tag(d, _) => { let t = top(&mut up, *d); bad[t as usize] = true }
+            I::Dup(..) | I::Drop(..) | I::Uniq(..) => {} I::Put(_, _, v) => { let t = top(&mut up, *v); bad[t as usize] = true }
+            i => { let mut v = vec![]; i.uses(|u| v.push(u)); v.extend(i.def()); for u in v { let t = top(&mut up, u); bad[t as usize] = true } }
+        } }
+        for v in 0..self.n { let t = top(&mut up, v); if !bad[t as usize] { if let Some(x) = info.get(&t) { if x.1 & x.2 == 0 { o.insert(v, (x.0 as V, x.1)); } } } } o
+    }
+    /// Back to ordinary registers: the values that meet in a block are moved on every way to it.
+    fn out(mut self, f: &mut IFn) {
+        self.index(); let sc = self.scalars(); let mut regs = self.n; let mut at: HashMap<V, V> = HashMap::new(); // first register of the tag and the fields
+        let mut vs: Vec<V> = sc.keys().copied().collect(); vs.sort_unstable(); for v in vs { at.insert(v, regs); regs += 1 + sc[&v].0 }
+        let nb = self.b.len(); let konst: HashMap<V, i64> = self.konst.iter().map(|(k, r)| (*r, *k)).collect(); let mut b: Blocks = vec![];
+        for c in std::mem::take(&mut self.b) {
+            let mut o = Vec::with_capacity(c.len());
+            for i in c { match &i {
+                I::New(d, t, _, a) if at.contains_key(d) => { let r = at[d]; o.push(I::Const(r, *t as i64)); for k in 0..sc[d].0 { o.push(match a.get(k as usize) { Some(x) => I::Mov(r + 1 + k, *x), None => I::Const(r + 1 + k, 0) }) } }
+                I::Get(d, x, k) if at.contains_key(x) => o.push(I::Mov(*d, at[x] + 1 + k)), I::Tag(d, x) if at.contains_key(x) => o.push(I::Mov(*d, at[x])), I::Put(x, k, v) if at.contains_key(x) => o.push(I::Mov(at[x] + 1 + k, *v)),
+                I::Uniq(d, x, _) if at.contains_key(d) => for k in 0..=sc[d].0 { o.push(I::Mov(at[d] + k, at[x] + k)) },
+                I::Dup(x, _) | I::Drop(x, _) if at.contains_key(x) => for k in 0..sc[x].0 { if sc[x].1 >> k & 1 == 1 { let r = at[x] + 1 + k; o.push(if matches!(i, I::Dup(..)) { I::Dup(r, false) } else { I::Drop(r, false) }) } },
+                I::Br(c, y, n) if konst.contains_key(c) => o.push(I::Jmp(if konst[c] != 0 { *y } else { *n })),
+                I::Switch(c, lo, to, no) if konst.contains_key(c) => o.push(I::Jmp(konst[c].checked_sub(*lo).and_then(|i| to.get(usize::try_from(i).ok()?)).copied().unwrap_or(*no))),
+                _ => o.push(i),
+            } }
+            b.push(o)
+        }
+        for t in 0..nb { if self.phi[t].is_empty() { continue } for (k, p) in self.s.preds[t].iter().enumerate() {
+            let mut mv: Vec<(V, V)> = vec![]; for x in &self.phi[t] { let a = x.a[k]; if let Some(r) = at.get(&x.d) { for j in 0..=sc[&x.d].0 { mv.push((r + j, match at.get(&a) { Some(s) => s + j, None => { let c = konst[&a]; let r = regs; regs += 1; b[*p as usize].insert(0, I::Const(r, if j == 0 { c >> 1 } else { 0 })); r } })) } } else { mv.push((x.d, a)) } }
+            let mv = moves(mv, &mut regs); if mv.is_empty() { continue }
+            let c = &mut b[*p as usize]; if matches!(c.last(), Some(I::Jmp(_))) { let j = c.pop().unwrap(); if j.next()[0] as usize == t { c.extend(mv) } c.push(j) } else { let n = b.len() as u32; let mut c = mv; c.push(I::Jmp(t as u32)); b.push(c); b[*p as usize].last_mut().unwrap().retarget(|x| if *x == t as u32 { *x = n }) }
+        } }
+        let mut ks: Vec<_> = konst.into_iter().collect(); ks.sort_unstable(); let mut e: Vec<I> = ks.into_iter().map(|(r, k)| I::Const(r, k)).collect(); e.append(&mut b[0]); b[0] = e;
+        // small numbers again
+        let mut new: HashMap<V, V> = (0..self.params).map(|p| (p, p)).collect(); let mut r = self.params; for i in b.iter_mut().flatten() { let mut g = |v: &mut V| *v = *new.entry(*v).or_insert_with(|| { r += 1; r - 1 }); let h: *mut _ = &mut g; i.change(|u| unsafe { (*h)(u) }, |d| unsafe { (*h)(d) }) }
+        f.blocks = b; f.regs = r
+    }
+}
+/// Moves that happen at the same moment, one after the other.
+pub fn moves(mut mv: Vec<(V, V)>, regs: &mut V) -> Vec<I> {
+    mv.retain(|m| m.0 != m.1); let mut o = vec![];
+    while !mv.is_empty() { if let Some(i) = mv.iter().position(|m| !mv.iter().any(|x| x.1 == m.0)) { let (d, s) = mv.swap_remove(i); o.push(I::Mov(d, s)) } else { let s = mv[0].1; let t = *regs; *regs += 1; o.push(I::Mov(t, s)); for m in &mut mv { if m.1 == s { m.1 = t } } } } o
+}
+/// The order of `tidy`, without joining blocks.
+fn order(b: &mut Blocks) { let mut o = vec![]; let mut state = vec![false; b.len()]; let mut st = vec![(0u32, false)]; while let Some((x, done)) = st.pop() { if done { o.push(x); continue } if std::mem::replace(&mut state[x as usize], true) { continue } st.push((x, true)); for t in next(&b[x as usize]) { if !state[t as usize] { st.push((t, false)) } } } o.reverse(); let mut new = vec![NO; b.len()]; for (i, x) in o.iter().enumerate() { new[*x as usize] = i as u32 } *b = o.iter().map(|x| { let mut c = std::mem::take(&mut b[*x as usize]); if let Some(l) = c.last_mut() { l.retarget(|t| *t = new[*t as usize]) } c }).collect() }
+fn number(all: &mut HashMap<i64, V>, n: &mut V, v: i64) -> V { *all.entry(v).or_insert_with(|| { *n += 1; *n - 1 }) }
+fn nk_code(k: NK) -> u64 { match k { NK::F => 8, NK::I(k) => k as u64 } }
+/// Changing the kind of number keeps the value and cannot fail.
+fn fits(a: NK, t: NK) -> bool { match (a, t) { (NK::F, NK::F) => true, (NK::I(a), NK::I(t)) => a.range().0 >= t.range().0 && a.range().1 <= t.range().1, _ => false } }
+fn negate(o: Op) -> Op { match o { Op::Eq => Op::Ne, Op::Ne => Op::Eq, Op::Lt => Op::Ge, Op::Ge => Op::Lt, Op::Gt => Op::Le, _ => Op::Gt } }
+/// One key for `a < b` and `b > a`.
+fn cmp_key(o: Op, k: NK, a: V, b: V) -> Key { let (o, a, b) = match o { Op::Gt => (Op::Lt, b, a), Op::Ge => (Op::Le, b, a), Op::Eq | Op::Ne if a > b => (o, b, a), o => (o, a, b) }; (3, (o as u64) << 8 | nk_code(k), a as u64, b as u64) }
+/// Has no effect besides its result.
+fn idle(i: &I) -> bool { match i { I::Const(..) | I::Str(..) | I::Mov(..) | I::Cmp(..) | I::Neg(NK::F, ..) | I::Not(..) | I::Get(..) | I::Tag(..) | I::Len(..) | I::Ptr(..) | I::Ld(..) | I::Bits(..) | I::Float(..) => true, I::Arith(o, NK::F, ..) => *o != Op::Rem, I::Conv(a, t, ..) => fits(*a, *t) || *t == NK::F, _ => false } }

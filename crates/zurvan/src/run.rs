@@ -1,5 +1,5 @@
 //! Loading a project, running it on an engine, and the test runner.
-use crate::{ast::Item, check, diag::*, ir::*, jit, lex, lower, parse, rt::*, vm};
+use crate::{ast::Item, check, diag::*, exec, ir::*, lex, lower, opt, parse, rt::*, vm, x64};
 use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}};
 
 macro_rules! libs { ($($n:literal)*) => { &[("std", include_str!("prelude.zur")), $(($n, include_str!(concat!("lib/", $n, ".zur")))),*] } }
@@ -31,11 +31,11 @@ pub fn compile(src: Vec<(String, String)>) -> Result<IProg, (Files, Vec<Diag>)> 
     errs.sort_by_key(|d| (d.sp.f, d.sp.s)); errs.dedup_by_key(|d| (d.sp.f, d.sp.s, d.code)); Err((files, errs))
 }
 /// Program plus compiled code; can be shared by many threads, each with its own memory.
-pub struct Loaded { pub prog: IProg, pub strs: zurvan_core::Fixed, pub jit: Option<jit::Jit> }
+pub struct Loaded { pub prog: IProg, pub strs: zurvan_core::Fixed, pub code: Option<exec::Exec> }
 unsafe impl Sync for Loaded {} unsafe impl Send for Loaded {}
 impl Loaded {
-    pub fn new(prog: IProg, e: Engine) -> Result<Loaded, String> { let strs = zurvan_core::Fixed::new(prog.strs.iter().map(|s| s.as_str())); let jit = if e == Engine::Jit { Some(jit::compile(&prog, &strs.all)?) } else { None }; Ok(Loaded { prog, strs, jit }) }
-    pub fn ctx(&self) -> Box<Ctx> { let me = self as *const Loaded as *const (); match &self.jit { Some(j) => { let mut c = Ctx::new(&self.prog, self.strs.all.as_ptr(), jit::call, me); c.table = j.table.as_ptr(); c } None => Ctx::new(&self.prog, self.strs.all.as_ptr(), vm::call, me) } }
+    pub fn new(mut prog: IProg, e: Engine) -> Result<Loaded, String> { let strs = zurvan_core::Fixed::new(prog.strs.iter().map(|s| s.as_str())); let mut code = None; if e == Engine::Jit { let k = { opt::optimize(&mut prog); opt::used(&prog) }; code = exec::Exec::new(&x64::compile(&prog, &k)?) } Ok(Loaded { prog, strs, code }) }
+    pub fn ctx(&self) -> Box<Ctx> { let me = self as *const Loaded as *const (); match &self.code { Some(x) => { let mut c = Ctx::new(&self.prog, self.strs.all.as_ptr(), exec::call, me); c.table = x.table.as_ptr(); c } None => Ctx::new(&self.prog, self.strs.all.as_ptr(), vm::call, me) } }
 }
 /// Deep programs need a deep stack; small machines and shared hosts may only allow a small one, so ask for less until it works.
 pub fn big_stack<R: Send>(f: impl FnOnce(usize) -> R + Send) -> R {

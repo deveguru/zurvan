@@ -1,0 +1,11 @@
+fn place(row: i64, n: i64, mut cols: List<i64>) -> i64 {
+    if row == n { return 1 }
+    var found = 0
+    for c in 0..n {
+        var ok = true
+        for r in 0..row { let d = cols[r] - c; if d == 0 || d == row - r || d == r - row { ok = false; break } }
+        if ok { cols[row] = c; found += place(row + 1, n, mut cols) }
+    }
+    found
+}
+fn main() { var cols = List.filled(10, 0); print(place(0, 10, mut cols)) }

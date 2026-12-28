@@ -1,0 +1,12 @@
+fn times(a: List<f64>, b: List<f64>, n: i64) -> List<f64> {
+    var c = List.filled(n * n, 0.0)
+    for i in 0..n { for k in 0..n { let x = a[i * n + k]; for j in 0..n { c[i * n + j] += x * b[k * n + j] } } }
+    c
+}
+fn main() {
+    let n = 300
+    let a: List<f64> = (0).until(n * n).map(|i| f64(i % 17) / 3.0)
+    var b = a
+    for _ in 0..4 { b = times(a, b, n); for i in 0..n * n { b[i] = b[i] / 1000.0 } }
+    print(b.sum().fixed(6))
+}

@@ -42,6 +42,11 @@ pub fn items<'a>(v: u64) -> &'a [u64] { assert!(obj(v).sub == ek::W8); let x = b
 /// Element `i`, which must exist.
 #[inline] pub fn at(v: u64, i: usize) -> u64 { debug_assert!(i < len(v)); unsafe { load(buf(v).ptr, i, obj(v).sub) } }
 #[inline] pub fn set_at(v: u64, i: usize, x: u64) { debug_assert!(i < len(v)); unsafe { store(buf(v).ptr, i, obj(v).sub, x) } }
+/// Where the elements of a list are; they move when the list grows.
+pub fn data(v: u64) -> u64 { buf(v).ptr as u64 }
+/// Reads and writes element `i` behind such an address.
+#[inline] pub fn peek(p: u64, i: u64, e: u8) -> u64 { unsafe { load(p as *const u8, i as usize, e) } }
+#[inline] pub fn poke(p: u64, i: u64, e: u8, v: u64) { unsafe { store(p as *mut u8, i as usize, e, v) } }
 pub fn elems(v: u64) -> impl ExactSizeIterator<Item = u64> + DoubleEndedIterator + Clone { (0..len(v)).map(move |i| at(v, i)) }
 /// The bytes of a text, or of a list as they are in memory.
 pub fn raw<'a>(v: u64) -> &'a [u8] { let x = buf(v); let n = x.len as usize * if obj(v).kind == LIST { width(obj(v).sub) } else { 1 }; if n == 0 { &[] } else { unsafe { slice::from_raw_parts(x.ptr, n) } } }

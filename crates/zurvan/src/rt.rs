@@ -2,23 +2,26 @@
 //! built-in functions. Both engines use exactly this code. Memory and values themselves are in the crate `zurvan-core`.
 use crate::ir::*;
 use std::{io::Write as _, mem::offset_of};
-pub use zurvan_core::{Heap, IK, Key, P, ascii, at, dup, elems, fields, heap, here, items, key, len, map_len, pairs, raw, set_at, tag, text};
+pub use zurvan_core::{Heap, IK, Key, P, ascii, at, data, dup, elems, fields, heap, here, items, key, len, map_len, pairs, peek, poke, raw, set_at, tag, text};
 use zurvan_core::{Page, View, ek, obj};
 
 #[repr(C)] pub struct Ctx {
     pub trap: u64, pub limit: u64, pub table: *const *const u8, pub out: [u64; 8], pub strs: *const u64, pub stop: *const std::sync::atomic::AtomicBool,
+    /// What machine code calls, and room for the parameters that do not fit in registers.
+    pub help: [*const (); 7], pub more: [u64; MORE],
     pub h: Heap, pub prog: *const IProg, pub msg: String, pub site: u32,
     pub call: fn(&mut Ctx, u32, &[u64]) -> u64, pub engine: *const (), pub prov: Vec<Vec<u64>>, pub prov_stack: Vec<usize>, pub capture: Option<String>, buf: Vec<u8>, pub args: Vec<String>, rng: u64, deep: std::cell::Cell<bool>, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>, pub plain: bool, lenient: bool, scratch: String,
 }
 /// Where machine code finds things.
 pub const C_TRAP: i32 = offset_of!(Ctx, trap) as i32; pub const C_LIMIT: i32 = offset_of!(Ctx, limit) as i32; pub const C_TABLE: i32 = offset_of!(Ctx, table) as i32; pub const C_OUT: i32 = offset_of!(Ctx, out) as i32; pub const C_STRS: i32 = offset_of!(Ctx, strs) as i32; pub const C_STOP: i32 = offset_of!(Ctx, stop) as i32;
 pub const C_NOW: i32 = (offset_of!(Ctx, h) + offset_of!(Heap, now)) as i32; pub const P_FREE: i32 = offset_of!(Page, free) as i32; pub const P_USED: i32 = offset_of!(Page, used) as i32;
+pub const MORE: usize = 64; pub const C_HELP: i32 = offset_of!(Ctx, help) as i32; pub const C_MORE: i32 = offset_of!(Ctx, more) as i32;
 pub const TOO_DEEP: &str = "too many nested calls (does a function call itself without end?)";
 fn random() -> u64 { std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 1u8) }
 
 impl Ctx {
     pub fn new(prog: &IProg, strs: *const u64, call: fn(&mut Ctx, u32, &[u64]) -> u64, engine: *const ()) -> Box<Ctx> {
-        let mut c = Box::new(Ctx { trap: 0, limit: 0, deep: false.into(), cancel: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, stop: std::ptr::null(), h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![vec![]; prog.ops.len()], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
+        let mut c = Box::new(Ctx { trap: 0, limit: 0, deep: false.into(), cancel: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, stop: std::ptr::null(), help: crate::x64::HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![vec![]; prog.ops.len()], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
         c.set_cancel(Default::default()); c
     }
     /// Frees everything of the last run, whatever state it stopped in.

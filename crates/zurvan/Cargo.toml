@@ -12,11 +12,6 @@ zurvan-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 sha2 = "0.11"
-cranelift-codegen = "0.139"
-cranelift-frontend = "0.139"
-cranelift-module = "0.139"
-cranelift-jit = "0.139"
-cranelift-native = "0.139"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "macros"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -33,5 +28,5 @@ base64 = "0.23"
 getrandom = "0.4"
 ring = "0.17"
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc = "0.2"

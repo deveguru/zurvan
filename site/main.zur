@@ -95,6 +95,8 @@ fn bars(t: Text) -> El {
 fn part(face: str, about: str, words: List<El>) -> El { El.of("section").set("data-face", face).set("data-about", about).add(El.of("div").class("words").all(words)) }
 /// Golden letters; the style sheet puts light behind them.
 fn gilt(tag: str, s: str) -> El { El.of(tag).class("gilt").set("data-say", s).say(s) }
+/// One choice of the language of the page.
+fn tongue(lang: str, url: str, name: str, t: Text) -> El { let e = El.link(url, name).set("lang", lang).set("hreflang", lang); if t.lang == lang { e.set("aria-current", "true") } else { e } }
 fn who(s: str) -> El { El.of("p").class("who").say(s) }
 fn lead(s: str) -> El { El.of("p").class("lead").say(s) }
 fn note(s: str) -> El { El.of("p").class("note").say(s) }
@@ -102,7 +104,7 @@ fn note(s: str) -> El { El.of("p").class("note").say(s) }
 fn home(t: Text) -> Html {
     let doc = |f: str| "{REPO}/blob/main/{f}"
     let file = |f: str| "{REPO}/releases/latest/download/{f}"
-    let top = El.of("header").class("top").add(El.of("b").add(El.link(if t.lang == "fa" { "/fa" } else { "/" }, if t.lang == "fa" { "زُروان" } else { "Zurvan" }))).add(El.link(doc("docs/guide.md"), t.guide).class("wide")).add(El.link(doc("docs/libraries.md"), t.books).class("wide")).add(El.link(REPO, "GitHub")).add(El.link(t.other_url, t.other).set("lang", if t.lang == "fa" { "en" } else { "fa" }))
+    let top = El.of("header").class("top").add(El.of("b").add(El.link(if t.lang == "fa" { "/fa" } else { "/" }, if t.lang == "fa" { "زُروان" } else { "Zurvan" })).add(El.of("span").class("old").set("lang", "ae").set("title", if t.lang == "fa" { "زُروان به خط اوستایی" } else { "Zurvan in Avestan letters" }).say("𐬰𐬭𐬎𐬎𐬀𐬥"))).add(El.link(doc("docs/guide.md"), t.guide).class("wide")).add(El.link(doc("docs/libraries.md"), t.books).class("wide")).add(El.link(REPO, "GitHub")).add(El.of("nav").class("tongue").set("aria-label", "Language / زبان").add(tongue("en", "/", "English", t)).add(tongue("fa", "/fa", "فارسی", t)))
     let stage = El.of("div").class("stage").add(El.of("canvas").set("role", "img").set("aria-label", t.face[3])).add(El.of("button").class("needle").set("type", "button").set("aria-label", if t.lang == "fa" { "به این خط گوش بدهید" } else { "Listen to the line" })).add(El.of("img").set("src", "/static/poster.webp").set("alt", "").set("loading", "lazy"))
     let story = El.of("div").class("story").add(stage).all([
         part("guru", t.face[3], [gilt("h1", t.hero), lead(t.lead), El.of("div").class("acts").add(El.link("#get", t.get).class("main")).add(El.link(doc("docs/guide.md"), t.read)), note(t.caption)]),
@@ -124,14 +126,14 @@ fn home(t: Text) -> Html {
         El.of("link").set("rel", "alternate").set("hreflang", "en").set("href", "https://zurvan.guru/"),
         El.of("link").set("rel", "alternate").set("hreflang", "fa").set("href", "https://zurvan.guru/fa"),
         El.of("link").set("rel", "icon").set("href", "/static/icon.svg"), El.of("meta").set("name", "theme-color").set("content", "#15062b"),
-        El.of("link").set("rel", "preload").set("as", "font").set("type", "font/woff2").set("crossorigin", "").set("href", if t.lang == "fa" { "/static/fonts/MarkaziText500-700.woff2" } else { "/static/fonts/IMFellDoublePica400.woff2" }),
+        El.of("link").set("rel", "preload").set("as", "font").set("type", "font/woff2").set("crossorigin", "").set("href", if t.lang == "fa" { "/static/fonts/Gulzar400.woff2" } else { "/static/fonts/IMFellDoublePica400.woff2" }),
         El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}"), El.of("script").set("type", "module").set("src", "/static/page.js?{VERSION}")
     ])
     s.page([El.link("#get", t.get).class("skip"), top, El.of("main").add(story).add(day)])
 }
-const VERSION: str = "6"
+const VERSION: str = "7"
 fn pictures() -> Html {
-    let rows = [["Guru DragonBlood", "The first face, the last one and the photograph at the foot of the page are the maker of Zurvan. His own pictures; please do not use them elsewhere."], ["The Father", "Pompeo Batoni, God the Father and the Holy Spirit, 18th century. Public domain."], ["Zarathustra", "After the well-known painting of the prophet; the picture was given by the maker of this site."], ["Socrates", "Statue by Leonidas Drosis, 1885, Academy of Athens. Photograph: George E. Koronaios, CC BY-SA 4.0, Wikimedia Commons; the version drawn here is under the same licence."], ["The line", "The idea of drawing a face with one spiral line is from Claude Mellan, 1649. The drawing here is our own and is made while you look."], ["Letters", "IM Fell, Alegreya Sans, Sometype Mono, Markazi Text and Vazirmatn, all under the SIL Open Font License."]]
+    let rows = [["Guru DragonBlood", "The first face, the last one and the photograph at the foot of the page are the maker of Zurvan. His own pictures; please do not use them elsewhere."], ["The Father", "Pompeo Batoni, God the Father and the Holy Spirit, 18th century. Public domain."], ["Zarathustra", "After the well-known painting of the prophet; the picture was given by the maker of this site."], ["Socrates", "Statue by Leonidas Drosis, 1885, Academy of Athens. Photograph: George E. Koronaios, CC BY-SA 4.0, Wikimedia Commons; the version drawn here is under the same licence."], ["The line", "The idea of drawing a face with one spiral line is from Claude Mellan, 1649. The drawing here is our own and is made while you look."], ["Letters", "IM Fell, Alegreya Sans, Sometype Mono, Gulzar, Markazi Text, Vazirmatn and Noto Sans Avestan, all under the SIL Open Font License."]]
     var s = Site.of("en", "The pictures of zurvan.guru")
     s.head = [El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}")]
     s.page([El.of("main").class("day").add(El.of("div").add(gilt("h2", "The pictures")).all(rows.map(|r| El.of("p").add(El.of("b").say("{r[0]}. ")).say(r[1]))).add(El.of("p").add(El.link("/", "Back"))))])

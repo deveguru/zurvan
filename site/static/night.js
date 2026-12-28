@@ -34,8 +34,8 @@ export function night(still) {
   return {
     listen(a) { ear = a; if (a) buf = new Float32Array(a.fftSize) },
     async spell(text, font) {
-      try { await document.fonts.load(`700 200px ${font}`, text) } catch { }
-      const q = document.createElement("canvas"); q.width = W; q.height = H; const f = q.getContext("2d", { willReadFrequently: true }), px = Math.min(W * .34, H * .5); f.font = `700 ${px}px ${font}`; f.textAlign = "center"; f.textBaseline = "middle"; f.fillText(text, W / 2, H / 2);
+      try { await document.fonts.load(`400 200px ${font}`, text) } catch { }
+      const q = document.createElement("canvas"); q.width = W; q.height = H; const f = q.getContext("2d", { willReadFrequently: true }), px = Math.min(W * .34, H * .5); f.font = `400 ${px}px ${font}`; f.textAlign = "center"; f.textBaseline = "middle"; f.fillText(text, W / 2, H / 2);
       const d = f.getImageData(0, 0, W, H).data, at = []; const step = Math.max(3, Math.round(px / 88)); for (let y = 0; y < H; y += step) for (let x = 0; x < W; x += step) if (d[(y * W + x) * 4 + 3] > 120) at.push([x, y]);
       word = at.slice(0, 7000).map(([x, y]) => { const a = Math.random() * 6.3, k = Math.random() * Math.max(W, H) * .7; return { x, y, x0: W / 2 + Math.cos(a) * k, y0: H / 2 + Math.sin(a) * k, a, late: Math.random() * .45 } }); word.t = performance.now() / 1000
     }

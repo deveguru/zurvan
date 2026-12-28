@@ -137,7 +137,7 @@ fn ch_at(v: u64, n: i64) -> usize { let s = text(v); if n <= 0 { 0 } else if asc
 pub fn io<T>(r: std::io::Result<T>, p: &str) -> Result<T, String> { r.map_err(|e| format!("{p}: {}", match e.kind() { std::io::ErrorKind::NotFound => "not found".into(), std::io::ErrorKind::PermissionDenied => "permission denied".into(), _ => e.to_string() })) }
 fn inside(c: &mut Ctx, l: u64, i: u64, extra: usize) -> Option<usize> { let len = len(l); if (i as i64) < 0 || i as usize >= len + extra { c.fail(format!("position {} is outside the list, it has {len} element(s)", i as i64)); None } else { Some(i as usize) } }
 macro_rules! math { ($($n:literal $f:expr),*) => { &[$(($n, |_, a| { let g: fn(f64) -> f64 = $f; g(f(a[0])).to_bits() })),*] } }
-const MATH: &[(&str, F)] = math!["f64.sqrt" f64::sqrt, "f64.floor" f64::floor, "f64.ceil" f64::ceil, "f64.round" f64::round, "f64.sin" f64::sin, "f64.cos" f64::cos, "f64.tan" f64::tan, "f64.exp" f64::exp, "f64.ln" f64::ln];
+const MATH: &[(&str, F)] = math!["f64.sqrt" f64::sqrt, "f64.floor" f64::floor, "f64.ceil" f64::ceil, "f64.round" f64::round, "f64.sin" f64::sin, "f64.cos" f64::cos, "f64.tan" f64::tan, "f64.exp" f64::exp, "f64.ln" f64::ln, "f64.asin" f64::asin, "f64.acos" f64::acos, "f64.atan" f64::atan, "f64.tanh" f64::tanh, "f64.log2" f64::log2];
 
 pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| [BASE, MATH, crate::svc::TABLE, crate::task::TABLE, crate::native::TABLE, crate::os::TABLE].concat());
 const BASE: &[(&str, F)] = &[

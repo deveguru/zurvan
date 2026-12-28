@@ -98,3 +98,57 @@ fn Geo.distance(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     let a = ((lat2 - lat1) * r / 2.0).sin().pow(2.0) + (lat1 * r).cos() * (lat2 * r).cos() * ((lon2 - lon1) * r / 2.0).sin().pow(2.0)
     12742.0 * a.sqrt().atan2((1.0 - a).sqrt())
 }
+
+/// The numbers `c` with `self * c` closest to `y` (least squares).
+fn Matrix.fit(self, y: List<f64>) -> List<f64>? {
+    let t = self.transpose()
+    let b = t.times(Matrix { rows: y.len(), columns: 1, cells: y })
+    t.times(self).solve(b.cells)
+}
+fn Matrix.determinant(self) -> f64 {
+    let n = self.rows
+    if self.columns != n { panic("Matrix.determinant: needs a square matrix") }
+    var a = self.cells
+    var d = 1.0
+    for c in 0..n {
+        var best = c
+        for r in c..n { if abs(a[r * n + c]) > abs(a[best * n + c]) { best = r } }
+        if a[best * n + c] == 0.0 { return 0.0 }
+        if best != c { d = -d; for k in 0..n { let t = a[c * n + k]; a[c * n + k] = a[best * n + k]; a[best * n + k] = t } }
+        d *= a[c * n + c]
+        for r in c + 1..n { let f = a[r * n + c] / a[c * n + c]; for k in c..n { a[r * n + k] -= f * a[c * n + k] } }
+    }
+    d
+}
+fn Matrix.inverse(self) -> Matrix? {
+    let n = self.rows
+    var columns: List<List<f64>> = []
+    for i in 0..n { var e = List.filled(n, 0.0); e[i] = 1.0; columns.push(self.solve(e)?) }
+    Some(Matrix.of(columns).transpose())
+}
+struct Eigen { values: List<f64>, vectors: List<List<f64>> }
+/// Eigenvalues, largest first, and their directions; only for symmetric matrices (Jacobi).
+fn Matrix.eigen(self) -> Eigen {
+    let n = self.rows
+    if self.columns != n { panic("Matrix.eigen: needs a square matrix") }
+    var a = self.cells
+    var v = Matrix.identity(n).cells
+    for _ in 0..100 {
+        var off = 0.0
+        for i in 0..n { for j in i + 1..n { off += a[i * n + j] * a[i * n + j] } }
+        if off < 1e-22 { break }
+        for p in 0..n { for q in p + 1..n {
+            let x = a[p * n + q]
+            if abs(x) < 1e-300 { continue }
+            let h = (a[q * n + q] - a[p * n + p]) / (2.0 * x)
+            let t = (if h < 0.0 { -1.0 } else { 1.0 }) / (abs(h) + (h * h + 1.0).sqrt())
+            let c = 1.0 / (t * t + 1.0).sqrt()
+            let s = t * c
+            for k in 0..n { let y = a[k * n + p]; let z = a[k * n + q]; a[k * n + p] = c * y - s * z; a[k * n + q] = s * y + c * z }
+            for k in 0..n { let y = a[p * n + k]; let z = a[q * n + k]; a[p * n + k] = c * y - s * z; a[q * n + k] = s * y + c * z }
+            for k in 0..n { let y = v[k * n + p]; let z = v[k * n + q]; v[k * n + p] = c * y - s * z; v[k * n + q] = s * y + c * z }
+        } }
+    }
+    let order = (0).until(n).sort_by(|i| -a[i * n + i])
+    Eigen { values: order.map(|i| a[i * n + i]), vectors: order.map(|i| (0).until(n).map(|k| v[k * n + i])) }
+}

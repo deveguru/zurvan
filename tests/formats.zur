@@ -1,0 +1,52 @@
+test "data of unknown shape" {
+    let d = Data.of_json("\{\"a\": [1, 2.5, \{\"b\": \"x\\u00e9\\ud83d\\ude00\"\}], \"c\": null, \"t\": true\}") catch e { panic("{e}"); Nothing }
+    assert d.at("a.2.b") == Some(Words("xé😀")) && d.at("a.0") == Some(Number(1.0)) && d.at("a.9") == None && d.at("c") == Some(Nothing)
+    assert d.json() == "\{\"a\":[1,2.5,\{\"b\":\"xé😀\"\}],\"c\":null,\"t\":true\}"
+    for bad in ["[1,", "[1 2]", "\{\"a\" 1\}", "\"x", "1 2", "", "[1]]"] { assert (Data.of_json(bad) catch _ { Words("bad") }) == Words("bad") }
+}
+test "yaml" {
+    let y = Yaml.parse("# settings\nname: \"My shop\"  # a comment\nport: 8080\ndebug: false\nhosts:\n  - a.com\n  - name: b.com\n    ssl: true\ntags: [x, 'y z', 3]\ntext: |\n  line one\n    two\nfolded: >-\n  a\n  b\nempty:\nurl: http://x.y/z\nnested:\n  deep:\n    er: 1.5\n") catch e { panic("{e}"); Nothing }
+    assert y.at("name") == Some(Words("My shop")) && y.at("port") == Some(Number(8080.0)) && y.at("debug") == Some(Yes(false))
+    assert y.at("hosts.0") == Some(Words("a.com")) && y.at("hosts.1.ssl") == Some(Yes(true)) && y.at("tags") == Some(Many([Words("x"), Words("y z"), Number(3.0)]))
+    assert y.at("text") == Some(Words("line one\n  two\n")) && y.at("folded") == Some(Words("a b")) && y.at("empty") == Some(Nothing) && y.at("url") == Some(Words("http://x.y/z")) && y.at("nested.deep.er") == Some(Number(1.5))
+    assert (Yaml.parse("a: 1\n   b: 2") catch _ { Nothing }) == Nothing && (Yaml.parse("a: 1\na: 2") catch _ { Nothing }) == Nothing
+}
+test "toml" {
+    let t = Toml.parse("title = \"x\" # c\nn = 1_000\nf = -2.5\nhex = 0xff\nd = 2026-12-28\nlist = [1, 2,\n  3] \n[owner]\nname = 'Guru'\na.b = true\n[[fruit]]\nname = \"apple\"\n[fruit.kind]\ncolor = \"red\"\n[[fruit]]\nname = \"pear\"\npoint = \{ x = 1, y = 2 \}\ntext = \"\"\"\none\ntwo\"\"\"\n") catch e { panic("{e}"); Nothing }
+    assert t.at("n") == Some(Number(1000.0)) && t.at("f") == Some(Number(-2.5)) && t.at("hex") == Some(Number(255.0)) && t.at("d") == Some(Words("2026-12-28")) && t.at("list.2") == Some(Number(3.0))
+    assert t.at("owner.name") == Some(Words("Guru")) && t.at("owner.a.b") == Some(Yes(true)) && t.at("fruit.0.kind.color") == Some(Words("red")) && t.at("fruit.1.point.y") == Some(Number(2.0)) && t.at("fruit.1.text") == Some(Words("one\ntwo"))
+    assert (Toml.parse("a = 1\na = 2") catch _ { Nothing }) == Nothing && (Toml.parse("a 1") catch _ { Nothing }) == Nothing
+}
+test "xml" {
+    let x = Xml.parse("<?xml version=\"1.0\"?><!DOCTYPE a><a k='1 &lt; 2'><!-- no --><b>one</b><c/><b>t<i>w</i>o<![CDATA[<raw>]]></b></a>")?
+    assert x.name == "a" && x.values["k"] == "1 < 2" && x.all("b").len() == 2 && x.all("i")[0].text == "w" && x.parts[2].text == "to<raw>"
+    assert Xml.parse(x.write())? == x
+    for bad in ["<a>", "<a></b>", "a", "<a", "<a><b></a></b>"] { assert (Xml.parse(bad) catch _ { x }) == x }
+}
+test "zip" (names: List<str>, texts: List<str>) {
+    let files = (0).until(min(names.len(), texts.len())).map(|i| ZipFile { name: "{i}{names[i].replace("/", "_")}", data: Bytes.of(texts[i].repeat(20)) })
+    assert (Zip.read(Zip.write(files), 1000000) catch e { panic("{e}"); [] }) == files
+}
+test "a zip file that is too large or damaged" {
+    let z = Zip.write([ZipFile { name: "a", data: Bytes.of("x".repeat(100000)) }])
+    assert z.len() < 1000 && (Zip.read(z, 5000) catch _ { [] }) == [] && (Zip.read(z.slice(0, 60), 500000) catch _ { [] }) == []
+}
+test "excel" {
+    let s = [Sheet { name: "One & two", rows: [["name", "price"], ["چای", "12.5"], [], ["=1+1", "", "007"]] }, Sheet { name: "B", rows: [["x"]] }]
+    let r = Xlsx.read(Xlsx.write(s))?
+    assert r[0].name == "One & two" && r[0].rows == s[0].rows && r[1].rows == [["x"]]
+}
+test "hidden data" (text: str) {
+    let k = Bytes.random(32)
+    let c = Secret.close(Bytes.of(text), k)
+    assert Secret.open(c, k)?.text() == Some(text) && c != Secret.close(Bytes.of(text), k)
+    var l = c.list()
+    let i = l.len() - 1
+    l[i] = bit_xor(l[i], 1)
+    assert (Secret.open(Bytes.from_list(l), k) catch _ { Bytes.of("no") }) == Bytes.of("no") && (Secret.open(c, Bytes.random(32)) catch _ { Bytes.of("no") }) == Bytes.of("no")
+}
+test "qr" {
+    let q = Qr.of("https://zurvan.guru")?
+    assert q.size == 25 && q.cells[0][0] && !q.cells[1][1] && q.cells[q.size - 8][8] && Qr.of("x".repeat(213))?.size == 57
+    assert (Qr.of("x".repeat(214)) catch _ { Qr { size: 0, cells: [] } }).size == 0
+}

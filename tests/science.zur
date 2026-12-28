@@ -1,0 +1,115 @@
+fn near(a: f64, b: f64, by: f64) -> bool { abs(a - b) <= by }
+test "random numbers repeat and are even" {
+    var a = Rng.of(7)
+    var b = Rng.of(7)
+    assert (0).until(5).map(|_| 0).len() == 5 && a.next() == b.next() && a.next() != 0
+    var s = 0.0
+    var q = 0.0
+    var low = 9
+    var high = -9
+    for _ in 0..20000 { let x = a.normal(2.0, 3.0); s += x; q += (x - 2.0) * (x - 2.0); let n = a.int(-2, 2); low = min(low, n); high = max(high, n) }
+    assert near(s / 20000.0, 2.0, 0.1) && near(q / 20000.0, 9.0, 0.4) && low == -2 && high == 2
+    var l = (0).until(50)
+    a.shuffle(mut l)
+    assert l != (0).until(50) && l.sorted() == (0).until(50)
+}
+test "frequencies" (bits: i64 in 0..6, start: i64 in 0..1000) {
+    var r = Rng.of(start)
+    var x: List<Complex> = []
+    for _ in 0..Math.power(2, bits) { x.push(Complex { re: r.float(), im: r.float() }) }
+    let y = Fft.run(x)
+    let z = Fft.back(y)
+    for i in 0..x.len() { assert near(x[i].re, z[i].re, 1e-12) && near(x[i].im, z[i].im, 1e-12) }
+    // by the definition
+    var sum = Complex { re: 0.0, im: 0.0 }
+    let k = start % x.len()
+    for i in 0..x.len() { let a = -2.0 * PI * f64(i * k) / f64(x.len()); sum = sum.plus(x[i].times(Complex { re: a.cos(), im: a.sin() })) }
+    assert near(sum.re, y[k].re, 1e-9) && near(sum.im, y[k].im, 1e-9)
+}
+test "solving" {
+    assert near(Solve.root(|x| x * x - 2.0, 0.0, 2.0) ?? 0.0, 1.4142135623730951, 1e-12)
+    assert Solve.root(|x| x * x + 1.0, 0.0, 2.0) == None
+    assert near(Solve.area(|x| x.sin(), 0.0, PI, 100), 2.0, 1e-8) && near(Solve.slope(|x| x * x * x, 2.0), 12.0, 1e-6)
+    let b = Solve.lowest(|p| (1.0 - p[0]).pow(2.0) + 100.0 * (p[1] - p[0] * p[0]).pow(2.0), [-1.2, 1.0], 0.5, 2000)
+    assert near(b.at[0], 1.0, 1e-4) && near(b.at[1], 1.0, 1e-4)
+    let y = Solve.follow(|_, y| [y[1], -y[0]], [1.0, 0.0], 0.0, PI, 200)
+    assert near(y[200][0], -1.0, 1e-7) && near(y[200][1], 0.0, 1e-7)
+    assert Curve.at([0.0, 1.0, 3.0], [0.0, 10.0, 30.0], 2.0) == 20.0
+    let c = Poly.fit([0.0, 1.0, 2.0, 3.0], [1.0, 2.0, 5.0, 10.0], 2) ?? []
+    assert near(c[0], 1.0, 1e-9) && near(c[1], 0.0, 1e-9) && near(c[2], 1.0, 1e-9) && near(Poly.at(c, 4.0), 17.0, 1e-8)
+}
+test "chance" {
+    // values from tables
+    assert near(Dist.normal(1.96), 0.9750021048517795, 1e-9) && near(Dist.normal(-1.0), 0.15865525393145707, 1e-9) && near(Dist.normal_point(0.975), 1.959963984540054, 1e-7)
+    let t = Hypothesis.means([1.0, 2.0, 3.0, 4.0, 5.0], [2.0, 4.0, 6.0, 8.0, 10.0])
+    if let Some(v) = t { assert near(v.value, -1.8973665961010275, 1e-9) && near(v.freedom, 5.882352941176471, 1e-9) && near(v.chance, 0.10753119493062714, 1e-6) } else { assert false }
+    if let Some(v) = Hypothesis.table([[10.0, 20.0], [30.0, 40.0]]) { assert near(v.value, 0.7936507936507936, 1e-9) && near(v.chance, 0.37299848361348, 1e-6) } else { assert false }
+}
+test "matrices" (start: i64 in 0..1000) {
+    var r = Rng.of(start)
+    let n = r.int(1, 6)
+    var cells: List<f64> = []
+    for _ in 0..n * n { cells.push(r.normal(0.0, 1.0)) }
+    let a = Matrix { rows: n, columns: n, cells }
+    let i = a.inverse() ?? Matrix.identity(n)
+    let one = a.times(i)
+    for x in 0..n { for y in 0..n { assert near(one.at(x, y), if x == y { 1.0 } else { 0.0 }, 1e-6) } }
+    assert near(a.determinant() * i.determinant(), 1.0, 1e-5)
+    let s = a.times(a.transpose())
+    let e = s.eigen()
+    assert near(e.values.sum(), (0).until(n).map(|k| s.at(k, k)).sum(), 1e-8)
+    for k in 0..n { let v = Matrix { rows: n, columns: 1, cells: e.vectors[k] }; let w = s.times(v); for q in 0..n { assert near(w.cells[q], e.values[k] * v.cells[q], 1e-7) } }
+}
+fn flowers(mut r: Rng) -> List<List<f64>> { var x: List<List<f64>> = []; for i in 0..150 { let k = f64(i % 3); x.push([r.normal(k * 4.0, 0.7), r.normal(k * k, 0.7), r.normal(0.0, 1.0)]) }; x }
+test "learning from examples" {
+    var r = Rng.of(3)
+    let x = flowers(mut r)
+    let y = (0).until(150).map(|i| f64(i % 3))
+    let s = Ml.split(x, y, 0.2, mut r)
+    assert s.test_x.len() == 30 && s.train_x.len() == 120
+    let tree = Tree.learn(s.train_x, s.train_y, TreePlan { classes: 3, depth: 4, smallest: 2, features: 0 }, mut r)
+    assert Judge.accuracy(s.test_y, s.test_x.map(|v| tree.guess(v))) > 0.9
+    let forest = Forest.learn(s.train_x, s.train_y, 15, TreePlan { classes: 3, depth: 5, smallest: 1, features: 0 }, mut r)
+    let g = s.test_x.map(|v| forest.guess(v))
+    assert Judge.accuracy(s.test_y, g) > 0.9 && Judge.confusion(s.test_y, g, 3).map(|r| r.sum()).sum() == 30 && Judge.marks(s.test_y, g, 1.0).f1 > 0.8
+    assert Judge.accuracy(s.test_y, s.test_x.map(|v| Knn.guess(s.train_x, s.train_y, v, 5))) > 0.9
+    let k = KMeans.learn(x, 3, 50, mut r)
+    for i in 3..150 { assert k.group[i] == k.group[i % 3] || !near(x[i][0], f64(i % 3) * 4.0, 1.0) }
+    let scale = Scale.learn(s.train_x)
+    var net = Net.of([3, 12, 3], "relu", "softmax", mut r)
+    let loss = net.learn(scale.rows(s.train_x), Ml.one_hot(s.train_y, 3), Training { rounds: 40, batch: 16, rate: 0.02, calm: 0.0 }, mut r)
+    assert loss[39] < 0.15 && loss[39] < loss[0] && Judge.accuracy(s.test_y, scale.rows(s.test_x).map(|v| net.guess(v))) > 0.9
+    let again = Net.load(net.save()) catch _ { net }
+    assert again.run(scale.row(x[0])) == net.run(scale.row(x[0]))
+    let p = Pca.learn(x, 2)
+    assert p.share[0] > p.share[1] && p.share[0] > 0.7 && p.row(x[0]).len() == 2
+}
+/// The slopes of the network must be what one gets by moving each weight a little.
+test "slopes of a network" (start: i64 in 0..500) {
+    var r = Rng.of(start)
+    let kind = ["tanh", "sigmoid", "relu"][start % 3]
+    let last = ["softmax", "sigmoid", "linear"][start / 3 % 3]
+    let net = Net.of([2, 3, 2], kind, last, mut r)
+    let x = [[r.float(), r.float()], [r.float(), -r.float()]]
+    let y = [[1.0, 0.0], [0.0, 1.0]]
+    let g = net.slopes(x, y, [0, 1])
+    for l in 0..2 { let i = r.int(0, net.layers[l].weights.len() - 1); var a = net; var b = net; a.layers[l].weights[i] += 1e-6; b.layers[l].weights[i] -= 1e-6; let d = (a.slopes(x, y, [0, 1]).loss - b.slopes(x, y, [0, 1]).loss) / 2e-6; assert near(d, g.weights[l][i], 1e-4) }
+}
+test "numbers from examples" {
+    var r = Rng.of(5)
+    var x: List<List<f64>> = []
+    for _ in 0..200 { x.push([r.normal(0.0, 1.0), r.normal(0.0, 1.0)]) }
+    let y = x.map(|v| 3.0 + 2.0 * v[0] - v[1])
+    if let Some(l) = Linear.learn(x, y, 0.0) { assert near(l.start, 3.0, 1e-9) && near(l.weights[0], 2.0, 1e-9) && near(l.weights[1], -1.0, 1e-9) } else { assert false }
+    let c = y.map(|v| if v > 3.0 { 1.0 } else { 0.0 })
+    let g = Logistic.learn(x, c, 300, 1.0)
+    assert Judge.accuracy(c, x.map(|v| g.guess(v))) > 0.95 && Judge.ranking(c, x.map(|v| g.chance(v))) > 0.99
+    let b = Boost.learn(x, y, 60, 3, 0.2, mut r)
+    assert Judge.explained(y, x.map(|v| b.guess(v))) > 0.95
+    var t = Bayes.empty()
+    t.learn("cheap pills buy now", "spam")
+    t.learn("buy cheap watches", "spam")
+    t.learn("meeting tomorrow at noon", "mail")
+    t.learn("جلسه فردا ظهر است", "mail")
+    assert t.guess("cheap pills") == Some("spam") && t.guess("جلسه ظهر") == Some("mail") && Bayes.empty().guess("x") == None
+}

@@ -30,7 +30,7 @@ def error(l):
     except Exception: return False,'error: '+n,x.stdout+x.stderr
     return bool(e) and e[0]['code']==code,'error: '+n,json.dumps(e,ensure_ascii=False)
 with ThreadPoolExecutor(4) as ex:
-    fs=[ex.submit(replay,0),ex.submit(core,'core'),ex.submit(core,'agents'),ex.submit(core,'lib'),ex.submit(script,'guide'),ex.submit(fmt,0),ex.submit(dbtest,0),ex.submit(script,'web'),ex.submit(fails,()),ex.submit(fails,('--vm',))]+[ex.submit(mode,w) for w in ('alloc','push','uniq','switch','all')]+[ex.submit(error,l) for l in open(H+'/errors/list.txt',encoding='utf8') if l.strip()]
+    fs=[ex.submit(replay,0),ex.submit(core,'core'),ex.submit(core,'agents'),ex.submit(core,'lib'),ex.submit(core,'science'),ex.submit(core,'formats'),ex.submit(script,'guide'),ex.submit(fmt,0),ex.submit(dbtest,0),ex.submit(script,'web'),ex.submit(fails,()),ex.submit(fails,('--vm',))]+[ex.submit(mode,w) for w in ('alloc','push','uniq','switch','all')]+[ex.submit(error,l) for l in open(H+'/errors/list.txt',encoding='utf8') if l.strip()]
     R=[f.result() for f in fs]
 for ok,n,o in R:
     if not ok: print('FAILED',n,'\n',o[:3000])

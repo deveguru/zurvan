@@ -1,0 +1,351 @@
+// Ml, Scale, Linear, Logistic, Knn, KMeans, Tree, Forest, Boost, Net, Bayes, Pca, Judge
+// Examples are rows of numbers. `Rng` makes every training repeatable.
+struct Split { train_x: List<List<f64>>, train_y: List<f64>, test_x: List<List<f64>>, test_y: List<f64> }
+/// Mixes the examples and keeps a part of them (0.2 = a fifth) for testing.
+fn Ml.split(x: List<List<f64>>, y: List<f64>, test: f64, mut rng: Rng) -> Split {
+    if x.len() != y.len() { panic("Ml.split: {x.len()} examples but {y.len()} answers") }
+    var order = (0).until(x.len())
+    rng.shuffle(mut order)
+    let k = i64(f64(x.len()) * test)
+    let a = order.slice(0, k)
+    let b = order.slice(k, x.len())
+    Split { train_x: b.map(|i| x[i]), train_y: b.map(|i| y[i]), test_x: a.map(|i| x[i]), test_y: a.map(|i| y[i]) }
+}
+/// Answers 0, 1, 2 ... as rows with a single 1.
+fn Ml.one_hot(y: List<f64>, classes: i64) -> List<List<f64>> { y.map(|v| { var r = List.filled(classes, 0.0); r[i64(v)] = 1.0; r }) }
+/// The place of the largest number.
+fn Ml.top(p: List<f64>) -> i64 { var b = 0; for i in 1..p.len() { if p[i] > p[b] { b = i } }; b }
+fn Ml.sigmoid(x: f64) -> f64 { 1.0 / (1.0 + (-x).exp()) }
+
+/// How good are the guesses?
+fn Judge.accuracy(truth: List<f64>, guess: List<f64>) -> f64 { if truth.is_empty() { return 0.0 }; var n = 0; for i in 0..truth.len() { if truth[i] == guess[i] { n += 1 } }; f64(n) / f64(truth.len()) }
+/// `table[a][b]`: how often `a` was taken for `b`.
+fn Judge.confusion(truth: List<f64>, guess: List<f64>, classes: i64) -> List<List<i64>> { var t = List.filled(classes, List.filled(classes, 0)); for i in 0..truth.len() { t[i64(truth[i])][i64(guess[i])] += 1 }; t }
+struct Marks { precision: f64, recall: f64, f1: f64 }
+/// For one class: how many of the hits are right, how many of the right ones were found, and both together.
+fn Judge.marks(truth: List<f64>, guess: List<f64>, class: f64) -> Marks {
+    var hit = 0.0
+    var said = 0.0
+    var real = 0.0
+    for i in 0..truth.len() { if guess[i] == class { said += 1.0 }; if truth[i] == class { real += 1.0; if guess[i] == class { hit += 1.0 } } }
+    let p = if said == 0.0 { 0.0 } else { hit / said }
+    let r = if real == 0.0 { 0.0 } else { hit / real }
+    Marks { precision: p, recall: r, f1: if p + r == 0.0 { 0.0 } else { 2.0 * p * r / (p + r) } }
+}
+/// The mean of the squared mistakes.
+fn Judge.error(truth: List<f64>, guess: List<f64>) -> f64 { if truth.is_empty() { return 0.0 }; var s = 0.0; for i in 0..truth.len() { s += (truth[i] - guess[i]) * (truth[i] - guess[i]) }; s / f64(truth.len()) }
+/// 1.0 = every value explained, 0.0 = no better than always the mean (R²).
+fn Judge.explained(truth: List<f64>, guess: List<f64>) -> f64 { let m = Stats.mean(truth) ?? 0.0; let all = Judge.error(truth, truth.map(|_| m)); if all == 0.0 { 0.0 } else { 1.0 - Judge.error(truth, guess) / all } }
+/// How often a real 1 gets a higher score than a real 0 (area under the ROC curve).
+fn Judge.ranking(truth: List<f64>, score: List<f64>) -> f64 {
+    let order = (0).until(truth.len()).sort_by(|i| score[i])
+    var sum = 0.0
+    var ones = 0.0
+    var i = 0
+    while i < order.len() {
+        var j = i
+        while j + 1 < order.len() && score[order[j + 1]] == score[order[i]] { j += 1 }
+        for k in i..=j { if truth[order[k]] == 1.0 { sum += f64(i + j) / 2.0 + 1.0; ones += 1.0 } }
+        i = j + 1
+    }
+    let zeros = f64(truth.len()) - ones
+    if ones == 0.0 || zeros == 0.0 { 0.5 } else { (sum - ones * (ones + 1.0) / 2.0) / (ones * zeros) }
+}
+
+/// Brings every column to mean 0 and deviation 1. Learn it from the training examples only.
+struct Scale { mean: List<f64>, spread: List<f64> }
+fn Scale.learn(x: List<List<f64>>) -> Scale {
+    if x.is_empty() { panic("Scale.learn: no examples") }
+    let cols = (0).until(x[0].len()).map(|j| x.map(|r| r[j]))
+    Scale { mean: cols.map(|c| Stats.mean(c) ?? 0.0), spread: cols.map(|c| { let d = Stats.deviation(c) ?? 0.0; if d == 0.0 { 1.0 } else { d } }) }
+}
+fn Scale.row(self, r: List<f64>) -> List<f64> { (0).until(r.len()).map(|j| (r[j] - self.mean[j]) / self.spread[j]) }
+fn Scale.rows(self, x: List<List<f64>>) -> List<List<f64>> { x.map(|r| self.row(r)) }
+
+/// A straight line in many dimensions. `calm` above 0 keeps the weights small (ridge).
+struct Linear { weights: List<f64>, start: f64 }
+fn Linear.learn(x: List<List<f64>>, y: List<f64>, calm: f64) -> Linear? {
+    let m = Matrix.of(x.map(|r| [1.0].concat(r)))
+    let t = m.transpose()
+    var a = t.times(m)
+    for i in 1..a.rows { a.cells[i * a.columns + i] += calm }
+    let w = a.solve(t.times(Matrix { rows: y.len(), columns: 1, cells: y }).cells)?
+    Some(Linear { weights: w.slice(1, w.len()), start: w[0] })
+}
+fn Linear.guess(self, r: List<f64>) -> f64 { self.start + Vector.dot(self.weights, r) }
+
+/// Yes or no, with a probability.
+struct Logistic { weights: List<f64>, start: f64 }
+fn Logistic.learn(x: List<List<f64>>, y: List<f64>, rounds: i64, rate: f64) -> Logistic {
+    if x.is_empty() { panic("Logistic.learn: no examples") }
+    var w = List.filled(x[0].len(), 0.0)
+    var b = 0.0
+    let n = f64(x.len())
+    for _ in 0..rounds {
+        var g = List.filled(w.len(), 0.0)
+        var gb = 0.0
+        for i in 0..x.len() { let r = x[i]; let e = Ml.sigmoid(b + Vector.dot(w, r)) - y[i]; gb += e; for j in 0..r.len() { g[j] += e * r[j] } }
+        for j in 0..w.len() { w[j] -= rate * g[j] / n }
+        b -= rate * gb / n
+    }
+    Logistic { weights: w, start: b }
+}
+fn Logistic.chance(self, r: List<f64>) -> f64 { Ml.sigmoid(self.start + Vector.dot(self.weights, r)) }
+fn Logistic.guess(self, r: List<f64>) -> f64 { if self.chance(r) >= 0.5 { 1.0 } else { 0.0 } }
+
+fn Ml.far_(a: List<f64>, b: List<f64>) -> f64 { var s = 0.0; for i in 0..a.len() { let d = a[i] - b[i]; s += d * d }; s }
+/// The answer most of the nearest examples have.
+fn Knn.guess(x: List<List<f64>>, y: List<f64>, r: List<f64>, count: i64) -> f64 {
+    let near = (0).until(x.len()).sort_by(|i| Ml.far_(x[i], r)).slice(0, count)
+    var votes: Map<i64, i64> = [:]
+    for i in near { let k = i64(y[i]); votes[k] = (votes.get(k) ?? 0) + 1 }
+    f64(votes.keys().sort_by(|k| -votes[k]).first() ?? 0)
+}
+
+/// Finds groups without any answers given.
+struct KMeans { centers: List<List<f64>>, group: List<i64>, spread: f64 }
+fn KMeans.learn(x: List<List<f64>>, groups: i64, rounds: i64, mut rng: Rng) -> KMeans {
+    if x.len() < groups || groups < 1 { panic("KMeans.learn: {groups} groups need at least as many examples") }
+    // far apart from each other at the start
+    var centers = [x[rng.int(0, x.len() - 1)]]
+    var near = x.map(|r| Ml.far_(r, centers[0]))
+    while centers.len() < groups {
+        var at = rng.float() * near.sum()
+        var pick = 0
+        for i in 0..x.len() { if near[i] > 0.0 { pick = i }; at -= near[i]; if at < 0.0 { break } }
+        let c = x[pick]
+        centers.push(c)
+        for i in 0..x.len() { near[i] = min(near[i], Ml.far_(x[i], c)) }
+    }
+    var group = List.filled(x.len(), -1)
+    for _ in 0..rounds {
+        var moved = false
+        for i in 0..x.len() { let g = KMeans.nearest_(centers, x[i]); if g != group[i] { group[i] = g; moved = true } }
+        if !moved { break }
+        var sums = List.filled(groups, List.filled(x[0].len(), 0.0))
+        var count = List.filled(groups, 0.0)
+        for i in 0..x.len() { let g = group[i]; count[g] += 1.0; for j in 0..x[i].len() { sums[g][j] += x[i][j] } }
+        for g in 0..groups { if count[g] > 0.0 { centers[g] = sums[g].map(|v| v / count[g]) } }
+    }
+    KMeans { centers, group, spread: (0).until(x.len()).map(|i| Ml.far_(x[i], centers[group[i]])).sum() }
+}
+fn KMeans.nearest_(centers: List<List<f64>>, r: List<f64>) -> i64 { var b = 0; var d = Ml.far_(centers[0], r); for g in 1..centers.len() { let e = Ml.far_(centers[g], r); if e < d { d = e; b = g } }; b }
+fn KMeans.guess(self, r: List<f64>) -> i64 { KMeans.nearest_(self.centers, r) }
+
+/// Questions in the shape of a tree.
+enum Tree { Answer(f64), Ask(i64, f64, Tree, Tree) }
+/// `classes` 0: the answers are numbers; else they are 0, 1 ... `classes` - 1. `features` 0: look at all columns.
+struct TreePlan { classes: i64, depth: i64, smallest: i64, features: i64 }
+fn Tree.learn(x: List<List<f64>>, y: List<f64>, plan: TreePlan, mut rng: Rng) -> Tree { if x.is_empty() { panic("Tree.learn: no examples") }; Tree.grow_(x, y, (0).until(x.len()), plan, plan.depth, mut rng) }
+fn Tree.answer_(y: List<f64>, rows: List<i64>, classes: i64) -> f64 { if classes == 0 { return rows.map(|i| y[i]).sum() / f64(rows.len()) }; var n = List.filled(classes, 0.0); for i in rows { n[i64(y[i])] += 1.0 }; f64(Ml.top(n)) }
+fn Tree.grow_(x: List<List<f64>>, y: List<f64>, rows: List<i64>, plan: TreePlan, depth: i64, mut rng: Rng) -> Tree {
+    let answer = Tree.answer_(y, rows, plan.classes)
+    if depth <= 0 || rows.len() < 2 * max(plan.smallest, 1) || rows.all(|i| y[i] == y[rows[0]]) { return Answer(answer) }
+    let n = rows.len()
+    let kinds = max(plan.classes, 1)
+    let all = (0).until(x[0].len())
+    let columns = if plan.features > 0 && plan.features < all.len() { rng.sample(all, plan.features) } else { all }
+    // the best cut leaves both sides as pure as possible: the sum of squares (by class) over the size of a side is large
+    var best = -1e308
+    var cut = 0.0
+    var column = -1
+    for f in columns {
+        let order = rows.sort_by(|i| x[i][f])
+        var left = List.filled(kinds, 0.0)
+        var right = List.filled(kinds, 0.0)
+        if plan.classes == 0 { for i in order { right[0] += y[i] } } else { for i in order { right[i64(y[i])] += 1.0 } }
+        for k in 1..n {
+            let i = order[k - 1]
+            let c = if plan.classes == 0 { 0 } else { i64(y[i]) }
+            let v = if plan.classes == 0 { y[i] } else { 1.0 }
+            left[c] += v
+            right[c] -= v
+            if k < plan.smallest || n - k < plan.smallest || x[i][f] == x[order[k]][f] { continue }
+            var good = 0.0
+            for q in 0..kinds { good += left[q] * left[q] / f64(k) + right[q] * right[q] / f64(n - k) }
+            if good > best + 1e-12 { best = good; column = f; cut = (x[i][f] + x[order[k]][f]) / 2.0 }
+        }
+    }
+    if column < 0 { return Answer(answer) }
+    let a = rows.filter(|i| x[i][column] <= cut)
+    let b = rows.filter(|i| x[i][column] > cut)
+    if a.is_empty() || b.is_empty() { return Answer(answer) }
+    let l = Tree.grow_(x, y, a, plan, depth - 1, mut rng)
+    let r = Tree.grow_(x, y, b, plan, depth - 1, mut rng)
+    Ask(column, cut, l, r)
+}
+fn Tree.guess(self, r: List<f64>) -> f64 { match self { Answer(v) => v, Ask(f, cut, a, b) => if r[f] <= cut { a.guess(r) } else { b.guess(r) } } }
+
+/// Many trees, each with its own part of the examples and columns, vote.
+struct Forest { trees: List<Tree>, classes: i64 }
+fn Forest.learn(x: List<List<f64>>, y: List<f64>, trees: i64, plan: TreePlan, mut rng: Rng) -> Forest {
+    if x.is_empty() { panic("Forest.learn: no examples") }
+    let p = if plan.features > 0 { plan } else { TreePlan { features: max(1, i64(f64(x[0].len()).sqrt().round())), ..plan } }
+    let starts = (0).until(trees).map(|i| i * 7919).map(|i| i + 1)
+    let base = rng.int(0, 1000000000)
+    let grown = starts.par_map(0, |s| { var r = Rng.of(base + s); let rows = (0).until(x.len()).map(|_| 0); var pick = rows; for i in 0..pick.len() { pick[i] = r.int(0, x.len() - 1) }; Tree.grow_(x, y, pick, p, p.depth, mut r) })
+    Forest { trees: grown, classes: plan.classes }
+}
+fn Forest.guess(self, r: List<f64>) -> f64 { let g = self.trees.map(|t| t.guess(r)); if self.classes == 0 { return g.sum() / f64(g.len()) }; var n = List.filled(self.classes, 0.0); for v in g { n[i64(v)] += 1.0 }; f64(Ml.top(n)) }
+
+/// Small trees, each learning what the ones before still get wrong. The answers are numbers.
+struct Boost { start: f64, rate: f64, trees: List<Tree> }
+fn Boost.learn(x: List<List<f64>>, y: List<f64>, trees: i64, depth: i64, rate: f64, mut rng: Rng) -> Boost {
+    let start = Stats.mean(y) ?? 0.0
+    var left = y.map(|v| v - start)
+    var out: List<Tree> = []
+    for _ in 0..trees { let t = Tree.learn(x, left, TreePlan { classes: 0, depth, smallest: 1, features: 0 }, mut rng); for i in 0..left.len() { left[i] -= rate * t.guess(x[i]) }; out.push(t) }
+    Boost { start, rate, trees: out }
+}
+fn Boost.guess(self, r: List<f64>) -> f64 { var s = self.start; for t in self.trees { s += self.rate * t.guess(r) }; s }
+
+/// One layer of a neural network. `kind`: "relu", "tanh", "sigmoid", "softmax" or "linear".
+struct Layer { inputs: i64, outputs: i64, weights: List<f64>, bias: List<f64>, kind: str }
+/// A neural network. The last layer decides the kind of answer: "softmax" for classes, "sigmoid" for yes or no, "linear" for numbers.
+struct Net { layers: List<Layer> }
+fn Net.of(sizes: List<i64>, inside: str, last: str, mut rng: Rng) -> Net {
+    if sizes.len() < 2 { panic("Net.of: needs at least the number of inputs and of outputs") }
+    var layers: List<Layer> = []
+    for l in 1..sizes.len() {
+        let kind = if l == sizes.len() - 1 { last } else { inside }
+        if !["relu", "tanh", "sigmoid", "softmax", "linear"].contains(kind) { panic("Net.of: there is no layer kind `{kind}`") }
+        let spread = ((if kind == "relu" { 2.0 } else { 1.0 }) / f64(sizes[l - 1])).sqrt()
+        var w = List.filled(sizes[l - 1] * sizes[l], 0.0)
+        for i in 0..w.len() { w[i] = rng.normal(0.0, spread) }
+        layers.push(Layer { inputs: sizes[l - 1], outputs: sizes[l], weights: w, bias: List.filled(sizes[l], 0.0), kind })
+    }
+    Net { layers }
+}
+fn Layer.run(self, x: List<f64>) -> List<f64> {
+    var out = self.bias
+    let w = self.weights
+    let m = self.outputs
+    if x.len() != self.inputs { panic("Net: {x.len()} numbers, but the layer takes {self.inputs}") }
+    for i in 0..x.len() { let v = x[i]; if v != 0.0 { let at = i * m; for j in 0..m { out[j] += v * w[at + j] } } }
+    match self.kind {
+        "relu" => { for j in 0..m { if out[j] < 0.0 { out[j] = 0.0 } } }
+        "tanh" => { for j in 0..m { out[j] = out[j].tanh() } }
+        "sigmoid" => { for j in 0..m { out[j] = Ml.sigmoid(out[j]) } }
+        "softmax" => { let top = out.max() ?? 0.0; for j in 0..m { out[j] = (out[j] - top).exp() }; let s = out.sum(); for j in 0..m { out[j] = out[j] / s } }
+        _ => {}
+    }
+    out
+}
+fn Net.run(self, x: List<f64>) -> List<f64> { var v = x; for l in self.layers { v = l.run(v) }; v }
+/// The most probable class.
+fn Net.guess(self, x: List<f64>) -> f64 { f64(Ml.top(self.run(x))) }
+struct Slopes { weights: List<List<f64>>, bias: List<List<f64>>, loss: f64 }
+/// How every weight should change for these examples, added up.
+fn Net.slopes(self, x: List<List<f64>>, y: List<List<f64>>, rows: List<i64>) -> Slopes {
+    let n = self.layers.len()
+    var gw = self.layers.map(|l| List.filled(l.weights.len(), 0.0))
+    var gb = self.layers.map(|l| List.filled(l.outputs, 0.0))
+    var loss = 0.0
+    for r in rows {
+        var seen = [x[r]]
+        for l in self.layers { seen.push(l.run(seen[seen.len() - 1])) }
+        let out = seen[n]
+        let want = y[r]
+        // for each of the three kinds of answer, with the loss that belongs to it, the slope is simply the difference
+        var delta = out
+        for j in 0..out.len() { delta[j] = out[j] - want[j] }
+        match self.layers[n - 1].kind {
+            "softmax" => { for j in 0..out.len() { if want[j] > 0.0 { loss -= want[j] * max(out[j], 1e-300).ln() } } }
+            "sigmoid" => { for j in 0..out.len() { loss -= want[j] * max(out[j], 1e-300).ln() + (1.0 - want[j]) * max(1.0 - out[j], 1e-300).ln() } }
+            _ => { for j in 0..out.len() { loss += delta[j] * delta[j] / 2.0 } }
+        }
+        var l = n - 1
+        while l >= 0 {
+            let layer = self.layers[l]
+            let input = seen[l]
+            let m = layer.outputs
+            var g = gw[l]
+            gw[l] = []
+            for i in 0..input.len() { let v = input[i]; if v != 0.0 { let at = i * m; for j in 0..m { g[at + j] += v * delta[j] } } }
+            gw[l] = g
+            for j in 0..m { gb[l][j] += delta[j] }
+            if l > 0 {
+                var back = List.filled(layer.inputs, 0.0)
+                let w = layer.weights
+                for i in 0..layer.inputs { var s = 0.0; let at = i * m; for j in 0..m { s += w[at + j] * delta[j] }; back[i] = s }
+                match self.layers[l - 1].kind {
+                    "relu" => { for i in 0..back.len() { if input[i] <= 0.0 { back[i] = 0.0 } } }
+                    "tanh" => { for i in 0..back.len() { back[i] *= 1.0 - input[i] * input[i] } }
+                    "sigmoid" => { for i in 0..back.len() { back[i] *= input[i] * (1.0 - input[i]) } }
+                    _ => {}
+                }
+                delta = back
+            }
+            l -= 1
+        }
+    }
+    Slopes { weights: gw, bias: gb, loss }
+}
+struct Training { rounds: i64, batch: i64, rate: f64, calm: f64 }
+/// One step of the optimizer (Adam) for one list of numbers.
+fn Net.step_(mut w: List<f64>, g: List<f64>, mut m: List<f64>, mut v: List<f64>, size: f64, rate: f64, calm: f64, t: f64) {
+    let b1 = 1.0 - (0.9).pow(t)
+    let b2 = 1.0 - (0.999).pow(t)
+    let n = w.len()
+    for i in 0..n { m[i] = 0.9 * m[i] + 0.1 * (g[i] / size + calm * w[i]) }
+    for i in 0..n { let s = g[i] / size + calm * w[i]; v[i] = 0.999 * v[i] + 0.001 * (s * s) }
+    for i in 0..n { w[i] -= rate * (m[i] / b1) / ((v[i] / b2).sqrt() + 0.00000001) }
+}
+/// Learns from examples; gives the mean loss of every round. `calm` keeps the weights small.
+fn Net.learn(mut self, x: List<List<f64>>, y: List<List<f64>>, plan: Training, mut rng: Rng) -> List<f64> {
+    if x.len() != y.len() || x.is_empty() || plan.batch < 1 { panic("Net.learn: needs examples, as many answers, and a batch of at least 1") }
+    var mw = self.layers.map(|l| List.filled(l.weights.len(), 0.0))
+    var vw = mw
+    var mb = self.layers.map(|l| List.filled(l.outputs, 0.0))
+    var vb = mb
+    var order = (0).until(x.len())
+    var losses: List<f64> = []
+    var t = 0.0
+    for _ in 0..plan.rounds {
+        rng.shuffle(mut order)
+        var loss = 0.0
+        for rows in order.chunks(plan.batch) {
+            let g = self.slopes(x, y, rows)
+            loss += g.loss
+            t += 1.0
+            for l in 0..self.layers.len() {
+                Net.step_(mut self.layers[l].weights, g.weights[l], mut mw[l], mut vw[l], f64(rows.len()), plan.rate, plan.calm, t)
+                Net.step_(mut self.layers[l].bias, g.bias[l], mut mb[l], mut vb[l], f64(rows.len()), plan.rate, 0.0, t)
+            }
+        }
+        losses.push(loss / f64(x.len()))
+    }
+    losses
+}
+/// Keep with `Fs.write`, read back with `Net.load`.
+fn Net.save(self) -> str { Json.encode(self) }
+fn Net.load(text: str) -> Net fails { Json.decode(text)? }
+
+/// Sorts texts into kinds by their words (naive Bayes).
+struct Bayes { words: Map<str, Map<str, f64>>, count: Map<str, f64>, kinds: Map<str, f64> }
+fn Bayes.empty() -> Bayes { Bayes { words: [:], count: [:], kinds: [:] } }
+fn Bayes.split_(text: str) -> List<str> { Regex.all(r"[\p{L}\p{N}\p{M}]+", text.lower()).map(|m| m.text) }
+fn Bayes.learn(mut self, text: str, kind: str) {
+    self.kinds[kind] = (self.kinds.get(kind) ?? 0.0) + 1.0
+    for w in Bayes.split_(text) { if !self.words.has(w) { self.words[w] = [:] }; self.words[w][kind] = (self.words[w].get(kind) ?? 0.0) + 1.0; self.count[kind] = (self.count.get(kind) ?? 0.0) + 1.0 }
+}
+fn Bayes.guess(self, text: str) -> str? {
+    let ws = Bayes.split_(text)
+    let all = self.kinds.values().sum()
+    let size = f64(self.words.len())
+    self.kinds.keys().sort_by(|k| { var s = -(self.kinds[k] / all).ln(); for w in ws { if let Some(m) = self.words.get(w) { s -= (((m.get(k) ?? 0.0) + 1.0) / ((self.count.get(k) ?? 0.0) + size)).ln() } }; s }).first()
+}
+
+/// The directions in which the examples differ most.
+struct Pca { mean: List<f64>, axes: List<List<f64>>, share: List<f64> }
+fn Pca.learn(x: List<List<f64>>, count: i64) -> Pca {
+    if x.len() < 2 { panic("Pca.learn: needs at least two examples") }
+    let d = x[0].len()
+    let mean = (0).until(d).map(|j| x.map(|r| r[j]).sum() / f64(x.len()))
+    let m = Matrix.of(x.map(|r| (0).until(d).map(|j| r[j] - mean[j])))
+    let e = m.transpose().times(m).eigen()
+    let all = e.values.sum()
+    Pca { mean, axes: e.vectors.slice(0, count), share: e.values.slice(0, count).map(|v| if all == 0.0 { 0.0 } else { v / all }) }
+}
+/// The example in the new, fewer numbers.
+fn Pca.row(self, r: List<f64>) -> List<f64> { let c = (0).until(r.len()).map(|j| r[j] - self.mean[j]); self.axes.map(|a| Vector.dot(a, c)) }

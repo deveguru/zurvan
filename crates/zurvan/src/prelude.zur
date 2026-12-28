@@ -34,6 +34,11 @@ extern fn f64.cos(self) -> f64
 extern fn f64.tan(self) -> f64
 extern fn f64.exp(self) -> f64
 extern fn f64.ln(self) -> f64
+extern fn f64.asin(self) -> f64
+extern fn f64.acos(self) -> f64
+extern fn f64.atan(self) -> f64
+extern fn f64.tanh(self) -> f64
+extern fn f64.log2(self) -> f64
 extern fn f64.pow(self, by: f64) -> f64
 extern fn f64.is_nan(self) -> bool
 
@@ -393,6 +398,15 @@ extern fn Bytes.slice(self, from: i64, to: i64) -> Bytes
 extern fn Bytes.concat(self, other: Bytes) -> Bytes
 extern fn Bytes.gzip(self) -> Bytes
 extern fn Bytes.gunzip(self) -> Bytes fails
+/// Packed like inside a zip file, without any head.
+extern fn Bytes.deflate(self) -> Bytes
+/// Fails when the result would be larger than `limit` bytes.
+extern fn Bytes.inflate(self, limit: i64) -> Bytes fails
+/// Finds accidents, not attacks.
+extern fn Hash.crc32(data: Bytes) -> i64
+/// Hides data with a password-like key and notices every change (AES-256-GCM). The key must be 32 bytes, for example from `Bytes.random(32)`.
+extern fn Secret.close(data: Bytes, key: Bytes) -> Bytes
+extern fn Secret.open(data: Bytes, key: Bytes) -> Bytes fails
 extern fn Hash.sha256(data: Bytes) -> str
 extern fn Hash.sha512(data: Bytes) -> str
 /// Only for old systems that ask for it, never for security.

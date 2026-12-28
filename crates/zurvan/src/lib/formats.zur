@@ -1,0 +1,494 @@
+// Data, Yaml, Toml, Xml, Zip, Xlsx, Qr
+/// Any data whose shape is not known before. When it is known, `Json.decode` into a struct is better.
+enum Data { Nothing, Yes(bool), Number(f64), Words(str), Many(List<Data>), Named(Map<str, Data>) }
+/// The part at a path such as `users.0.name`.
+fn Data.at(self, path: str) -> Data? {
+    var d = self
+    for p in path.split(".") { d = match d { Named(m) => m.get(p)?, Many(l) => l.get(p.to_i64()?)?, _ => { return None } } }
+    Some(d)
+}
+fn Data.text(self) -> str? { match self { Words(s) => Some(s), _ => None } }
+fn Data.number(self) -> f64? { match self { Number(n) => Some(n), _ => None } }
+fn Data.list(self) -> List<Data> { match self { Many(l) => l, _ => [] } }
+fn Data.json(self) -> str {
+    match self {
+        Nothing => "null", Yes(b) => "{b}", Words(s) => Json.encode(s)
+        Number(n) => if n == n.floor() && abs(n) < 9007199254740992.0 { "{i64(n)}" } else { Json.encode(n) }
+        Many(l) => "[{",".join(l.map(|x| x.json()))}]"
+        Named(m) => "\{{",".join(m.keys().map(|k| "{Json.encode(k)}:{m[k].json()}"))}\}"
+    }
+}
+/// Where a parser is in its text.
+struct Reader_ { cs: List<str>, i: i64 }
+fn Reader_.of(text: str) -> Reader_ { Reader_ { cs: text.chars(), i: 0 } }
+fn Reader_.now(self) -> str { self.cs.get(self.i) ?? "" }
+fn Reader_.skip(mut self, what: str) { while self.i < self.cs.len() && what.contains(self.cs[self.i]) { self.i += 1 } }
+fn Reader_.until(mut self, stop: str) -> str { let a = self.i; while self.i < self.cs.len() && !stop.contains(self.cs[self.i]) { self.i += 1 }; "".join(self.cs.slice(a, self.i)) }
+fn Reader_.line(self) -> i64 { self.cs.slice(0, self.i).filter(|c| c == "\n").len() + 1 }
+/// Text between quotes; the reader stands on the first one.
+fn Reader_.quoted(mut self) -> str fails {
+    let q = self.now()
+    self.i += 1
+    var out = ""
+    while true {
+        let c = self.now()
+        if c.is_empty() { fail "line {self.line()}: the text has no end" }
+        self.i += 1
+        if c == q { if q == "'" && self.now() == "'" { self.i += 1; out += "'"; continue }; return out }
+        if c != "\\" || q == "'" { out += c; continue }
+        let e = self.now()
+        self.i += 1
+        if e == "u" || e == "U" || e == "x" {
+            let n = if e == "u" { 4 } else if e == "U" { 8 } else { 2 }
+            var code = 0
+            for _ in 0..n { let d = "0123456789abcdef".find(self.now().lower()) ?? fail "line {self.line()}: a wrong \\{e}"; if self.now().is_empty() { fail "line {self.line()}: a wrong \\{e}" }; code = code * 16 + d; self.i += 1 }
+            if code >= 55296 && code < 56320 && self.now() == "\\" { self.i += 2; var low = 0; for _ in 0..4 { low = low * 16 + ("0123456789abcdef".find(self.now().lower()) ?? 0); self.i += 1 }; code = 65536 + (code - 55296) * 1024 + (low - 56320) }
+            out += str.from_code(code) ?? fail "line {self.line()}: there is no such letter"
+        } else { out += match e { "n" => "\n", "t" => "\t", "r" => "\r", "b" => str.from_code(8) ?? "", "f" => str.from_code(12) ?? "", "0" => str.from_code(0) ?? "", _ => e } }
+    }
+    out
+}
+fn Data.of_json(text: str) -> Data fails {
+    var r = Reader_.of(text)
+    let d = Data.value_(mut r, 0)?
+    r.skip(" \t\r\n")
+    if r.i < r.cs.len() { fail "line {r.line()}: something after the end: {r.now()}" }
+    d
+}
+/// JSON, and the short forms of YAML and TOML that look like it.
+fn Data.value_(mut r: Reader_, depth: i64) -> Data fails {
+    if depth > 200 { fail "the data is nested too deeply" }
+    r.skip(" \t\r\n")
+    let c = r.now()
+    if c == "\"" || c == "'" { return Words(r.quoted()?) }
+    if c == "[" {
+        r.i += 1
+        var l: List<Data> = []
+        while true { r.skip(" \t\r\n"); if r.now() == "]" { r.i += 1; break }; l.push(Data.value_(mut r, depth + 1)?); r.skip(" \t\r\n"); if r.now() == "," { r.i += 1 } else if r.now() != "]" { fail "line {r.line()}: expected `,` or `]`" } }
+        return Many(l)
+    }
+    if c == "\{" {
+        r.i += 1
+        var m: Map<str, Data> = [:]
+        while true {
+            r.skip(" \t\r\n")
+            if r.now() == "\}" { r.i += 1; break }
+            let k = if "\"'".contains(r.now()) && !r.now().is_empty() { r.quoted()? } else { r.until(":=,\}\n").trim() }
+            r.skip(" \t\r\n")
+            if r.now() != ":" && r.now() != "=" { fail "line {r.line()}: expected `:` after `{k}`" }
+            r.i += 1
+            m[k] = Data.value_(mut r, depth + 1)?
+            r.skip(" \t\r\n")
+            if r.now() == "," { r.i += 1 } else if r.now() != "\}" { fail "line {r.line()}: expected `,` or `\}`" }
+        }
+        return Named(m)
+    }
+    let w = r.until(",]\}\n").trim()
+    if w.is_empty() { fail "line {r.line()}: a value is missing" }
+    Data.word_(w) ?? fail "line {r.line()}: `{w}` is no value"
+}
+fn Data.word_(w: str) -> Data? {
+    match w { "true" => Some(Yes(true)), "false" => Some(Yes(false)), "null" => Some(Nothing), "~" => Some(Nothing), _ => if Regex.test(r"^[-+]?(\d[\d_]*)(\.\d[\d_]*)?([eE][-+]?\d+)?$", w) { Some(Number(w.replace("_", "").to_f64()?)) } else { None } }
+}
+
+struct YamlLine_ { indent: i64, text: str, at: i64 }
+/// The YAML that people write in settings: nested names, lists, quotes, comments, `|` and `>` texts. No anchors, no tags.
+fn Yaml.parse(text: str) -> Data fails {
+    var ls: List<YamlLine_> = []
+    let all = text.lines()
+    var i = 0
+    while i < all.len() {
+        let raw = all[i]
+        i += 1
+        let t = Yaml.clean_(raw)
+        if t.is_empty() || t == "---" { continue }
+        if raw.trim().starts_with("\t") || raw.starts_with("\t") { fail "line {i}: YAML does not allow tabs at the start" }
+        let indent = raw.len() - Regex.replace("^ +", raw, "").len()
+        if let Some(m) = Regex.first(r"^(.*?(?:^|[:\-]\s+))([|>])([-+]?)$", t) {
+            // a text of many lines
+            var part: List<str> = []
+            var deep = -1
+            while i < all.len() { let l = all[i]; if !l.trim().is_empty() { let d = l.len() - Regex.replace("^ +", l, "").len(); if d <= indent { break }; if deep < 0 { deep = d } }; part.push(l.slice(max(deep, 0), l.len())); i += 1 }
+            while !part.is_empty() && (part.last() ?? "").trim().is_empty() { let _ = part.pop() }
+            let body = (if m.groups[1] == "|" { "\n" } else { " " }).join(part) + if m.groups[2] == "-" { "" } else { "\n" }
+            ls.push(YamlLine_ { indent, text: "{m.groups[0]}{Json.encode(body)}", at: i })
+        } else { ls.push(YamlLine_ { indent, text: t, at: i }) }
+    }
+    if ls.is_empty() { return Nothing }
+    let first = ls[0].indent
+    let d = Yaml.block_(mut ls, first)?
+    if !ls.is_empty() { fail "line {ls[0].at}: this line does not fit to the ones above" }
+    d
+}
+/// Without the comment and the spaces at both ends.
+fn Yaml.clean_(l: str) -> str { var q = ""; let cs = l.chars(); for i in 0..cs.len() { let c = cs[i]; if q.is_empty() { if c == "\"" || c == "'" { q = c } else if c == "#" && (i == 0 || cs[i - 1] == " ") { return "".join(cs.slice(0, i)).trim() } } else if c == q { q = "" } }; l.trim() }
+fn Yaml.one_(t: str, at: i64) -> Data fails {
+    if t.starts_with("\"") || t.starts_with("'") || t.starts_with("[") || t.starts_with("\{") { return Yaml.short_(t) catch e { fail "line {at}: {e}" } }
+    Data.word_(t) ?? Words(t)
+}
+/// The short forms; words without quotes are texts.
+fn Yaml.short_(t: str) -> Data fails {
+    if t.starts_with("\"") || t.starts_with("'") { var r = Reader_.of(t); let s = r.quoted()?; if r.i < r.cs.len() { fail "something after the quotes" }; return Words(s) }
+    var r = Reader_.of(Regex.replace(r#"([\[,:\{]\s*)([^\s"'\[\]\{\},:\d+-][^\[\]\{\},:]*)"#, t, r#"$1"$2""#).replace("\"true\"", "true").replace("\"false\"", "false").replace("\"null\"", "null"))
+    Data.value_(mut r, 0)?
+}
+fn Yaml.block_(mut ls: List<YamlLine_>, indent: i64) -> Data fails {
+    if ls[0].text == "-" || ls[0].text.starts_with("- ") {
+        var out: List<Data> = []
+        while !ls.is_empty() && ls[0].indent == indent && (ls[0].text == "-" || ls[0].text.starts_with("- ")) {
+            let l = ls[0]
+            let rest = l.text.slice(1, l.text.len())
+            let body = rest.trim()
+            if body.is_empty() { let _ = ls.remove(0); out.push(if !ls.is_empty() && ls[0].indent > indent { let d = ls[0].indent; Yaml.block_(mut ls, d)? } else { Nothing }) }
+            else if Yaml.name_(body) != None || body.starts_with("- ") { let d = indent + 1 + rest.len() - body.len(); ls[0] = YamlLine_ { indent: d, text: body, at: l.at }; out.push(Yaml.block_(mut ls, d)?) }
+            else { let _ = ls.remove(0); out.push(Yaml.one_(body, l.at)?) }
+        }
+        return Many(out)
+    }
+    if Yaml.name_(ls[0].text) == None { let l = ls.remove(0); return Yaml.one_(l.text, l.at)? }
+    var m: Map<str, Data> = [:]
+    while !ls.is_empty() && ls[0].indent == indent {
+        let l = ls.remove(0)
+        let k = Yaml.name_(l.text) ?? fail "line {l.at}: expected `name: value`"
+        let v = l.text.slice(k.at, l.text.len()).trim()
+        if m.has(k.text) { fail "line {l.at}: `{k.text}` is there twice" }
+        m[k.text] = if !v.is_empty() { Yaml.one_(v, l.at)? } else if !ls.is_empty() && (ls[0].indent > indent || ls[0].indent == indent && ls[0].text.starts_with("-")) { let d = ls[0].indent; Yaml.block_(mut ls, d)? } else { Nothing }
+    }
+    if !ls.is_empty() && ls[0].indent > indent { fail "line {ls[0].at}: this line is too far to the right" }
+    Named(m)
+}
+/// The name in `name: value`, and where the value starts.
+fn Yaml.name_(t: str) -> Match? { let m = Regex.first(r#"^("(?:[^"\\]|\\.)*"|'[^']*'|[^"'\[\{\s][^:]*?|[^"'\[\{\s][^\s]*?)\s*:(?:\s|$)"#, t)?; let n = m.groups[0]; Some(Match { text: if n.starts_with("\"") || n.starts_with("'") { n.slice(1, n.len() - 1) } else { n }, at: m.text.len(), groups: [] }) }
+
+/// TOML: tables, lists of tables, dotted names, all kinds of text; dates stay texts.
+fn Toml.parse(text: str) -> Data fails {
+    var root: Data = Named([:])
+    var path: List<str> = []
+    var r = Reader_.of(text.replace("\r\n", "\n"))
+    while true {
+        r.skip(" \t\n")
+        let c = r.now()
+        if c.is_empty() { break }
+        if c == "#" { let _ = r.until("\n"); continue }
+        let at = r.line()
+        if c == "[" {
+            r.i += 1
+            let many = r.now() == "["
+            if many { r.i += 1 }
+            path = Toml.keys_(mut r, "]")?
+            r.i += if many { 2 } else { 1 }
+            root = Toml.put_(root, path, if many { None } else { Some(Named([:])) }, true) catch e { fail "line {at}: {e}" }
+        } else {
+            let k = Toml.keys_(mut r, "=")?
+            if r.now() != "=" { fail "line {at}: expected `name = value`" }
+            r.i += 1
+            let v = Toml.value_(mut r)?
+            root = Toml.put_(root, path.concat(k), Some(v), false) catch e { fail "line {at}: {e}" }
+        }
+        r.skip(" \t")
+        if r.now() == "#" { let _ = r.until("\n") }
+        if !r.now().is_empty() && r.now() != "\n" { fail "line {r.line()}: something after the value: {r.now()}" }
+    }
+    root
+}
+fn Toml.keys_(mut r: Reader_, stop: str) -> List<str> fails {
+    var out: List<str> = []
+    while true { r.skip(" \t"); out.push(if r.now() == "\"" || r.now() == "'" { r.quoted()? } else { let w = r.until(".{stop} \t\n"); if w.is_empty() { fail "line {r.line()}: a name is missing" }; w }); r.skip(" \t"); if r.now() == "." { r.i += 1 } else { break } }
+    out
+}
+fn Toml.value_(mut r: Reader_) -> Data fails {
+    r.skip(" \t")
+    let c = r.now()
+    for q in ["\"\"\"", "'''"] { if "".join(r.cs.slice(r.i, r.i + 3)) == q {
+        r.i += 3
+        if r.now() == "\n" { r.i += 1 }
+        var s = ""
+        while "".join(r.cs.slice(r.i, r.i + 3)) != q { if r.now().is_empty() { fail "line {r.line()}: the text has no end" }; s += r.now(); r.i += 1 }
+        r.i += 3
+        return Words(if q == "'''" { s } else { var x = Reader_.of("\"{Regex.replace(r"\\\n\s*", s, "").replace("\"", "\\\"")}\""); x.quoted()? })
+    } }
+    if c == "\"" || c == "'" { return Words(r.quoted()?) }
+    if c == "[" {
+        r.i += 1
+        var l: List<Data> = []
+        while true { Toml.gap_(mut r); if r.now() == "]" { r.i += 1; break }; l.push(Toml.value_(mut r)?); Toml.gap_(mut r); if r.now() == "," { r.i += 1 } else if r.now() != "]" { fail "line {r.line()}: expected `,` or `]`" } }
+        return Many(l)
+    }
+    if c == "\{" {
+        r.i += 1
+        var d: Data = Named([:])
+        while true { r.skip(" \t"); if r.now() == "\}" { r.i += 1; break }; let k = Toml.keys_(mut r, "=")?; if r.now() != "=" { fail "line {r.line()}: expected `=`" }; r.i += 1; d = Toml.put_(d, k, Some(Toml.value_(mut r)?), false)?; r.skip(" \t"); if r.now() == "," { r.i += 1 } else if r.now() != "\}" { fail "line {r.line()}: expected `,` or `\}`" } }
+        return d
+    }
+    let w = r.until(",]\}\n#").trim()
+    if let Some(m) = Regex.first(r"^0x([0-9a-fA-F_]+)$", w) { var n = 0.0; for h in m.groups[0].replace("_", "").lower().chars() { n = n * 16.0 + f64("0123456789abcdef".find(h) ?? 0) }; return Number(n) }
+    if Regex.test(r"^\d{4}-\d\d-\d\d|^\d\d:\d\d", w) { return Words(w) }
+    Data.word_(w) ?? fail "line {r.line()}: `{w}` is no value"
+}
+fn Toml.gap_(mut r: Reader_) { while true { r.skip(" \t\n"); if r.now() == "#" { let _ = r.until("\n") } else { break } } }
+/// Puts a value at a path. `None` adds a new table to a list.
+fn Toml.put_(d: Data, path: List<str>, v: Data?, table: bool) -> Data fails {
+    match d {
+        Named(m) => {
+            var m = m
+            let k = path[0]
+            if path.len() == 1 {
+                match v {
+                    None => { m[k] = match m.get(k) { None => Many([Named([:])]), Some(Many(l)) => Many(l.concat([Named([:])])), _ => fail "`{k}` is no list of tables" } }
+                    Some(x) => { if let Some(old) = m.get(k) { if !table { fail "`{k}` is there twice" }; match old { Named(_) => {}, _ => { fail "`{k}` is there twice" } } } else { m[k] = x } }
+                }
+            } else { m[k] = Toml.put_(m.get(k) ?? Named([:]), path.slice(1, path.len()), v, table)? }
+            Named(m)
+        }
+        Many(l) => { if l.is_empty() { fail "`{path[0]}` belongs to an empty list" }; var l = l; let i = l.len() - 1; l[i] = Toml.put_(l[i], path, v, table)?; Many(l) }
+        _ => fail "`{path[0]}` belongs to something that is no table"
+    }
+}
+
+/// A part of an XML text.
+struct Xml { name: str, values: Map<str, str>, text: str, parts: List<Xml> }
+/// Reads XML. Names keep their prefix. Outside definitions (DTD) are never loaded.
+fn Xml.parse(text: str) -> Xml fails {
+    var open: List<Xml> = [Xml { name: "", values: [:], text: "", parts: [] }]
+    var at = 0
+    for m in Regex.all(r#"(?s)<!--.*?-->|<\?.*?\?>|<!\[CDATA\[(.*?)\]\]>|<!DOCTYPE[^>\[]*(?:\[.*?\])?\s*>|</([^\s>]+)\s*>|<([^\s/>!?]+)((?:\s+[^\s=>/]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(/?)>|[^<]+"#, text) {
+        if m.at != at { fail "a mistake near `{text.slice(at, at + 20)}`" }
+        at = m.at + m.text.len()
+        let top = open.len() - 1
+        if m.text.starts_with("<![CDATA[") { open[top].text += m.groups[0]; continue }
+        if !m.groups[1].is_empty() {
+            if top == 0 || open[top].name != m.groups[1] { fail "`</{m.groups[1]}>` closes nothing" }
+            let done = open.pop() ?? open[0]
+            open[top - 1].parts.push(done)
+        } else if !m.groups[2].is_empty() {
+            var v: Map<str, str> = [:]
+            for a in Regex.all(r#"([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#, m.groups[3]) { v[a.groups[0]] = Html.decode(a.groups[1] + a.groups[2]) }
+            let x = Xml { name: m.groups[2], values: v, text: "", parts: [] }
+            if m.groups[4] == "/" { open[top].parts.push(x) } else { if open.len() > 500 { fail "nested too deeply" }; open.push(x) }
+        } else if !m.text.starts_with("<") { open[top].text += Html.decode(m.text) }
+    }
+    if at != text.len() { fail "a mistake near `{text.slice(at, at + 20)}`" }
+    if open.len() > 1 { fail "`<{open[open.len() - 1].name}>` is never closed" }
+    open[0].parts.first() ?? fail "there is no part in this text"
+}
+fn Xml.first(self, name: str) -> Xml? { self.parts.find(|p| p.name == name) }
+/// All parts with this name, however deep.
+fn Xml.all(self, name: str) -> List<Xml> { var out: List<Xml> = []; for p in self.parts { if p.name == name { out.push(p) }; out.append(p.all(name)) }; out }
+fn Xml.of(name: str, values: Map<str, str>, text: str, parts: List<Xml>) -> Xml { Xml { name, values, text, parts } }
+fn Xml.write(self) -> str { let v = "".join(self.values.keys().map(|k| " {k}=\"{self.values[k].escape()}\"")); let inside = self.text.escape() + "".join(self.parts.map(|p| p.write())); if inside.is_empty() { "<{self.name}{v}/>" } else { "<{self.name}{v}>{inside}</{self.name}>" } }
+
+struct ZipFile { name: str, data: Bytes }
+fn Zip.num_(mut out: List<u8>, value: i64, bytes: i64) { var v = value; for _ in 0..bytes { out.push(u8(v % 256)); v /= 256 } }
+fn Zip.at_(b: List<u8>, at: i64, bytes: i64) -> i64 fails { if at < 0 || at + bytes > b.len() { fail "not a complete zip file" }; var v = 0; var i = bytes - 1; while i >= 0 { v = v * 256 + i64(b[at + i]); i -= 1 }; v }
+/// Packs files into one zip file.
+fn Zip.write(files: List<ZipFile>) -> Bytes {
+    var out: List<u8> = []
+    var index: List<u8> = []
+    for f in files {
+        let packed = f.data.deflate()
+        let name = Bytes.of(f.name)
+        let start = out.len()
+        var head: List<u8> = []
+        for x in [[20, 2], [2048, 2], [8, 2], [0, 2], [33, 2], [Hash.crc32(f.data), 4], [packed.len(), 4], [f.data.len(), 4], [name.len(), 2], [0, 2]] { Zip.num_(mut head, x[0], x[1]) }
+        Zip.num_(mut out, 67324752, 4)
+        out.append(head)
+        out.append(name.list())
+        out.append(packed.list())
+        Zip.num_(mut index, 33639248, 4)
+        Zip.num_(mut index, 20, 2)
+        index.append(head)
+        for x in [[0, 2], [0, 2], [0, 2], [0, 4], [start, 4]] { Zip.num_(mut index, x[0], x[1]) }
+        index.append(name.list())
+    }
+    let at = out.len()
+    out.append(index)
+    for x in [[101010256, 4], [0, 4], [files.len(), 2], [files.len(), 2], [index.len(), 4], [at, 4], [0, 2]] { Zip.num_(mut out, x[0], x[1]) }
+    Bytes.from_list(out)
+}
+/// The files inside a zip file. Together they may not be larger than `limit` bytes, so a small file cannot fill the memory.
+fn Zip.read(data: Bytes, limit: i64) -> List<ZipFile> fails {
+    let b = data.list()
+    var end = b.len() - 22
+    while end >= 0 && Zip.at_(b, end, 4)? != 101010256 { end -= 1 }
+    if end < 0 { fail "not a zip file" }
+    var at = Zip.at_(b, end + 16, 4)?
+    var left = limit
+    var out: List<ZipFile> = []
+    for _ in 0..Zip.at_(b, end + 10, 2)? {
+        if Zip.at_(b, at, 4)? != 33639248 { fail "the index of the zip file is damaged" }
+        let how = Zip.at_(b, at + 10, 2)?
+        let crc = Zip.at_(b, at + 16, 4)?
+        let packed = Zip.at_(b, at + 20, 4)?
+        let n = Zip.at_(b, at + 28, 2)?
+        let start = Zip.at_(b, at + 42, 4)?
+        let name = data.slice(at + 46, at + 46 + n).text() ?? fail "a file name is not UTF-8"
+        let from = start + 30 + Zip.at_(b, start + 26, 2)? + Zip.at_(b, start + 28, 2)?
+        let raw = data.slice(from, from + packed)
+        let d = if how == 0 { raw } else if how == 8 { raw.inflate(left)? } else { fail "{name}: packed in an unknown way" }
+        left -= d.len()
+        if left < 0 { fail "the files are larger than {limit} bytes" }
+        if Hash.crc32(d) != crc { fail "{name}: the data is damaged" }
+        if !name.ends_with("/") { out.push(ZipFile { name, data: d }) }
+        at += 46 + n + Zip.at_(b, at + 30, 2)? + Zip.at_(b, at + 32, 2)?
+    }
+    out
+}
+
+struct Sheet { name: str, rows: List<List<str>> }
+fn Xlsx.column_(i: i64) -> str { var n = i + 1; var s = ""; while n > 0 { s = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".slice((n - 1) % 26, (n - 1) % 26 + 1) + s; n = (n - 1) / 26 }; s }
+/// An Excel file. Cells that are plain numbers become numbers; a cell that starts with `=` stays a text.
+fn Xlsx.write(sheets: List<Sheet>) -> Bytes {
+    let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+    let main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    let pack = "http://schemas.openxmlformats.org/package/2006"
+    let n = (1).until(sheets.len() + 1)
+    let file = |name: str, text: str| ZipFile { name, data: Bytes.of(head + text) }
+    var files = [
+        file("[Content_Types].xml", "<Types xmlns=\"{pack}/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>{"".join(n.map(|i| "<Override PartName=\"/xl/worksheets/sheet{i}.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"))}</Types>"),
+        file("_rels/.rels", "<Relationships xmlns=\"{pack}/relationships\"><Relationship Id=\"rId1\" Type=\"{rel}/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"),
+        file("xl/workbook.xml", "<workbook xmlns=\"{main}\" xmlns:r=\"{rel}\"><sheets>{"".join(n.map(|i| "<sheet name=\"{sheets[i - 1].name.slice(0, 31).escape()}\" sheetId=\"{i}\" r:id=\"rId{i}\"/>"))}</sheets></workbook>"),
+        file("xl/_rels/workbook.xml.rels", "<Relationships xmlns=\"{pack}/relationships\">{"".join(n.map(|i| "<Relationship Id=\"rId{i}\" Type=\"{rel}/worksheet\" Target=\"worksheets/sheet{i}.xml\"/>"))}</Relationships>"),
+    ]
+    for i in n {
+        let rows = sheets[i - 1].rows
+        var x = "<worksheet xmlns=\"{main}\"><sheetData>"
+        for r in 0..rows.len() {
+            x += "<row r=\"{r + 1}\">"
+            for c in 0..rows[r].len() { let v = rows[r][c]; let at = "{Xlsx.column_(c)}{r + 1}"; if v.is_empty() { continue }; x += if Regex.test(r"^-?(0|[1-9]\d{0,14})(\.\d+)?$", v) { "<c r=\"{at}\"><v>{v}</v></c>" } else { "<c r=\"{at}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{Regex.replace(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", v, "").escape()}</t></is></c>" } }
+            x += "</row>"
+        }
+        files.push(file("xl/worksheets/sheet{i}.xml", x + "</sheetData></worksheet>"))
+    }
+    Zip.write(files)
+}
+/// The sheets of an Excel file as texts.
+fn Xlsx.read(data: Bytes) -> List<Sheet> fails {
+    let files = Zip.read(data, 200000000)?
+    let get = |name: str| match files.find(|f| f.name == name) { Some(f) => f.data.text(), None => None }
+    let book = Xml.parse(get("xl/workbook.xml") ?? fail "this is no Excel file")?
+    let links = Xml.parse(get("xl/_rels/workbook.xml.rels") ?? fail "this is no Excel file")?
+    let words_of = |x: Xml| "".join(x.all("t").map(|t| t.text))
+    let shared: List<str> = match get("xl/sharedStrings.xml") { Some(t) => Xml.parse(t)?.all("si").map(words_of), None => [] }
+    var out: List<Sheet> = []
+    for s in book.all("sheet") {
+        let id = s.values.get("r:id") ?? ""
+        let link = links.parts.find(|l| l.values.get("Id") == Some(id)) ?? fail "a sheet is missing"
+        let target = link.values.get("Target") ?? ""
+        let x = Xml.parse(get(if target.starts_with("/") { target.slice(1, target.len()) } else { "xl/{target}" }) ?? fail "a sheet is missing")?
+        var rows: List<List<str>> = []
+        for r in x.all("row") {
+            let want = (r.values.get("r") ?? "").to_i64() ?? rows.len() + 1
+            while rows.len() < want - 1 && rows.len() < 1048576 { rows.push([]) }
+            var row: List<str> = []
+            for c in r.all("c") {
+                var at = 0
+                for l in (c.values.get("r") ?? "").chars() { if let Some(k) = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".find(l) { at = at * 26 + k + 1 } }
+                while row.len() < at - 1 && row.len() < 16384 { row.push("") }
+                let v = match c.first("v") { Some(v) => v.text, None => "" }
+                row.push(match c.values.get("t") { Some("s") => shared.get(v.to_i64() ?? -1) ?? "", Some("inlineStr") => words_of(c), Some("b") => if v == "1" { "true" } else { "false" }, _ => v })
+            }
+            rows.push(row)
+        }
+        out.push(Sheet { name: s.values.get("name") ?? "", rows })
+    }
+    out
+}
+
+/// A QR code: `cells[y][x]` is true for dark. Up to 213 bytes, a sixth of it may be unreadable.
+struct Qr { size: i64, cells: List<List<bool>> }
+fn Qr.of(text: str) -> Qr fails {
+    let data = Bytes.of(text).list()
+    // for versions 1 to 10 with medium safety: check bytes in every block, blocks of the short and of the long kind, data bytes in a short block
+    let plan = [[10, 1, 0, 16], [16, 1, 0, 28], [26, 1, 0, 44], [18, 2, 0, 32], [24, 2, 0, 43], [16, 4, 0, 27], [18, 4, 0, 31], [22, 2, 2, 38], [22, 3, 2, 36], [26, 4, 1, 43]]
+    var v = 1
+    while v <= 10 && plan[v - 1][1] * plan[v - 1][3] + plan[v - 1][2] * (plan[v - 1][3] + 1) < data.len() + if v < 10 { 2 } else { 3 } { v += 1 }
+    if v > 10 { fail "{data.len()} bytes are too many for this QR code" }
+    let p = plan[v - 1]
+    let room = p[1] * p[3] + p[2] * (p[3] + 1)
+    var bits: List<bool> = []
+    let add = |b: List<bool>, value: i64, n: i64| b.concat((0).until(n).map(|i| shift_right(value, n - 1 - i) % 2 == 1))
+    bits = add(add(bits, 4, 4), data.len(), if v < 10 { 8 } else { 16 })
+    for x in data { bits = add(bits, i64(x), 8) }
+    bits = bits.concat(List.filled(min(4, room * 8 - bits.len()), false))
+    while bits.len() % 8 != 0 { bits.push(false) }
+    var bytes = bits.chunks(8).map(|c| c.fold(0, |a, b| a * 2 + if b { 1 } else { 0 }))
+    var fill = 236
+    while bytes.len() < room { bytes.push(fill); fill = 253 - fill }
+    // the numbers of the field in which the check bytes are calculated
+    var power = [1]
+    for i in 1..255 { let x = power[i - 1] * 2; power.push(if x > 255 { bit_xor(x, 285) } else { x }) }
+    var log = List.filled(256, 0)
+    for i in 0..255 { log[power[i]] = i }
+    let times = |a: i64, b: i64| if a == 0 || b == 0 { 0 } else { power[(log[a] + log[b]) % 255] }
+    var gen = [1]
+    for i in 0..p[0] { var g = gen.concat([0]); for k in 0..gen.len() { g[k + 1] = bit_xor(g[k + 1], times(gen[k], power[i])) }; gen = g }
+    var blocks: List<List<i64>> = []
+    var checks: List<List<i64>> = []
+    var at = 0
+    for b in 0..p[1] + p[2] {
+        let n = p[3] + if b >= p[1] { 1 } else { 0 }
+        let d = bytes.slice(at, at + n)
+        at += n
+        var rest = d.concat(List.filled(p[0], 0))
+        for i in 0..n { let f = rest[i]; if f != 0 { for k in 0..gen.len() { rest[i + k] = bit_xor(rest[i + k], times(gen[k], f)) } } }
+        blocks.push(d)
+        checks.push(rest.slice(n, rest.len()))
+    }
+    var all: List<i64> = []
+    for i in 0..p[3] + 1 { for b in blocks { if i < b.len() { all.push(b[i]) } } }
+    for i in 0..p[0] { for c in checks { all.push(c[i]) } }
+    let size = 17 + 4 * v
+    var cells = List.filled(size, List.filled(size, false))
+    var fixed = cells
+    for c in [[0, 0], [size - 7, 0], [0, size - 7]] { for y in -1..8 { for x in -1..8 { let a = c[0] + x; let b = c[1] + y; if a < 0 || b < 0 || a >= size || b >= size { continue }; fixed[b][a] = true; let d = max(abs(x - 3), abs(y - 3)); cells[b][a] = d < 4 && d != 2 } } }
+    let marks = [[], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]][v - 1]
+    for cy in marks { for cx in marks { if fixed[cy][cx] { continue }; for y in -2..3 { for x in -2..3 { fixed[cy + y][cx + x] = true; cells[cy + y][cx + x] = max(abs(x), abs(y)) != 1 } } } }
+    for i in 8..size - 8 { fixed[6][i] = true; fixed[i][6] = true; cells[6][i] = i % 2 == 0; cells[i][6] = i % 2 == 0 }
+    for i in 0..9 { fixed[8][i] = true; fixed[i][8] = true; if i < 8 { fixed[8][size - 1 - i] = true; fixed[size - 1 - i][8] = true } }
+    if v >= 7 { var r = v; for _ in 0..12 { r = bit_xor(r * 2, if r >= 2048 { 7973 } else { 0 }) }; let code = v * 4096 + r; for i in 0..18 { let on = shift_right(code, i) % 2 == 1; let a = size - 11 + i % 3; let b = i / 3; fixed[b][a] = true; fixed[a][b] = true; cells[b][a] = on; cells[a][b] = on } }
+    var k = 0
+    var right = size - 1
+    while right > 0 {
+        if right == 6 { right = 5 }
+        for i in 0..size { for j in 0..2 { let x = right - j; let up = bit_and(right + 1, 2) == 0; let y = if up { size - 1 - i } else { i }; if !fixed[y][x] { if k < all.len() * 8 { cells[y][x] = shift_right(all[k / 8], 7 - k % 8) % 2 == 1 }; k += 1 } } }
+        right -= 2
+    }
+    // of eight patterns the one that is easiest to read
+    var best = cells
+    var least = 1000000000
+    for m in 0..8 {
+        var c = cells
+        for y in 0..size { for x in 0..size { if !fixed[y][x] { let flip = match m { 0 => (x + y) % 2, 1 => y % 2, 2 => x % 3, 3 => (x + y) % 3, 4 => (y / 2 + x / 3) % 2, 5 => x * y % 2 + x * y % 3, 6 => (x * y % 2 + x * y % 3) % 2, _ => ((x + y) % 2 + x * y % 3) % 2 } == 0; if flip { c[y][x] = !c[y][x] } } } }
+        var r = m
+        for _ in 0..10 { r = bit_xor(r * 2, if r >= 512 { 1335 } else { 0 }) }
+        let code = bit_xor(m * 1024 + r, 21522)
+        let bit = |i: i64| shift_right(code, i) % 2 == 1
+        for i in 0..6 { c[i][8] = bit(i) }
+        c[7][8] = bit(6)
+        c[8][8] = bit(7)
+        c[8][7] = bit(8)
+        for i in 9..15 { c[8][14 - i] = bit(i) }
+        for i in 0..8 { c[8][size - 1 - i] = bit(i) }
+        for i in 8..15 { c[size - 15 + i][8] = bit(i) }
+        c[size - 8][8] = true
+        let bad = Qr.trouble_(c, size)
+        if bad < least { least = bad; best = c }
+    }
+    Qr { size, cells: best }
+}
+fn Qr.trouble_(c: List<List<bool>>, size: i64) -> i64 {
+    var bad = 0
+    var dark = 0
+    for turn in 0..2 { for a in 0..size {
+        var run = 0
+        var last = false
+        var line = ""
+        for b in 0..size { let on = if turn == 0 { c[a][b] } else { c[b][a] }; line += if on { "1" } else { "0" }; if b > 0 && on == last { run += 1; if run == 5 { bad += 3 } else if run > 5 { bad += 1 } } else { run = 1 }; last = on }
+        for w in ["10111010000", "00001011101"] { bad += 40 * (0).until(size - 10).filter(|i| line.slice(i, i + 11) == w).len() }
+    } }
+    for y in 0..size { for x in 0..size { if c[y][x] { dark += 1 }; if y > 0 && x > 0 && c[y][x] == c[y - 1][x] && c[y][x] == c[y][x - 1] && c[y][x] == c[y - 1][x - 1] { bad += 3 } } }
+    bad + abs(dark * 20 - size * size * 10) / (size * size) * 10
+}
+/// The code as a picture; the free border around it belongs to it.
+fn Qr.svg(self) -> str { let n = self.size + 8; var d = ""; for y in 0..self.size { for x in 0..self.size { if self.cells[y][x] { d += "M{x + 4} {y + 4}h1v1h-1z" } } }; "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {n} {n}\" shape-rendering=\"crispEdges\"><path fill=\"#fff\" d=\"M0 0h{n}v{n}H0z\"/><path d=\"{d}\"/></svg>" }

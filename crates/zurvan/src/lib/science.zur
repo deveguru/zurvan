@@ -1,0 +1,216 @@
+// Rng, Fft, Solve, Curve, Poly, Dist, Hypothesis
+/// Random numbers that are the same in every run with the same start: for experiments, games and tests, never for secrets.
+struct Rng { state_: u64 }
+fn Rng.of(start: i64) -> Rng { Rng { state_: wrap_mul(wrap_add(u64(abs(start % 4611686018427387904)), 11400714819323198485), 13787848793156543929) } }
+fn Rng.next(mut self) -> u64 {
+    self.state_ = wrap_add(self.state_, 11400714819323198485)
+    var z = self.state_
+    z = wrap_mul(bit_xor(z, wrap_shift_right(z, 30)), 13787848793156543929)
+    z = wrap_mul(bit_xor(z, wrap_shift_right(z, 27)), 10723151780598845931)
+    bit_xor(z, wrap_shift_right(z, 31))
+}
+/// From 0.0 up to, but not including, 1.0.
+fn Rng.float(mut self) -> f64 { f64(wrap_shift_right(self.next(), 11)) / 9007199254740992.0 }
+/// A whole number from `low` to `high`, both included.
+fn Rng.int(mut self, low: i64, high: i64) -> i64 { if high < low { panic("Rng.int: {high} is below {low}") }; low + i64(self.next() % u64(high - low + 1)) }
+fn Rng.chance(mut self, p: f64) -> bool { self.float() < p }
+/// The bell curve.
+fn Rng.normal(mut self, mean: f64, deviation: f64) -> f64 { let a = 1.0 - self.float(); let b = self.float(); mean + deviation * (-2.0 * a.ln()).sqrt() * (6.283185307179586 * b).cos() }
+fn Rng.pick<T>(mut self, from: List<T>) -> T? { if from.is_empty() { None } else { Some(from[self.int(0, from.len() - 1)]) } }
+fn Rng.shuffle<T>(mut self, mut l: List<T>) { var i = l.len() - 1; while i > 0 { let j = self.int(0, i); let t = l[i]; l[i] = l[j]; l[j] = t; i -= 1 } }
+/// `count` different elements.
+fn Rng.sample<T>(mut self, from: List<T>, count: i64) -> List<T> { var l = from; self.shuffle(mut l); l.slice(0, count) }
+
+/// A complex number.
+struct Complex { re: f64, im: f64 }
+fn Complex.times(self, b: Complex) -> Complex { Complex { re: self.re * b.re - self.im * b.im, im: self.re * b.im + self.im * b.re } }
+fn Complex.plus(self, b: Complex) -> Complex { Complex { re: self.re + b.re, im: self.im + b.im } }
+fn Complex.minus(self, b: Complex) -> Complex { Complex { re: self.re - b.re, im: self.im - b.im } }
+fn Complex.size(self) -> f64 { (self.re * self.re + self.im * self.im).sqrt() }
+/// The frequencies in a signal. The length must be a power of two.
+fn Fft.run(x: List<Complex>) -> List<Complex> { Fft.go_(x, -1.0) }
+/// From frequencies back to the signal.
+fn Fft.back(x: List<Complex>) -> List<Complex> { let n = f64(x.len()); Fft.go_(x, 1.0).map(|c| Complex { re: c.re / n, im: c.im / n }) }
+fn Fft.of_numbers(x: List<f64>) -> List<Complex> { Fft.run(x.map(|v| Complex { re: v, im: 0.0 })) }
+fn Fft.go_(x: List<Complex>, sign: f64) -> List<Complex> {
+    let n = x.len()
+    if n == 0 { return [] }
+    var bits = 0
+    while Math.power(2, bits) < n { bits += 1 }
+    if Math.power(2, bits) != n { panic("Fft: the length {n} is not a power of two") }
+    var re = List.filled(n, 0.0)
+    var im = List.filled(n, 0.0)
+    for i in 0..n { var j = 0; var v = i; for _ in 0..bits { j = j * 2 + v % 2; v /= 2 }; re[j] = x[i].re; im[j] = x[i].im }
+    var size = 2
+    while size <= n {
+        let half = size / 2
+        let turn = sign * 6.283185307179586 / f64(size)
+        for k in 0..half {
+            let c = (turn * f64(k)).cos()
+            let s = (turn * f64(k)).sin()
+            var a = k
+            while a < n {
+                let b = a + half
+                let p = re[b] * c - im[b] * s
+                let q = re[b] * s + im[b] * c
+                re[b] = re[a] - p
+                im[b] = im[a] - q
+                re[a] += p
+                im[a] += q
+                a += size
+            }
+        }
+        size *= 2
+    }
+    (0).until(n).map(|i| Complex { re: re[i], im: im[i] })
+}
+
+/// Where `f` is zero between `low` and `high`; `None` when both ends have the same sign.
+fn Solve.root(f: fn(f64) -> f64, low: f64, high: f64) -> f64? {
+    var a = low
+    var b = high
+    var fa = f(a)
+    if fa == 0.0 { return Some(a) }
+    if f(b) == 0.0 { return Some(b) }
+    if (fa < 0.0) == (f(b) < 0.0) { return None }
+    for _ in 0..200 { let m = (a + b) / 2.0; if m == a || m == b { break }; let v = f(m); if v == 0.0 { return Some(m) }; if (v < 0.0) == (fa < 0.0) { a = m; fa = v } else { b = m } }
+    Some((a + b) / 2.0)
+}
+fn Solve.slope(f: fn(f64) -> f64, x: f64) -> f64 { let h = 0.00001 * max(1.0, abs(x)); (f(x + h) - f(x - h)) / (2.0 * h) }
+/// The area under `f`, by Simpson's rule in `parts` pieces.
+fn Solve.area(f: fn(f64) -> f64, from: f64, to: f64, parts: i64) -> f64 {
+    let n = max(parts, 1) * 2
+    let h = (to - from) / f64(n)
+    var s = f(from) + f(to)
+    for i in 1..n { s += f(from + h * f64(i)) * if i % 2 == 1 { 4.0 } else { 2.0 } }
+    s * h / 3.0
+}
+struct Best { at: List<f64>, value: f64, rounds: i64 }
+/// The lowest point of a function of several numbers, without its slope (Nelder and Mead).
+fn Solve.lowest(f: fn(List<f64>) -> f64, start: List<f64>, step: f64, rounds: i64) -> Best {
+    let n = start.len()
+    var pts = [start]
+    for i in 0..n { var p = start; p[i] += step; pts.push(p) }
+    var vals = pts.map(f)
+    var used = 0
+    for r in 0..rounds {
+        used = r + 1
+        let order = (0).until(n + 1).sort_by(|i| vals[i])
+        pts = order.map(|i| pts[i])
+        vals = order.map(|i| vals[i])
+        if abs(vals[n] - vals[0]) <= 1e-14 * (abs(vals[0]) + 1e-14) { break }
+        let mid = (0).until(n).map(|k| pts.slice(0, n).map(|p| p[k]).sum() / f64(n))
+        let worst = pts[n]
+        let along = |t: f64| (0).until(n).map(|k| mid[k] + t * (worst[k] - mid[k]))
+        let a = along(-1.0)
+        let fa = f(a)
+        if fa < vals[0] { let b = along(-2.0); let fb = f(b); if fb < fa { pts[n] = b; vals[n] = fb } else { pts[n] = a; vals[n] = fa } }
+        else if fa < vals[n - 1] { pts[n] = a; vals[n] = fa }
+        else {
+            let c = along(if fa < vals[n] { -0.5 } else { 0.5 })
+            let fc = f(c)
+            if fc < min(fa, vals[n]) { pts[n] = c; vals[n] = fc } else { for i in 1..=n { pts[i] = (0).until(n).map(|k| pts[0][k] + (pts[i][k] - pts[0][k]) / 2.0); vals[i] = f(pts[i]) } }
+        }
+    }
+    var best = 0
+    for i in 1..=n { if vals[i] < vals[best] { best = i } }
+    Best { at: pts[best], value: vals[best], rounds: used }
+}
+/// Follows `y' = f(t, y)` from `t0` to `t1` (Runge and Kutta, fourth order); every step is in the answer.
+fn Solve.follow(f: fn(f64, List<f64>) -> List<f64>, start: List<f64>, t0: f64, t1: f64, steps: i64) -> List<List<f64>> {
+    let h = (t1 - t0) / f64(steps)
+    var y = start
+    var out = [start]
+    let move = |a: List<f64>, b: List<f64>, by: f64| (0).until(a.len()).map(|i| a[i] + by * b[i])
+    for s in 0..steps {
+        let t = t0 + h * f64(s)
+        let k1 = f(t, y)
+        let k2 = f(t + h / 2.0, move(y, k1, h / 2.0))
+        let k3 = f(t + h / 2.0, move(y, k2, h / 2.0))
+        let k4 = f(t + h, move(y, k3, h))
+        y = (0).until(y.len()).map(|i| y[i] + h / 6.0 * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i]))
+        out.push(y)
+    }
+    out
+}
+
+/// A straight way between known points; `x` must grow. Outside, the nearest end counts.
+fn Curve.at(x: List<f64>, y: List<f64>, want: f64) -> f64 {
+    if x.is_empty() || x.len() != y.len() { panic("Curve.at: needs as many x as y, and at least one") }
+    if want <= x[0] { return y[0] }
+    for i in 1..x.len() { if want <= x[i] { let t = (want - x[i - 1]) / (x[i] - x[i - 1]); return y[i - 1] + t * (y[i] - y[i - 1]) } }
+    y[y.len() - 1]
+}
+/// The value of `c[0] + c[1] x + c[2] x² ...`.
+fn Poly.at(c: List<f64>, x: f64) -> f64 { var r = 0.0; var i = c.len() - 1; while i >= 0 { r = r * x + c[i]; i -= 1 }; r }
+/// The polynomial of this degree that fits best.
+fn Poly.fit(x: List<f64>, y: List<f64>, degree: i64) -> List<f64>? { Matrix.of(x.map(|v| { var r = [1.0]; for _ in 0..degree { r.push(r[r.len() - 1] * v) }; r })).fit(y) }
+
+/// Part of the bell curve below `x`.
+fn Dist.normal(x: f64) -> f64 { 0.5 * Dist.erfc_(-x / 1.4142135623730951) }
+/// The point below which this part of the bell curve lies.
+fn Dist.normal_point(p: f64) -> f64 { if p <= 0.0 || p >= 1.0 { panic("Dist.normal_point: {p} is not between 0 and 1") }; Solve.root(|x| Dist.normal(x) - p, -40.0, 40.0) ?? 0.0 }
+fn Dist.erfc_(x: f64) -> f64 { if x < 0.0 { 2.0 - Dist.gamma_q_(0.5, x * x) } else { Dist.gamma_q_(0.5, x * x) } }
+fn Dist.ln_gamma(x: f64) -> f64 {
+    let c = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.001208650973866179, -0.000005395239384953]
+    let t = x + 5.5
+    var s = 1.000000000190015
+    for i in 0..6 { s += c[i] / (x + f64(i + 1)) }
+    (x + 0.5) * t.ln() - t + (2.5066282746310007 * s / x).ln()
+}
+/// The upper part of the incomplete gamma function.
+fn Dist.gamma_q_(a: f64, x: f64) -> f64 {
+    if x <= 0.0 { return 1.0 }
+    let front = (a * x.ln() - x - Dist.ln_gamma(a)).exp()
+    if x < a + 1.0 { var s = 1.0 / a; var d = s; var n = a; for _ in 0..500 { n += 1.0; d *= x / n; s += d; if abs(d) < abs(s) * 1e-16 { break } }; return 1.0 - s * front }
+    var b = x + 1.0 - a
+    var c = 1e300
+    var d = 1.0 / b
+    var h = d
+    for i in 1..500 { let an = -f64(i) * (f64(i) - a); b += 2.0; d = 1.0 / (an * d + b); c = b + an / c; let e = d * c; h *= e; if abs(e - 1.0) < 1e-15 { break } }
+    front * h
+}
+fn Dist.beta_(x: f64, a: f64, b: f64) -> f64 {
+    if x <= 0.0 { return 0.0 }
+    if x >= 1.0 { return 1.0 }
+    if x > (a + 1.0) / (a + b + 2.0) { return 1.0 - Dist.beta_(1.0 - x, b, a) }
+    let front = (Dist.ln_gamma(a + b) - Dist.ln_gamma(a) - Dist.ln_gamma(b) + a * x.ln() + b * (1.0 - x).ln()).exp()
+    var c = 1.0
+    var d = 1.0 / (1.0 - (a + b) * x / (a + 1.0))
+    var h = d
+    for i in 1..500 {
+        let m = f64(i)
+        let p = m * (b - m) * x / ((a + 2.0 * m - 1.0) * (a + 2.0 * m))
+        d = 1.0 / (1.0 + p * d)
+        c = 1.0 + p / c
+        h *= d * c
+        let q = -(a + m) * (a + b + m) * x / ((a + 2.0 * m) * (a + 2.0 * m + 1.0))
+        d = 1.0 / (1.0 + q * d)
+        c = 1.0 + q / c
+        h *= d * c
+        if abs(d * c - 1.0) < 1e-15 { break }
+    }
+    front * h / a
+}
+/// `value` of the test, and how probable at least this is by chance alone (`chance`, the p-value).
+struct Verdict { value: f64, freedom: f64, chance: f64 }
+/// Do two groups have different means? Welch's t-test.
+fn Hypothesis.means(a: List<f64>, b: List<f64>) -> Verdict? {
+    let va = Stats.variance(a)? / f64(a.len())
+    let vb = Stats.variance(b)? / f64(b.len())
+    if va + vb == 0.0 { return None }
+    let t = (Stats.mean(a)? - Stats.mean(b)?) / (va + vb).sqrt()
+    let df = (va + vb) * (va + vb) / (va * va / f64(a.len() - 1) + vb * vb / f64(b.len() - 1))
+    Some(Verdict { value: t, freedom: df, chance: Dist.beta_(df / (df + t * t), df / 2.0, 0.5) })
+}
+/// Do two properties hang together? The table holds how often each pair was seen (chi-square).
+fn Hypothesis.table(seen: List<List<f64>>) -> Verdict? {
+    if seen.len() < 2 || seen[0].len() < 2 { return None }
+    let rows = seen.map(|r| r.sum())
+    let cols = (0).until(seen[0].len()).map(|j| seen.map(|r| r[j]).sum())
+    let all = rows.sum()
+    var x = 0.0
+    for i in 0..rows.len() { for j in 0..cols.len() { let e = rows[i] * cols[j] / all; if e == 0.0 { return None }; x += (seen[i][j] - e) * (seen[i][j] - e) / e } }
+    let df = f64((rows.len() - 1) * (cols.len() - 1))
+    Some(Verdict { value: x, freedom: df, chance: Dist.gamma_q_(df / 2.0, x / 2.0) })
+}

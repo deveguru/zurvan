@@ -115,6 +115,25 @@ fn main() fails needs { Clock } {
 
 Tasks share nothing; values are copied in and out. `Channel.select([a, b])` takes the next value of either. `supervise(5, || work())` starts work again after a mistake.
 
+## Answers that go on
+
+```zur
+route GET "/clock" () -> Response needs { Clock } {
+    Response.events(|to| { while to.send("{Clock.now_ms()}") { Clock.sleep_ms(1000) } })
+}
+route GET "/room" (req: Request) -> Response {
+    Response.socket(req, |s| {
+        let room = Topic.join("room")
+        while let Some(p) = Channel.select([s.inbox, room]) {
+            if p.index == 0 { let _ = Topic.send("room", p.value) } else { let _ = s.send(p.value) }
+        }
+    })
+}
+fn main() fails { serve(8080, app)? }
+```
+
+The page reads the first with `new EventSource("/clock")` and talks to the second with `new WebSocket(...)`. When the visitor leaves, `send` gives `false`, `inbox` closes, and the work has ten seconds to end. Shared hosting has no WebSocket; use events there.
+
 ## Shared hosting
 
 `zurvan deploy shop --to myhost` puts a program on a cPanel host without a terminal. The account is in `~/.zurvan/hosts.json`:

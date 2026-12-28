@@ -1,5 +1,11 @@
 # What is new
 
+## Next
+
+- **Light tasks.** A task no longer takes a thread. Tens of thousands can wait at the same time, a long calculation makes room for others, and a call without any loop can be stopped too. `ZURVAN_CORES` and `ZURVAN_THREADS` set the limits.
+- **Answers that go on.** `Response.events` (server-sent events), `Response.live` (text piece by piece) and `Response.socket` (WebSocket). All of them are channels, so `Channel.select` waits for a visitor and for anything else at once. `Topic.join` and `Topic.send` reach everybody in a room. Sockets refuse pages of other sites.
+- Memory pages are cut from larger pieces: the `trees` benchmark went from 277 to 242 ms, the others stayed the same.
+
 ## 0.5.2 — 29 December 2026
 
 - `zurvan build` and `zurvan deploy` stopped with an internal error for every project that has tests. Fixed, and now checked with a new project from `zurvan new` to the finished file.

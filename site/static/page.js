@@ -2,7 +2,7 @@ import { line } from "./line.js";
 const $ = s => document.querySelector(s), canvas = $(".stage canvas"), story = $(".story"), parts = [...story.querySelectorAll("section")], still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const small = () => innerWidth <= 860, rtl = document.documentElement.dir === "rtl", soft = t => t * t * (3 - 2 * t), hold = (a, x, b) => Math.max(a, Math.min(b, x));
 const names = parts.map(p => p.dataset.face), faces = [...new Set(names)];
-const l = await line(canvas, faces.map(f => `/static/${f}.webp`)).catch(e => (console.warn(e), null));
+const l = await line(canvas, faces.map(f => `/static/${f}.webp${new URL(import.meta.url).search}`)).catch(e => (console.warn(e), null));
 if (!l) document.documentElement.classList.add("plain"); else {
   const s = l.s; let due = false, want = 0, touch = [9, 9], t0 = 0;
   const ask = () => { if (!due) { due = true; requestAnimationFrame(frame) } };

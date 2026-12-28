@@ -127,9 +127,9 @@ fn home(t: Text) -> Html {
     ])
     s.page([El.link("#get", t.get).class("skip"), top, El.of("main").add(story).add(day)])
 }
-const VERSION: str = "1"
+const VERSION: str = "2"
 fn pictures() -> Html {
-    let rows = [["Zurvan", "Lion-headed figure with a serpent, Vatican Museums. Photograph: CC0, Wikimedia Commons."], ["The Father", "Pompeo Batoni, God the Father and the Holy Spirit, 18th century. Public domain."], ["Zeus", "The Zeus of Otricoli, Museo Pio-Clementino. Photograph: public domain, Wikimedia Commons."], ["Socrates", "Roman copy after Lysippos. Photograph: Luciusmichael, public domain, Wikimedia Commons."], ["The line", "The idea of drawing a face with one spiral line is from Claude Mellan, 1649. The drawing here is our own and is made while you look."], ["Letters", "IM Fell, Alegreya Sans, Sometype Mono, Markazi Text and Vazirmatn, all under the SIL Open Font License."]]
+    let rows = [["Zurvan", "Lion-headed figure with a serpent, Vatican Museums. Photograph: CC0, Wikimedia Commons."], ["The Father", "Pompeo Batoni, God the Father and the Holy Spirit, 18th century. Public domain."], ["Zeus", "The Zeus of Otricoli, Museo Pio-Clementino. Photograph: public domain, Wikimedia Commons."], ["Socrates", "Museo Pio-Clementino, Vatican, inv. 314. Photograph: public domain, Wikimedia Commons."], ["The line", "The idea of drawing a face with one spiral line is from Claude Mellan, 1649. The drawing here is our own and is made while you look."], ["Letters", "IM Fell, Alegreya Sans, Sometype Mono, Markazi Text and Vazirmatn, all under the SIL Open Font License."]]
     var s = Site.of("en", "The pictures of zurvan.guru")
     s.head = [El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}")]
     s.page([El.of("main").class("day").add(El.of("div").add(El.of("h2").say("The pictures")).all(rows.map(|r| El.of("p").add(El.of("b").say("{r[0]}. ")).say(r[1]))).add(El.of("p").add(El.link("/", "Back"))))])

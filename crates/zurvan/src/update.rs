@@ -6,7 +6,7 @@ const FILES: &str = "https://github.com/deveguru/zurvan/releases/download/";
 const NAMES: [&str; 2] = ["zurvan-windows-x64.exe", "zurvan-linux-x64"];
 /// The key in use and a spare one, kept apart, for the day the first is lost.
 const KEYS: [&str; 2] = ["0aff0769044a4ff7b46d48ec33a5c6f339cb7a498119c1c72dd9099ddbb77938", "d4bc477b1920468ab9d655f7de55b9efa18d2447279085610618351078c3b194"];
-fn get(url: &str) -> Result<Vec<u8>, String> { RT.block_on(async { let r = WEB.get(url).send().await.map_err(|_| "cannot reach GitHub".to_string())?; if r.status() == 404 { return Err("there is no published release yet".into()) } if !r.status().is_success() { return Err(format!("GitHub answered {}", r.status())) }
+fn get(url: &str) -> Result<Vec<u8>, String> { RT.block_on(async { let r = WEB.get(url).timeout(std::time::Duration::from_secs(3600)).send().await.map_err(|_| "cannot reach GitHub".to_string())?; if r.status() == 404 { return Err("there is no published release yet".into()) } if !r.status().is_success() { return Err(format!("GitHub answered {}", r.status())) }
     let mut r = r; let mut o = vec![]; while let Some(b) = r.chunk().await.map_err(|_| "the download broke off")? { if o.len() + b.len() > 200 << 20 { return Err("the download is far too large".into()) } o.extend_from_slice(&b) } Ok(o) }) }
 fn unhex(s: &str) -> Option<Vec<u8>> { let s = s.trim(); if !s.is_ascii() || s.len() % 2 != 0 { return None } (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect() }
 fn number(v: &str) -> Option<[u64; 3]> { let mut p = v.split('.'); let r = [p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?]; p.next().is_none().then_some(r) }

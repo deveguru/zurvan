@@ -1,0 +1,4 @@
+version 0.3.0
+until 1821780404
+ecb85bbe929d60165dc2cedbd66816de3f526dd1f664a1eb7062747d4fc408a4  zurvan-windows-x64.exe
+e844d86837936b9ad3ba35110e564521ef0dadec4805c3dcd4b7c7d3c8136f6f  zurvan-linux-x64

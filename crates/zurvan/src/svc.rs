@@ -82,28 +82,30 @@ fn db(sql: &str, args: Vec<A>) -> Result<(String, u64, u64), String> {
 /// The CGI request that `main` already read while looking for a copy in memory.
 pub static PENDING: Mutex<Option<cgi::Cgi>> = Mutex::new(None);
 struct Req { method: String, path: String, query: String, headers: Pairs, body: String }
+/// A body that is no text travels as base64, with the header `%bytes`, which nobody can send from outside.
+fn body(b: Vec<u8>, h: &mut Pairs) -> String { h.retain(|h| !h.0.starts_with('%')); String::from_utf8(b).unwrap_or_else(|e| { h.push(("%bytes".into(), "1".into())); crate::native::b64(e.as_bytes()) }) }
 pub fn decode(s: &str, plus: bool) -> String { let b = s.as_bytes(); let (mut o, mut i) = (vec![], 0); while i < b.len() { match b[i] { b'%' if i + 2 < b.len() && s.is_char_boundary(i + 1) && s.is_char_boundary(i + 3) && u8::from_str_radix(&s[i + 1..i + 3], 16).is_ok() => { o.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap()); i += 2 } b'+' if plus => o.push(b' '), x => o.push(x) } i += 1 } String::from_utf8_lossy(&o).into_owned() }
 /// One request on its own memory: a mistake in it ends only this request.
-fn answer(l: &Loaded, f: u32, r: Req) -> (u16, Pairs, String) {
+fn answer(l: &Loaded, f: u32, r: Req) -> (u16, Pairs, Vec<u8>) {
     let mut c = l.ctx(); c.stack(if cgi::is_cgi() { 1 << 20 } else { WEB_STACK - (64 << 10) }); let q: Pairs = r.query.split('&').filter(|x| !x.is_empty()).map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (decode(k, true), decode(v, true)) }).collect();
     let line = format!("{} {}", r.method, r.path); let (m, p) = (c.str(&r.method), c.str(&r.path)); let q = str_map(&mut c, q); let h = str_map(&mut c, r.headers); let b = c.str(&r.body); let req = c.rec(0, 0b11111, &[m, p, q, h, b]);
     let o = (c.call)(&mut c, f, &[0, req]); c.flush();
     if c.trap != 0 { cgi::log(&format!("{line}: stopped at {}: {}", c.place(), c.msg)); return (500, vec![("content-type".into(), "application/json".into())], "{\"error\":\"internal error\"}".into()) }
-    let v = fields(o); let s = v[0] as i64; (if (100..1000).contains(&s) { s as u16 } else { 500 }, text_pairs(v[1]), text(v[2]).to_string())
+    let v = fields(o); let s = v[0] as i64; let mut h = text_pairs(v[1]); let n = h.len(); h.retain(|h| h.0 != "%bytes"); let b = if h.len() < n { crate::native::unb64(text(v[2])).unwrap_or_default() } else { text(v[2]).into() }; (if (100..1000).contains(&s) { s as u16 } else { 500 }, h, b)
 }
 fn serve(c: &mut Ctx, port: i64, h: u64) -> Result<(), String> {
     if !fields(h).is_empty() || !c.prov_stack.is_empty() { return Err("serve: the handler must be a plain function, outside of `provide`; every request runs on its own memory".into()) }
     let f = tag(h) as u32; let l: &'static Loaded = unsafe { &*(c.engine as *const Loaded) }; let max = 16 << 20;
     if cgi::is_cgi() {
-        let r = PENDING.lock().unwrap().take().map_or_else(cgi::read, Ok)?; let Ok(body) = String::from_utf8(r.body) else { cgi::write(415, &[], b"the body must be UTF-8 text"); return Ok(()) };
-        let (s, h, b) = answer(l, f, Req { method: r.method, path: r.path, query: r.query, headers: r.headers, body }); cgi::write(s, &h, b.as_bytes()); return Ok(());
+        let mut r = PENDING.lock().unwrap().take().map_or_else(cgi::read, Ok)?; let body = body(r.body, &mut r.headers);
+        let (s, h, b) = answer(l, f, Req { method: r.method, path: r.path, query: r.query, headers: r.headers, body }); cgi::write(s, &h, &b); return Ok(());
     }
     let port = u16::try_from(port).map_err(|_| format!("{port} is not a port"))?; let host = std::env::var("ZURVAN_HOST").unwrap_or("127.0.0.1".into());
     RT.block_on(async move {
         let app = axum::Router::new().fallback(move |r: axum::extract::Request| async move {
             let (p, b) = r.into_parts(); let plain = |s: u16, m: &str| axum::http::Response::builder().status(s).body(axum::body::Body::from(m.to_string())).unwrap();
-            let Ok(b) = axum::body::to_bytes(b, max).await else { return plain(413, "too large") }; let Ok(body) = String::from_utf8(b.to_vec()) else { return plain(415, "the body must be UTF-8 text") };
-            let q = Req { method: p.method.to_string(), path: decode(p.uri.path(), false), query: p.uri.query().unwrap_or("").into(), headers: p.headers.iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(), body };
+            let Ok(b) = axum::body::to_bytes(b, max).await else { return plain(413, "too large") }; let mut headers: Pairs = p.headers.iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(); let body = body(b.to_vec(), &mut headers);
+            let q = Req { method: p.method.to_string(), path: decode(p.uri.path(), false), query: p.uri.query().unwrap_or("").into(), headers, body };
             let Ok((s, h, b)) = tokio::task::spawn_blocking(move || answer(l, f, q)).await else { return plain(500, "internal error") };
             let mut o = axum::http::Response::builder().status(s); for (k, v) in h { if let (Ok(k), Ok(v)) = (axum::http::HeaderName::try_from(k), axum::http::HeaderValue::from_str(&v)) { o = o.header(k, v) } } o.body(axum::body::Body::from(b)).unwrap_or_else(|_| plain(500, "internal error"))
         });
@@ -124,5 +126,5 @@ pub const TABLE: &[(&str, F)] = &[
     ("Db.change", |c, a| { let r = db(text(a[0]), db_args(a[1])); c.res(r, |c, s| (c.rec(0, 0, &[s.1, s.2]), true)) }),
     ("Db.kind", |c, _| c.str(if db_name().starts_with("mysql://") { "mysql" } else { "sqlite" })),
     ("serve", |c, a| { c.flush(); let r = serve(c, a[0] as i64, a[1]); c.res(r, |_, _| (0, false)) }),
-    ("path_match_", |c, a| { let (p, q) = (text(a[0]), text(a[1])); let (p, q): (Vec<_>, Vec<_>) = (p.trim_matches('/').split('/').collect(), q.trim_matches('/').split('/').collect()); let mut m = vec![]; if p.len() != q.len() { return 1 } for (x, y) in p.iter().zip(q) { if let Some(n) = x.strip_prefix('{').and_then(|x| x.strip_suffix('}')) { if y.is_empty() { return 1 } m.push((n.to_string(), y.to_string())) } else if *x != y { return 1 } } let m = str_map(c, m); c.some(m, true) }),
+    ("path_match_", |c, a| { let (p, q) = (text(a[0]), text(a[1])); let (p, q): (Vec<_>, Vec<_>) = (p.trim_matches('/').split('/').collect(), q.trim_matches('/').split('/').collect()); let mut m = vec![]; let rest = p.last().is_some_and(|x| x.ends_with("...}")); if if rest { q.len() < p.len() } else { p.len() != q.len() } { return 1 } if rest { let n = p.len() - 1; if q[n..].iter().all(|x| x.is_empty()) { return 1 } m.push((p[n][1..p[n].len() - 4].to_string(), q[n..].join("/"))) } for (x, y) in p.iter().take(p.len() - rest as usize).zip(q) { if let Some(n) = x.strip_prefix('{').and_then(|x| x.strip_suffix('}')) { if y.is_empty() { return 1 } m.push((n.to_string(), y.to_string())) } else if *x != y { return 1 } } let m = str_map(c, m); c.some(m, true) }),
 ];

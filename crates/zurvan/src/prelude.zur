@@ -396,6 +396,8 @@ extern fn Bytes.base64_url(self) -> str
 extern fn Bytes.hex(self) -> str
 extern fn Bytes.slice(self, from: i64, to: i64) -> Bytes
 extern fn Bytes.concat(self, other: Bytes) -> Bytes
+/// Where `part` is, from `start` on.
+extern fn Bytes.find(self, part: Bytes, start: i64) -> i64?
 extern fn Bytes.gzip(self) -> Bytes
 extern fn Bytes.gunzip(self) -> Bytes fails
 /// Packed like inside a zip file, without any head.

@@ -1,0 +1,55 @@
+test "parts of a page are safe" {
+    let e = El.of("div").class("a").class("b").id("x").say("<b>&").add(El.link("javascript:alert(1)", "x")).add(El.link(" java\nscript:alert(1)", "y")).add(El.of("br")).add(El.of("img").set("src", "/a.png").set("alt", "\"q\""))
+    assert e.html() == "<div class=\"a b\" id=\"x\">&lt;b&gt;&amp;<a href=\"#\">x</a><a href=\"#\">y</a><br><img src=\"/a.png\" alt=\"&quot;q&quot;\"></div>"
+    let c = Css.empty().rule("p", ["color": "red;\}</style>", "margin": "0"]).when("(max-width: 600px)", Css.empty().rule("p", ["margin": "1em"]))
+    assert c.text() == "p\{color:red/style;margin:0;\}@media (max-width: 600px)\{p\{margin:1em;\}\}"
+    var s = Site.of("fa", "سلام")
+    s.about = "درباره"
+    let h = s.page([El.of("p").say("x")]).text
+    assert h.starts_with("<!doctype html><html lang=\"fa\" dir=\"rtl\"><head><meta charset=\"utf-8\">") && h.contains("<title>سلام</title>") && h.ends_with("<body><p>x</p></body></html>")
+    assert Seo.facts(["a": "</script>"]).html() == "<script type=\"application/ld+json\">\{\"a\":\"\\u003c/script>\"\}</script>"
+}
+test "every text is harmless in a page" (t: str) { let h = El.of("p").set("title", t).say(t).html(); assert !h.slice(3, h.len() - 4).contains("<") && Html.to_text(h).len() <= t.len() + 1 }
+fn sign_up() -> Form { Form { fields: [Field.of("name", "Name", "text"), Field.of("age", "Age", "number").from(18.0).to(99.0), Field.of("mail", "Mail", "email").free(), Field.of("kind", "Kind", "select").one_of(["a", "b"]), Field.of("text", "Text", "textarea").from(3.0)] } }
+test "forms" {
+    let f = sign_up()
+    assert f.check(["name": "Sara", "age": "30", "kind": "a", "text": "hello"]) == [:]
+    assert f.check(["name": " ", "age": "7", "mail": "x", "kind": "c", "text": "ab"]) == ["name": "missing", "age": "low", "mail": "wrong", "kind": "wrong", "text": "low"]
+    let h = f.show("/go", "Send", "tok", ["name": "\"><script>", "kind": "b"], ["age": "too young"]).html()
+    assert h.contains("value=\"&quot;&gt;&lt;script&gt;\"") && h.contains("<option value=\"b\" selected=\"\">") && h.contains("role=\"alert\">too young") && h.contains("name=\"csrf\" value=\"tok\"") && h.contains("min=\"18.0\"")
+    assert Csrf.ok(Csrf.token("s", "1"), "s", "1") && !Csrf.ok(Csrf.token("s", "1"), "s", "2") && !Csrf.ok("", "s", "1")
+}
+fn ask(h: Map<str, str>, body: str) -> Request { Request { method: "POST", path: "/", query: [:], headers: h, body } }
+test "uploads" {
+    let raw = Bytes.of("--XX\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nسلام\r\n--XX\r\nContent-Disposition: form-data; name=\"f\"; filename=\"../../a\\..\\.htaccess\"\r\nContent-Type: image/png\r\n\r\n").concat(Bytes.from_list([0, 255, 13, 10, 45, 45])).concat(Bytes.of("\r\n--XX--\r\n"))
+    let s = ask(["content-type": "multipart/form-data; boundary=XX", "%bytes": "1"], raw.base64()).sent()?
+    assert s.values == ["title": "سلام"] && s.files.len() == 1 && s.files[0].name == "_.htaccess" && s.files[0].kind == "image/png" && s.files[0].data.list() == [0, 255, 13, 10, 45, 45]
+    assert (ask(["content-type": "multipart/form-data; boundary=XX"], "--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nx").sent() catch _ { s }) == s
+}
+test "files of a site stay in their folder" {
+    provide Fs { read_bytes: |p| { if p != "static/css/a.css" { panic("read {p}") }; Bytes.of("p\{\}") } } {
+        let r = ask([:], "")
+        let a = Site.file(r, "static", "css/a.css")
+        assert a.status == 200 && a.headers["content-type"] == "text/css; charset=utf-8" && a.headers.has("%bytes")
+        for p in ["../x", "css/../../x", ".env", "a//b", "/etc/passwd", "c:/x", "a\\..\\b", ""] { assert Site.file(r, "static", p).status == 404 }
+        assert Site.file(ask(["if-none-match": a.headers["etag"]], ""), "static", "css/a.css").status == 304
+    }
+}
+test "guards and languages" {
+    var r = Response.text("x")
+    r.guard(["https://cdn.example.com;x"])
+    assert r.headers["content-security-policy"].contains("script-src 'self' https://cdn.example.comx;") && r.headers["x-frame-options"] == "SAMEORIGIN"
+    var s = Response.text("x")
+    s.share(ask(["origin": "https://evil.com"], ""), ["https://a.com"])
+    assert !s.headers.has("access-control-allow-origin")
+    s.share(ask(["origin": "https://a.com"], ""), ["https://a.com"])
+    assert s.headers["access-control-allow-origin"] == "https://a.com"
+    let l = Lang { first: "en", words: ["en": ["hi": "Hi \{name\}", "bye": "Bye"], "fa": ["hi": "سلام \{name\}"]] }
+    assert l.of(ask(["accept-language": "de;q=0.9, fa-IR;q=0.8, en;q=0.1"], "")) == "fa" && l.of(ask(["cookie": "lang=en", "accept-language": "fa"], "")) == "en" && l.of(ask([:], "")) == "en"
+    assert l.say("fa", "hi", ["name": "سارا"]) == "سلام سارا" && l.say("fa", "bye", [:]) == "Bye" && l.say("fa", "no", [:]) == "no"
+}
+test "letters" {
+    let m = Mail.write(Letter { from: "Guru <a@b.com>", to: ["سارا <s@x.org>"], subject: "سلام\r\nBcc: x@y.z", text: "متن", html: "<p>متن</p>", files: [Upload { field: "", name: "a.txt", kind: "text/plain", data: Bytes.of("hi") }] }, "bb")?
+    assert m.contains("Subject: =?UTF-8?B?") && !m.contains("\r\nBcc") && m.contains("<s@x.org>") && m.contains("aGk=") && m.ends_with("--bb--\r\n")
+    assert (Mail.write(Letter { from: "a@b.com", to: ["x@y.z\r\nBcc: q@q.q"], subject: "", text: "", html: "", files: [] }, "b") catch _ { "no" }) == "no"
+}

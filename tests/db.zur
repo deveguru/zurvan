@@ -63,3 +63,24 @@ fn all_checks() -> str fails needs { Db, Clock } {
 test "database" needs { Db, Clock } { assert all_checks()? == "all database checks passed on {Db.kind()}" }
 route GET "/" () -> str needs { Db, Clock } { all_checks() catch e { "FAILED: {e}" } }
 fn main() fails { serve((Env.get("PORT") ?? "8080").to_i64() ?? 8080, app)? }
+test "steps run once" needs { Db } {
+    let a = [Step { name: "1", sql: ["CREATE TABLE step_a(x INTEGER)"] }]
+    let b = a.concat([Step { name: "2", sql: ["INSERT INTO step_a VALUES(5)", "INSERT INTO step_a VALUES(6)"] }])
+    assert Migrate.run(a)? == ["1"] && Migrate.run(b)? == ["2"] && Migrate.run(b)? == []
+    let bad = Migrate.run(b.concat([Step { name: "3", sql: ["INSERT INTO step_a VALUES(7)", "NONSENSE"] }])) catch e { [e.message.slice(0, 8)] }
+    let n: List<Count_> = Sql.all("SELECT COUNT(*) AS n FROM step_a", [])?
+    assert bad == ["step `3`"] && n[0].n == 2 && (Migrate.run(a) catch _ { ["old"] }) == ["old"]
+}
+test "jobs are not lost" needs { Db, Clock } {
+    let id = Jobs.add("mail", ["to": "a"], 0)?
+    let later = Jobs.add("mail", ["to": "b"], 3600000)?
+    let j = Jobs.take(50)? ?? panic_job()
+    assert j.id == id && j.kind == "mail" && j.data == "\{\"to\":\"a\"\}" && j.tries == 1 && Jobs.take(50)? == None && later > id
+    Clock.sleep_ms(80)
+    let again = Jobs.take(60000)? ?? panic_job()
+    assert again.id == id && again.tries == 2
+    Jobs.done(id)?
+    assert Jobs.take(50)? == None
+}
+struct Count_ { n: i64 }
+fn panic_job() -> Job { panic("no job"); Job { id: 0, kind: "", data: "", tries: 0 } }

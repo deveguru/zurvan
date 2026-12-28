@@ -1,0 +1,245 @@
+// El, Css, Form, Csrf, Upload, Site, Seo, Lang, Pwa, Migrate, Jobs, Mail
+/// A part of a page. Everything given as text is made safe; only `El.raw` puts in HTML as it is.
+struct El { tag: str, values: Map<str, str>, parts: List<El>, words: str }
+fn El.of(tag: str) -> El { if !Regex.test("^[a-zA-Z][a-zA-Z0-9-]*$", tag) { panic("El.of: `{tag}` is no tag") }; El { tag, values: [:], parts: [], words: "" } }
+fn El.text(words: str) -> El { El { tag: "", values: [:], parts: [], words: words.escape() } }
+/// Never with text from a visitor.
+fn El.raw(html: str) -> El { El { tag: "", values: [:], parts: [], words: html } }
+fn El.set(self, name: str, value: str) -> El {
+    if !Regex.test("^[a-zA-Z_:@][-a-zA-Z0-9_:.]*$", name) { panic("El.set: `{name}` is no name for a value") }
+    // an address may not carry a program
+    let bad = ["href", "src", "action", "formaction", "xlink:href"].contains(name.lower()) && Regex.test(r"^[\s\x00-\x20]*(?i:javascript|vbscript|data:text/html)", Regex.replace(r"[\t\r\n]", value, ""))
+    var e = self
+    e.values[name] = if bad { "#" } else { value }
+    e
+}
+fn El.class(self, names: str) -> El { let old = self.values.get("class") ?? ""; self.set("class", "{old} {names}".trim()) }
+fn El.id(self, name: str) -> El { self.set("id", name) }
+fn El.add(self, part: El) -> El { var e = self; e.parts.push(part); e }
+fn El.all(self, parts: List<El>) -> El { var e = self; e.parts.append(parts); e }
+fn El.say(self, words: str) -> El { self.add(El.text(words)) }
+fn El.html(self) -> str {
+    if self.tag.is_empty() { return self.words }
+    let v = "".join(self.values.keys().map(|k| " {k}=\"{self.values[k].escape()}\""))
+    if ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"].contains(self.tag.lower()) { return "<{self.tag}{v}>" }
+    // the inside of these two is not text for the browser
+    if ["script", "style"].contains(self.tag.lower()) { return "<{self.tag}{v}>{"".join(self.parts.map(|p| p.words)).replace("</", "<\\/")}</{self.tag}>" }
+    "<{self.tag}{v}>{"".join(self.parts.map(|p| p.html()))}</{self.tag}>"
+}
+/// A list of links, a table, a list: what every site needs.
+fn El.link(to: str, words: str) -> El { El.of("a").set("href", to).say(words) }
+fn El.items(words: List<str>) -> El { El.of("ul").all(words.map(|w| El.of("li").say(w))) }
+fn El.table(t: Table) -> El { El.of("table").add(El.of("thead").add(El.of("tr").all(t.columns.map(|c| El.of("th").say(c))))).add(El.of("tbody").all(t.rows.map(|r| El.of("tr").all(r.map(|c| El.of("td").say(c)))))) }
+
+/// Style rules, written in order. Colours and shapes come from you; nothing is preset.
+struct Css { rules_: List<str> }
+fn Css.empty() -> Css { Css { rules_: [] } }
+fn Css.block_(values: Map<str, str>) -> str { "".join(values.keys().map(|k| "{Regex.replace("[^-a-zA-Z0-9]", k, "")}:{Regex.replace(r"[\{\};<>]", values[k], "")};")) }
+fn Css.rule(self, who: str, values: Map<str, str>) -> Css { var c = self; c.rules_.push("{Regex.replace(r"[\{\}<]", who, "")}\{{Css.block_(values)}\}"); c }
+/// `Css.empty().when("(max-width: 600px)", inner)`
+fn Css.when(self, screen: str, inner: Css) -> Css { var c = self; c.rules_.push("@media {Regex.replace(r"[\{\}<;]", screen, "")}\{{inner.text()}\}"); c }
+fn Css.steps(self, name: str, steps: Map<str, Map<str, str>>) -> Css { var c = self; c.rules_.push("@keyframes {Regex.replace("[^-a-zA-Z0-9_]", name, "")}\{{"".join(steps.keys().map(|k| "{Regex.replace("[^a-z0-9%,. ]", k, "")}\{{Css.block_(steps[k])}\}"))}\}"); c }
+fn Css.text(self) -> str { "".join(self.rules_) }
+
+/// What a whole page needs around its content.
+struct Site { lang: str, title: str, about: str, style: str, head: List<El> }
+fn Site.of(lang: str, title: str) -> Site { Site { lang, title, about: "", style: "", head: [] } }
+fn Site.page(self, body: List<El>) -> Html {
+    let rtl = ["fa", "ar", "he", "ur", "ckb", "ps", "yi"].contains(self.lang.split("-")[0])
+    var head = [El.raw("<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"), El.of("title").say(self.title)]
+    if !self.about.is_empty() { head.push(El.of("meta").set("name", "description").set("content", self.about)) }
+    if !self.style.is_empty() { head.push(El.of("style").add(El.raw(self.style))) }
+    Html { text: "<!doctype html>{El.of("html").set("lang", self.lang).set("dir", if rtl { "rtl" } else { "ltr" }).add(El.of("head").all(head.concat(self.head))).add(El.of("body").all(body)).html()}" }
+}
+
+/// Headers that make attacks on a page harder. `scripts` are the addresses that may send programs besides the site itself.
+fn Response.guard(mut self, scripts: List<str>) {
+    let from = " ".join(["'self'"].concat(scripts).map(|s| Regex.replace(r"[;,\r\n]", s, "")))
+    for h in [["content-security-policy", "default-src 'self'; script-src {from}; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' https:; connect-src {from}; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"], ["x-content-type-options", "nosniff"], ["referrer-policy", "strict-origin-when-cross-origin"], ["x-frame-options", "SAMEORIGIN"], ["strict-transport-security", "max-age=31536000"], ["permissions-policy", "camera=(), microphone=(), geolocation=()"]] { if !self.headers.has(h[0]) { self.headers[h[0]] = h[1] } }
+}
+/// Lets pages of other sites read the answer, but only the ones in the list.
+fn Response.share(mut self, r: Request, origins: List<str>) { let o = r.headers.get("origin") ?? ""; self.headers["vary"] = "Origin"; if !o.is_empty() && origins.contains(o) { self.headers["access-control-allow-origin"] = o; self.headers["access-control-allow-methods"] = "GET, POST, PUT, PATCH, DELETE"; self.headers["access-control-allow-headers"] = "content-type, authorization" } }
+/// Any data: a picture, a zip file, sound.
+fn Response.data(data: Bytes, kind: str) -> Response { Response { status: 200, headers: ["content-type": kind, "%bytes": "1"], body: data.base64() } }
+/// The browser saves it under this name.
+fn Response.save_as(mut self, name: str) { self.headers["content-disposition"] = "attachment; filename*=UTF-8''{Url.encode(name)}" }
+fn Site.kind(file: str) -> str {
+    match file.lower().split(".").last() ?? "" { "html" => "text/html; charset=utf-8", "css" => "text/css; charset=utf-8", "js" => "text/javascript; charset=utf-8", "mjs" => "text/javascript; charset=utf-8", "json" => "application/json", "webmanifest" => "application/manifest+json", "wasm" => "application/wasm", "svg" => "image/svg+xml", "png" => "image/png", "jpg" => "image/jpeg", "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "avif" => "image/avif", "ico" => "image/x-icon", "woff" => "font/woff", "woff2" => "font/woff2", "ttf" => "font/ttf", "mp3" => "audio/mpeg", "wav" => "audio/wav", "ogg" => "audio/ogg", "mp4" => "video/mp4", "webm" => "video/webm", "pdf" => "application/pdf", "zip" => "application/zip", "glb" => "model/gltf-binary", "gltf" => "model/gltf+json", "xml" => "application/xml", "txt" => "text/plain; charset=utf-8", "md" => "text/plain; charset=utf-8", _ => "application/octet-stream" }
+}
+/// A file from a folder: `route GET "/static/\{path...\}" (req: Request, path: str) -> Response needs \{ Fs \} \{ Site.file(req, "static", path) \}`.
+/// A path never leaves the folder, hidden files stay hidden, and a file that the browser has already is not sent again.
+fn Site.file(r: Request, folder: str, path: str) -> Response needs { Fs } {
+    let parts = path.split("/")
+    if parts.any(|p| p.is_empty() || p.starts_with(".") || p.contains("\\") || p.contains(":") || p.contains("\0")) { return Response.error(404, "not found") }
+    let data = Fs.read_bytes("{folder}/{path}") catch _ { return Response.error(404, "not found") }
+    let tag = "\"{Hash.sha256(data).slice(0, 24)}\""
+    var a = if r.headers.get("if-none-match") == Some(tag) { Response { status: 304, headers: [:], body: "" } } else { Response.data(data, Site.kind(path)) }
+    a.headers["etag"] = tag
+    a.headers["cache-control"] = "public, max-age=3600"
+    a.headers["x-content-type-options"] = "nosniff"
+    a
+}
+
+/// Proof that a form was opened on this site: put the token in a hidden field and ask for it again.
+fn Csrf.token(secret: str, session: str) -> str { Hash.hmac_sha256(Bytes.of(secret), Bytes.of("csrf:{session}")).base64_url() }
+fn Csrf.ok(token: str, secret: str, session: str) -> bool { Hash.same(token, Csrf.token(secret, session)) }
+
+/// One question of a form. `kind` as in HTML: "text", "email", "number", "password", "url", "tel", "date", "textarea", "checkbox", or "select" with `choices`.
+struct Field { name: str, label: str, kind: str, needed: bool, low: f64?, high: f64?, choices: List<str> }
+fn Field.of(name: str, label: str, kind: str) -> Field { Field { name, label, kind, needed: true, low: None, high: None, choices: [] } }
+fn Field.free(self) -> Field { Field { needed: false, ..self } }
+fn Field.from(self, low: f64) -> Field { Field { low: Some(low), ..self } }
+fn Field.to(self, high: f64) -> Field { Field { high: Some(high), ..self } }
+fn Field.one_of(self, choices: List<str>) -> Field { Field { choices, ..self } }
+struct Form { fields: List<Field> }
+/// What is wrong, by the name of the field: "missing", "wrong", "low" or "high" (`low` and `high` count letters in texts). Empty = everything is fine.
+fn Form.check(self, values: Map<str, str>) -> Map<str, str> {
+    var bad: Map<str, str> = [:]
+    for f in self.fields {
+        let v = (values.get(f.name) ?? "").trim()
+        if v.is_empty() { if f.needed { bad[f.name] = "missing" }; continue }
+        let fine = match f.kind { "email" => Check.email(v), "url" => Check.url(v), "number" => v.to_f64() != None, "date" => Date.parse(v) != None, "tel" => Regex.test(r"^\+?[\d\s()-]{5,20}$", v), "select" => f.choices.contains(v), _ => true }
+        if !fine { bad[f.name] = "wrong"; continue }
+        let size = if f.kind == "number" { v.to_f64() ?? 0.0 } else { f64(v.len()) }
+        if let Some(l) = f.low { if size < l { bad[f.name] = "low" } }
+        if let Some(h) = f.high { if size > h { bad[f.name] = "high" } }
+    }
+    bad
+}
+/// The form as a page part, with what was typed before and `mistakes` in your own words.
+fn Form.show(self, action: str, button: str, token: str, values: Map<str, str>, mistakes: Map<str, str>) -> El {
+    var form = El.of("form").set("method", "post").set("action", action).add(El.of("input").set("type", "hidden").set("name", "csrf").set("value", token))
+    for f in self.fields {
+        let old = values.get(f.name) ?? ""
+        var i = match f.kind {
+            "textarea" => El.of("textarea").say(old)
+            "select" => El.of("select").all(f.choices.map(|c| { let o = El.of("option").set("value", c).say(c); if c == old { o.set("selected", "") } else { o } }))
+            _ => { let i = El.of("input").set("type", f.kind); if f.kind == "password" { i } else if f.kind == "checkbox" { if old.is_empty() { i } else { i.set("checked", "") } } else { i.set("value", old) } }
+        }
+        i = i.set("name", f.name).id("field-{f.name}")
+        if f.needed { i = i.set("required", "") }
+        let count = f.kind != "number"
+        if let Some(l) = f.low { i = i.set(if count { "minlength" } else { "min" }, if count { "{i64(l)}" } else { "{l}" }) }
+        if let Some(h) = f.high { i = i.set(if count { "maxlength" } else { "max" }, if count { "{i64(h)}" } else { "{h}" }) }
+        var box = El.of("p").add(El.of("label").set("for", "field-{f.name}").say(f.label))
+        if let Some(m) = mistakes.get(f.name) { i = i.set("aria-invalid", "true").set("aria-describedby", "note-{f.name}"); box = box.add(i).add(El.of("small").id("note-{f.name}").set("role", "alert").say(m)) } else { box = box.add(i) }
+        form = form.add(box)
+    }
+    form.add(El.of("button").say(button))
+}
+
+/// A file that a visitor sent. Its name and kind are only claims.
+struct Upload { field: str, name: str, kind: str, data: Bytes }
+struct Sent { values: Map<str, str>, files: List<Upload> }
+/// The body as it came, also when it is no text.
+fn Request.bytes(self) -> Bytes { if self.headers.has("%bytes") { Bytes.from_base64(self.body) ?? Bytes.of("") } else { Bytes.of(self.body) } }
+/// Fields and files of a form with `enctype="multipart/form-data"`.
+fn Request.sent(self) -> Sent fails {
+    let kind = self.headers.get("content-type") ?? ""
+    let m = Regex.first(r#"(?i)^multipart/form-data\s*;.*?boundary=(?:"([^"]{1,200})"|([^;\s]{1,200}))"#, kind) ?? fail "the request holds no files"
+    let line = "--{m.groups[0]}{m.groups[1]}"
+    let all = self.bytes()
+    var out = Sent { values: [:], files: [] }
+    var at = all.find(Bytes.of(line), 0) ?? fail "the request is not complete"
+    while true {
+        at += line.bytes()
+        if all.slice(at, at + 2) == Bytes.of("--") { return out }
+        let head_end = all.find(Bytes.of("\r\n\r\n"), at) ?? fail "the request is not complete"
+        let next = all.find(Bytes.of("\r\n{line}"), head_end + 2) ?? fail "the request is not complete"
+        let head = all.slice(at, head_end).text() ?? fail "a head is not UTF-8"
+        let data = all.slice(head_end + 4, max(next, head_end + 4))
+        let get = |p: str| match Regex.first(p, head) { Some(m) => m.groups[0].replace("%22", "\""), None => "" }
+        let name = get(r#"(?i)content-disposition:[^\r\n]*?[;\s]name="([^"]*)""#)
+        if Regex.test(r#"(?i)content-disposition:[^\r\n]*?[;\s]filename="#, head) {
+            // only the last part of a name, without anything that could lead out of a folder
+            let file = Regex.replace(r"[\x00-\x1f]", get(r#"(?i)[;\s]filename="([^"]*)""#).split("/").last() ?? "", "").split("\\").last() ?? ""
+            if !file.is_empty() { out.files.push(Upload { field: name, name: if file.starts_with(".") { "_{file}" } else { file }, kind: get(r"(?i)content-type:\s*([^\r\n]+)"), data }) }
+        } else { out.values[name] = data.text() ?? fail "`{name}` is not UTF-8" }
+        at = next + 2
+        if out.files.len() + out.values.len() > 1000 { fail "too many parts" }
+    }
+    out
+}
+
+/// What search engines and other apps want to know about a page.
+struct Seo { title: str, about: str, url: str, image: str, kind: str }
+fn Seo.tags(self) -> List<El> {
+    let meta = |k: str, n: str, v: str| El.of("meta").set(k, n).set("content", v)
+    var out = [El.of("link").set("rel", "canonical").set("href", self.url), meta("property", "og:title", self.title), meta("property", "og:description", self.about), meta("property", "og:url", self.url), meta("property", "og:type", if self.kind.is_empty() { "website" } else { self.kind }), meta("name", "twitter:card", if self.image.is_empty() { "summary" } else { "summary_large_image" })]
+    if !self.image.is_empty() { out.push(meta("property", "og:image", self.image)) }
+    out
+}
+/// Facts for search engines (JSON-LD), for example a product or an article.
+fn Seo.facts<T>(value: T) -> El { El.of("script").set("type", "application/ld+json").add(El.raw(Json.encode(value).replace("<", "\\u003c"))) }
+fn Seo.robots(hidden: List<str>, map: str) -> str { "User-agent: *\n{"".join(hidden.map(|h| "Disallow: {h}\n"))}{if hidden.is_empty() { "Disallow:\n" } else { "" }}{if map.is_empty() { "" } else { "Sitemap: {map}\n" }}" }
+
+/// Texts in several languages: `words["fa"]["hello"]`. The first language is used when a text is missing.
+struct Lang { first: str, words: Map<str, Map<str, str>> }
+/// The language of a visitor: `?lang=`, then the cookie, then what the browser asks for.
+fn Lang.of(self, r: Request) -> str {
+    for l in [r.query.get("lang") ?? "", r.cookie("lang") ?? ""] { if self.words.has(l) { return l } }
+    let want = (r.headers.get("accept-language") ?? "").split(",").map(|p| { let x = p.split(";q="); Ranked { rank: -((x.get(1) ?? "1").to_f64() ?? 0.0), value: x[0].trim().lower() } }).sort_by(|x| x.rank)
+    for w in want { for l in [w.value, w.value.split("-")[0]] { if self.words.has(l) { return l } } }
+    self.first
+}
+/// Fills `\{name\}` in a text.
+fn Lang.say(self, lang: str, key: str, values: Map<str, str>) -> str {
+    let one = |l: str| match self.words.get(l) { Some(m) => m.get(key), None => None }
+    var s = one(lang) ?? one(self.first) ?? key
+    for k in values.keys() { s = s.replace("\{{k}\}", values[k]) }
+    s
+}
+
+/// The file that lets a site be installed like an app.
+struct PwaIcon { src: str, sizes: str, type: str }
+struct PwaApp_ { name: str, short_name: str, start_url: str, display: str, background_color: str, theme_color: str, lang: str, icons: List<PwaIcon> }
+fn Pwa.manifest(name: str, short: str, lang: str, color: str, icons: List<PwaIcon>) -> str { Json.encode(PwaApp_ { name, short_name: short, start_url: "/", display: "standalone", background_color: color, theme_color: color, lang, icons }) }
+/// A worker that keeps these files, so that the app opens without a network. Change `version` with every release.
+fn Pwa.worker(version: str, files: List<str>) -> str { "const V={Json.encode(version)},F={Json.encode(files)};addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F)).then(()=>skipWaiting())));addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n!==V).map(n=>caches.delete(n)))).then(()=>clients.claim())));addEventListener('fetch',e=>\{if(e.request.method!=='GET')return;e.respondWith(fetch(e.request).catch(()=>caches.match(e.request).then(r=>r||Response.error())))\});" }
+
+struct Step { name: str, sql: List<str> }
+struct Done_ { name: str }
+/// Brings the database to the newest form: every step runs once, in order, and is remembered. Never change a step that has run; add a new one.
+fn Migrate.run(steps: List<Step>) -> List<str> fails needs { Db } {
+    Sql.table_("steps_", "CREATE TABLE IF NOT EXISTS steps_(name VARCHAR(190) PRIMARY KEY)")?
+    let old: List<Done_> = Sql.all("SELECT name FROM steps_", [])?
+    let had = old.map(|d| d.name)
+    for h in had { if !steps.any(|s| s.name == h) { fail "the database knows step `{h}`, but this program does not: it is older than the database" } }
+    var new: List<str> = []
+    for s in steps { if !had.contains(s.name) { Sql.transaction(|| { for q in s.sql { Sql.exec(q, [])? }; Sql.exec("INSERT INTO steps_(name) VALUES(?)", [Text(s.name)]) }) catch e { fail "step `{s.name}`: {e}" }; new.push(s.name) } }
+    new
+}
+
+struct Job { id: i64, kind: str, data: str, tries: i64 }
+/// Work that must not get lost: it waits in the database, also when the power goes off. A job that is not finished in time comes back, so
+/// doing it twice must do no harm.
+fn Jobs.setup_() fails needs { Db } { Sql.table_("jobs_", "CREATE TABLE IF NOT EXISTS jobs_(id INTEGER PRIMARY KEY {if Db.kind() == "mysql" { "AUTO_INCREMENT" } else { "AUTOINCREMENT" }}, kind VARCHAR(190) NOT NULL, data TEXT NOT NULL, tries BIGINT NOT NULL, due BIGINT NOT NULL, note TEXT NOT NULL)")? }
+fn Jobs.add<T>(kind: str, value: T, after_ms: i64) -> i64 fails needs { Db, Clock } { Jobs.setup_()?; Sql.change("INSERT INTO jobs_(kind, data, tries, due, note) VALUES(?, ?, 0, ?, '')", [Text(kind), Text(Json.encode(value)), Int(Clock.now_ms() + after_ms)])?.id }
+/// Takes the next job for `hold_ms`; nobody else gets it in that time.
+fn Jobs.take(hold_ms: i64) -> Job? fails needs { Db, Clock } {
+    Jobs.setup_()?
+    for _ in 0..20 {
+        let now = Clock.now_ms()
+        let j: Job? = Sql.first("SELECT id, kind, data, tries FROM jobs_ WHERE due <= ? AND tries < 5 ORDER BY due, id LIMIT 1", [Int(now)])?
+        match j { None => { return None } Some(x) => { if Sql.change("UPDATE jobs_ SET due = ?, tries = tries + 1 WHERE id = ? AND tries = ?", [Int(now + hold_ms), Int(x.id), Int(x.tries)])?.rows == 1 { return Some(Job { tries: x.tries + 1, ..x }) } } }
+    }
+    None
+}
+fn Jobs.done(id: i64) fails needs { Db } { Sql.exec("DELETE FROM jobs_ WHERE id = ?", [Int(id)])? }
+/// Comes back later, each time after a longer while; after five tries it stays in the table for a person to look at.
+fn Jobs.failed(job: Job, note: str) fails needs { Db, Clock } { Sql.exec("UPDATE jobs_ SET due = ?, note = ? WHERE id = ?", [Int(Clock.now_ms() + 60000 * Math.power(4, job.tries - 1)), Text(note.slice(0, 1000)), Int(job.id)])? }
+
+struct Letter { from: str, to: List<str>, subject: str, text: str, html: str, files: List<Upload> }
+/// The letter as mail programs send it.
+fn Mail.write(l: Letter, boundary: str) -> str fails {
+    for a in l.to.concat([l.from]) { if a.contains("\n") || a.contains("\r") || !Check.email(match Regex.first("<([^<>]+)>$", a) { Some(m) => m.groups[0], None => a }) { fail "`{a}` is no mail address" } }
+    let word = |s: str| if Regex.test(r"^[\x20-\x7e]*$", s) { s } else { "=?UTF-8?B?{Bytes.of(s).base64()}?=" }
+    let who = |a: str| match Regex.first(r"^(.*?)\s*<([^<>]+)>$", a) { Some(m) => "{word(m.groups[0])} <{m.groups[1]}>", None => a }
+    let lines = |d: Bytes| "\r\n".join(Regex.all(".\{1,76\}", d.base64()).map(|m| m.text))
+    let part = |kind: str, body: str| "--{boundary}a\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{lines(Bytes.of(body))}\r\n"
+    var out = "From: {who(l.from)}\r\nTo: {", ".join(l.to.map(who))}\r\nSubject: {word(Regex.replace(r"[\r\n]+", l.subject, " "))}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\nContent-Type: multipart/alternative; boundary=\"{boundary}a\"\r\n\r\n{part("text/plain", l.text)}"
+    if !l.html.is_empty() { out += part("text/html", l.html) }
+    out += "--{boundary}a--\r\n"
+    for f in l.files { out += "--{boundary}\r\nContent-Type: {Regex.replace(r"[\r\n]", f.kind, "")}\r\nContent-Disposition: attachment; filename*=UTF-8''{Url.encode(f.name)}\r\nContent-Transfer-Encoding: base64\r\n\r\n{lines(f.data)}\r\n" }
+    out + "--{boundary}--\r\n"
+}

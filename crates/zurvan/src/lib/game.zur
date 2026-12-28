@@ -1,0 +1,222 @@
+// Vec2, Vec3, Turn, Rect, World, Grid, Noise, Ease, Sheet3, Mesh
+struct Vec2 { x: f64, y: f64 }
+fn Vec2.of(x: f64, y: f64) -> Vec2 { Vec2 { x, y } }
+fn Vec2.plus(self, b: Vec2) -> Vec2 { Vec2 { x: self.x + b.x, y: self.y + b.y } }
+fn Vec2.minus(self, b: Vec2) -> Vec2 { Vec2 { x: self.x - b.x, y: self.y - b.y } }
+fn Vec2.times(self, k: f64) -> Vec2 { Vec2 { x: self.x * k, y: self.y * k } }
+fn Vec2.dot(self, b: Vec2) -> f64 { self.x * b.x + self.y * b.y }
+fn Vec2.length(self) -> f64 { (self.x * self.x + self.y * self.y).sqrt() }
+/// The same direction with length 1; nothing stays nothing.
+fn Vec2.unit(self) -> Vec2 { let l = self.length(); if l == 0.0 { self } else { self.times(1.0 / l) } }
+fn Vec2.turned(self, angle: f64) -> Vec2 { let c = angle.cos(); let s = angle.sin(); Vec2 { x: self.x * c - self.y * s, y: self.x * s + self.y * c } }
+fn Vec2.toward(self, b: Vec2, part: f64) -> Vec2 { Vec2 { x: self.x + (b.x - self.x) * part, y: self.y + (b.y - self.y) * part } }
+
+struct Vec3 { x: f64, y: f64, z: f64 }
+fn Vec3.of(x: f64, y: f64, z: f64) -> Vec3 { Vec3 { x, y, z } }
+fn Vec3.plus(self, b: Vec3) -> Vec3 { Vec3 { x: self.x + b.x, y: self.y + b.y, z: self.z + b.z } }
+fn Vec3.minus(self, b: Vec3) -> Vec3 { Vec3 { x: self.x - b.x, y: self.y - b.y, z: self.z - b.z } }
+fn Vec3.times(self, k: f64) -> Vec3 { Vec3 { x: self.x * k, y: self.y * k, z: self.z * k } }
+fn Vec3.dot(self, b: Vec3) -> f64 { self.x * b.x + self.y * b.y + self.z * b.z }
+fn Vec3.cross(self, b: Vec3) -> Vec3 { Vec3 { x: self.y * b.z - self.z * b.y, y: self.z * b.x - self.x * b.z, z: self.x * b.y - self.y * b.x } }
+fn Vec3.length(self) -> f64 { self.dot(self).sqrt() }
+fn Vec3.unit(self) -> Vec3 { let l = self.length(); if l == 0.0 { self } else { self.times(1.0 / l) } }
+fn Vec3.toward(self, b: Vec3, part: f64) -> Vec3 { self.plus(b.minus(self).times(part)) }
+
+/// A turn in space (a quaternion): turns can follow each other and be blended without getting stuck.
+struct Turn { x: f64, y: f64, z: f64, w: f64 }
+fn Turn.none() -> Turn { Turn { x: 0.0, y: 0.0, z: 0.0, w: 1.0 } }
+fn Turn.around(axis: Vec3, angle: f64) -> Turn { let a = axis.unit(); let s = (angle / 2.0).sin(); Turn { x: a.x * s, y: a.y * s, z: a.z * s, w: (angle / 2.0).cos() } }
+/// First `b`, then `self`.
+fn Turn.after(self, b: Turn) -> Turn { let a = self; Turn { x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z } }
+fn Turn.of(self, v: Vec3) -> Vec3 { let q = Vec3 { x: self.x, y: self.y, z: self.z }; let t = q.cross(v).times(2.0); v.plus(t.times(self.w)).plus(q.cross(t)) }
+fn Turn.toward(self, b: Turn, part: f64) -> Turn {
+    var d = self.x * b.x + self.y * b.y + self.z * b.z + self.w * b.w
+    let side = if d < 0.0 { -1.0 } else { 1.0 }
+    d = min(abs(d), 1.0)
+    let angle = d.acos()
+    let p = if angle < 0.000001 { 1.0 - part } else { ((1.0 - part) * angle).sin() / angle.sin() }
+    let q = side * if angle < 0.000001 { part } else { (part * angle).sin() / angle.sin() }
+    Turn { x: self.x * p + b.x * q, y: self.y * p + b.y * q, z: self.z * p + b.z * q, w: self.w * p + b.w * q }
+}
+
+struct Rect { x: f64, y: f64, w: f64, h: f64 }
+fn Rect.has(self, p: Vec2) -> bool { p.x >= self.x && p.y >= self.y && p.x < self.x + self.w && p.y < self.y + self.h }
+fn Rect.meets(self, b: Rect) -> bool { self.x < b.x + b.w && b.x < self.x + self.w && self.y < b.y + b.h && b.y < self.y + self.h }
+
+/// A thing that moves and bumps. `half` 0 0: a circle with `radius`; else a box with these half sides. Mass 0 = never moves.
+struct Body { at: Vec2, speed: Vec2, radius: f64, half: Vec2, mass: f64, bounce: f64, name: str }
+fn Body.ball(name: str, x: f64, y: f64, radius: f64, mass: f64) -> Body { Body { at: Vec2.of(x, y), speed: Vec2.of(0.0, 0.0), radius, half: Vec2.of(0.0, 0.0), mass, bounce: 0.5, name } }
+fn Body.box(name: str, x: f64, y: f64, half_width: f64, half_height: f64, mass: f64) -> Body { Body { at: Vec2.of(x, y), speed: Vec2.of(0.0, 0.0), radius: 0.0, half: Vec2.of(half_width, half_height), mass, bounce: 0.0, name } }
+struct Bump { a: i64, b: i64, way: Vec2, deep: f64 }
+/// Things under a pull. The same start and the same steps always give the same world, on every computer.
+struct World { bodies: List<Body>, pull: Vec2, bumps: List<Bump> }
+fn World.of(pull_x: f64, pull_y: f64) -> World { World { bodies: [], pull: Vec2.of(pull_x, pull_y), bumps: [] } }
+fn World.add(mut self, b: Body) -> i64 { self.bodies.push(b); self.bodies.len() - 1 }
+/// One step of `dt` seconds. What touched is in `bumps` afterwards.
+fn World.step(mut self, dt: f64) {
+    let n = self.bodies.len()
+    for i in 0..n {
+        if self.bodies[i].mass > 0.0 {
+            self.bodies[i].speed.x += self.pull.x * dt
+            self.bodies[i].speed.y += self.pull.y * dt
+            self.bodies[i].at.x += self.bodies[i].speed.x * dt
+            self.bodies[i].at.y += self.bodies[i].speed.y * dt
+        }
+    }
+    self.bumps = []
+    // only neighbours along x can touch
+    let order = (0).until(n).sort_by(|i| self.bodies[i].at.x - self.bodies[i].half.x - self.bodies[i].radius)
+    for p in 0..n {
+        let i = order[p]
+        let end = self.bodies[i].at.x + self.bodies[i].half.x + self.bodies[i].radius
+        for q in p + 1..n {
+            let j = order[q]
+            if self.bodies[j].at.x - self.bodies[j].half.x - self.bodies[j].radius > end { break }
+            if self.bodies[i].mass == 0.0 && self.bodies[j].mass == 0.0 { continue }
+            if let Some(b) = World.touch_(self.bodies[i], self.bodies[j]) { self.bumps.push(Bump { a: i, b: j, ..b }) }
+        }
+    }
+    for b in self.bumps { self.push_(b) }
+}
+fn World.touch_(a: Body, b: Body) -> Bump? {
+    if a.radius > 0.0 && b.radius > 0.0 {
+        let d = b.at.minus(a.at)
+        let l = d.length()
+        let deep = a.radius + b.radius - l
+        return if deep <= 0.0 { None } else { Some(Bump { a: 0, b: 0, way: if l == 0.0 { Vec2.of(0.0, 1.0) } else { d.times(1.0 / l) }, deep }) }
+    }
+    if a.radius == 0.0 && b.radius == 0.0 {
+        let d = b.at.minus(a.at)
+        let x = a.half.x + b.half.x - abs(d.x)
+        let y = a.half.y + b.half.y - abs(d.y)
+        if x <= 0.0 || y <= 0.0 { return None }
+        return Some(if x < y { Bump { a: 0, b: 0, way: Vec2.of(if d.x < 0.0 { -1.0 } else { 1.0 }, 0.0), deep: x } } else { Bump { a: 0, b: 0, way: Vec2.of(0.0, if d.y < 0.0 { -1.0 } else { 1.0 }), deep: y } })
+    }
+    if a.radius == 0.0 {
+        let near = Vec2.of(clamp(b.at.x, a.at.x - a.half.x, a.at.x + a.half.x), clamp(b.at.y, a.at.y - a.half.y, a.at.y + a.half.y))
+        let d = b.at.minus(near)
+        let l = d.length()
+        if l >= b.radius { return None }
+        if l > 0.0 { return Some(Bump { a: 0, b: 0, way: d.times(1.0 / l), deep: b.radius - l }) }
+        // the middle of the ball is inside the box: out by the shortest way
+        let o = b.at.minus(a.at)
+        let x = a.half.x - abs(o.x)
+        let y = a.half.y - abs(o.y)
+        return Some(if x < y { Bump { a: 0, b: 0, way: Vec2.of(if o.x < 0.0 { -1.0 } else { 1.0 }, 0.0), deep: x + b.radius } } else { Bump { a: 0, b: 0, way: Vec2.of(0.0, if o.y < 0.0 { -1.0 } else { 1.0 }), deep: y + b.radius } })
+    }
+    let t = World.touch_(b, a)?
+    Some(Bump { way: t.way.times(-1.0), ..t })
+}
+fn World.push_(mut self, b: Bump) {
+    let x = self.bodies[b.a]
+    let y = self.bodies[b.b]
+    let ma = if x.mass > 0.0 { 1.0 / x.mass } else { 0.0 }
+    let mb = if y.mass > 0.0 { 1.0 / y.mass } else { 0.0 }
+    let out = b.way.times(b.deep / (ma + mb))
+    self.bodies[b.a].at = x.at.minus(out.times(ma))
+    self.bodies[b.b].at = y.at.plus(out.times(mb))
+    let v = y.speed.minus(x.speed).dot(b.way)
+    if v >= 0.0 { return }
+    let force = b.way.times(-(1.0 + max(x.bounce, y.bounce)) * v / (ma + mb))
+    self.bodies[b.a].speed = x.speed.minus(force.times(ma))
+    self.bodies[b.b].speed = y.speed.plus(force.times(mb))
+}
+
+/// A map of squares. The numbers mean what you want: 0 is free, everything else costs or blocks as you say.
+struct Grid { width: i64, height: i64, cells: List<i64> }
+struct Spot { x: i64, y: i64 }
+fn Grid.of(width: i64, height: i64) -> Grid { Grid { width, height, cells: List.filled(width * height, 0) } }
+/// From lines of text; `kinds` says what each letter means.
+fn Grid.from_text(text: str, kinds: Map<str, i64>) -> Grid { let l = text.trim().lines(); let w = l.map(|x| x.len()).max() ?? 0; var g = Grid.of(w, l.len()); for y in 0..l.len() { let c = l[y].chars(); for x in 0..c.len() { g.cells[y * w + x] = kinds.get(c[x]) ?? 0 } }; g }
+fn Grid.inside(self, x: i64, y: i64) -> bool { x >= 0 && y >= 0 && x < self.width && y < self.height }
+fn Grid.get(self, x: i64, y: i64) -> i64? { if self.inside(x, y) { Some(self.cells[y * self.width + x]) } else { None } }
+fn Grid.set(mut self, x: i64, y: i64, kind: i64) { if self.inside(x, y) { self.cells[y * self.width + x] = kind } }
+/// The shortest way (A*). `cost` gives the price of stepping on a square, at least 1.0, or `None` for a wall.
+fn Grid.path(self, from: Spot, to: Spot, corners: bool, cost: fn(i64) -> f64?) -> List<Spot>? {
+    if !self.inside(from.x, from.y) || !self.inside(to.x, to.y) { return None }
+    let w = self.width
+    let goal = to.y * w + to.x
+    let start = from.y * w + from.x
+    var best = List.filled(self.cells.len(), 1e308)
+    var came = List.filled(self.cells.len(), -1)
+    var open: Heap<i64> = Heap.empty()
+    let guess = |i: i64| { let dx = f64(abs(i % w - to.x)); let dy = f64(abs(i / w - to.y)); if corners { max(dx, dy) + 0.41421356237309515 * min(dx, dy) } else { dx + dy } }
+    best[start] = 0.0
+    open.push(guess(start), start)
+    while let Some(o) = open.pop() {
+        let i = o.value
+        if i == goal { var way = [to]; var k = i; while came[k] >= 0 { k = came[k]; way.push(Spot { x: k % w, y: k / w }) }; return Some(way.reversed()) }
+        if o.rank > best[i] + guess(i) + 1e-9 { continue }
+        for dy in -1..2 { for dx in -1..2 {
+            if dx == 0 && dy == 0 || !corners && dx != 0 && dy != 0 { continue }
+            let x = i % w + dx
+            let y = i / w + dy
+            if !self.inside(x, y) { continue }
+            let c = cost(self.cells[y * w + x]) ?? continue
+            // no squeezing between two walls
+            if dx != 0 && dy != 0 && (cost(self.cells[y * w + x - dx]) == None || cost(self.cells[(y - dy) * w + x]) == None) { continue }
+            let k = y * w + x
+            let g = best[i] + c * if dx != 0 && dy != 0 { 1.4142135623730951 } else { 1.0 }
+            if g < best[k] - 1e-12 { best[k] = g; came[k] = i; open.push(g + guess(k), k) }
+        } }
+    }
+    None
+}
+/// Every square that can be reached from here without a wall.
+fn Grid.reach(self, from: Spot, free: fn(i64) -> bool) -> List<Spot> {
+    var seen = List.filled(self.cells.len(), false)
+    var out: List<Spot> = []
+    var todo = [from]
+    while let Some(s) = todo.pop() { if !self.inside(s.x, s.y) { continue }; let i = s.y * self.width + s.x; if seen[i] || !free(self.cells[i]) { continue }; seen[i] = true; out.push(s); todo.append([Spot { x: s.x + 1, y: s.y }, Spot { x: s.x - 1, y: s.y }, Spot { x: s.x, y: s.y + 1 }, Spot { x: s.x, y: s.y - 1 }]) }
+    out
+}
+
+/// Soft random hills for lands, clouds and wood; the same place always has the same height, between -1 and 1.
+struct Noise { order_: List<i64> }
+fn Noise.of(start: i64) -> Noise { var r = Rng.of(start); var o = (0).until(256); r.shuffle(mut o); Noise { order_: o.concat(o) } }
+fn Noise.at(self, x: f64, y: f64) -> f64 {
+    let xf = x.floor()
+    let yf = y.floor()
+    let xi = bit_and(i64(xf), 255)
+    let yi = bit_and(i64(yf), 255)
+    let u = x - xf
+    let v = y - yf
+    let o = self.order_
+    let soft = |t: f64| t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+    let hill = |k: i64, a: f64, b: f64| match k % 8 { 0 => a + b, 1 => a - b, 2 => b - a, 3 => -a - b, 4 => a * 1.4142135623730951, 5 => -a * 1.4142135623730951, 6 => b * 1.4142135623730951, _ => -b * 1.4142135623730951 }
+    let mix = |a: f64, b: f64, t: f64| a + (b - a) * t
+    let a = mix(hill(o[o[xi] + yi], u, v), hill(o[o[xi + 1] + yi], u - 1.0, v), soft(u))
+    let b = mix(hill(o[o[xi] + yi + 1], u, v - 1.0), hill(o[o[xi + 1] + yi + 1], u - 1.0, v - 1.0), soft(u))
+    clamp(mix(a, b, soft(v)), -1.0, 1.0)
+}
+/// Several layers on top of each other: big shapes with small ones in them.
+fn Noise.layers(self, x: f64, y: f64, count: i64) -> f64 { var s = 0.0; var size = 1.0; var big = 0.0; var k = 1.0; for _ in 0..count { s += self.at(x * k, y * k) * size; big += size; size /= 2.0; k *= 2.0 }; if big == 0.0 { 0.0 } else { s / big } }
+
+/// How a movement feels: `t` from 0 to 1 gives how far it is.
+fn Ease.soft(t: f64) -> f64 { let x = clamp(t, 0.0, 1.0); x * x * (3.0 - 2.0 * x) }
+fn Ease.start(t: f64) -> f64 { let x = clamp(t, 0.0, 1.0); x * x * x }
+fn Ease.stop(t: f64) -> f64 { let x = 1.0 - clamp(t, 0.0, 1.0); 1.0 - x * x * x }
+fn Ease.over(t: f64) -> f64 { let x = clamp(t, 0.0, 1.0) - 1.0; 1.0 + 2.70158 * x * x * x + 1.70158 * x * x }
+fn Ease.bounce(t: f64) -> f64 { let x = clamp(t, 0.0, 1.0); if x < 0.36363636363636365 { 7.5625 * x * x } else if x < 0.7272727272727273 { let y = x - 0.5454545454545454; 7.5625 * y * y + 0.75 } else if x < 0.9090909090909091 { let y = x - 0.8181818181818182; 7.5625 * y * y + 0.9375 } else { let y = x - 0.9545454545454546; 7.5625 * y * y + 0.984375 } }
+
+/// A surface made of triangles.
+struct Mesh { points: List<Vec3>, faces: List<List<i64>> }
+fn Mesh.box(w: f64, h: f64, d: f64) -> Mesh {
+    var p: List<Vec3> = []
+    for i in 0..8 { p.push(Vec3.of(if i % 2 == 0 { -w / 2.0 } else { w / 2.0 }, if i / 2 % 2 == 0 { -h / 2.0 } else { h / 2.0 }, if i / 4 == 0 { -d / 2.0 } else { d / 2.0 })) }
+    Mesh { points: p, faces: [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]] }
+}
+/// A land from heights: `height(x, z)` on `cells` by `cells` squares.
+fn Mesh.land(size: f64, cells: i64, height: fn(f64, f64) -> f64) -> Mesh {
+    var m = Mesh { points: [], faces: [] }
+    for z in 0..=cells { for x in 0..=cells { let a = (f64(x) / f64(cells) - 0.5) * size; let b = (f64(z) / f64(cells) - 0.5) * size; m.points.push(Vec3.of(a, height(a, b), b)) } }
+    for z in 0..cells { for x in 0..cells { let i = z * (cells + 1) + x; m.faces.push([i, i + cells + 1, i + 1]); m.faces.push([i + 1, i + cells + 1, i + cells + 2]) } }
+    m
+}
+fn Mesh.normal(self, face: i64) -> Vec3 { let f = self.faces[face]; self.points[f[1]].minus(self.points[f[0]]).cross(self.points[f[2]].minus(self.points[f[0]])).unit() }
+/// The space inside; only for closed surfaces.
+fn Mesh.volume(self) -> f64 { self.faces.map(|f| self.points[f[0]].dot(self.points[f[1]].cross(self.points[f[2]]))).sum() / 6.0 }
+/// For Blender, Unity, Godot and nearly everything else.
+fn Mesh.obj(self) -> str { "".join(self.points.map(|p| "v {p.x} {p.y} {p.z}\n")) + "".join(self.faces.map(|f| "f {f[0] + 1} {f[1] + 1} {f[2] + 1}\n")) }
+/// For 3D printers.
+fn Mesh.stl(self, name: str) -> str { "solid {name}\n{"".join((0).until(self.faces.len()).map(|i| { let n = self.normal(i); "facet normal {n.x} {n.y} {n.z}\nouter loop\n{"".join(self.faces[i].map(|k| { let p = self.points[k]; "vertex {p.x} {p.y} {p.z}\n" }))}endloop\nendfacet\n" }))}endsolid {name}\n" }

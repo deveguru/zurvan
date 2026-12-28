@@ -4,7 +4,7 @@ use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}};
 
 macro_rules! libs { ($($n:literal)*) => { &[("std", include_str!("prelude.zur")), $(($n, include_str!(concat!("lib/", $n, ".zur")))),*] } }
 /// The standard library, written in Zurvan. The first file is always there, the others when a program uses one of their names.
-pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats"];
+pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats" "site" "game"];
 /// Names that a library file declares: types first, then everything callable.
 fn exports(src: &str) -> (HashSet<&str>, HashSet<&str>) {
     let (mut t, mut f) = (HashSet::new(), HashSet::new()); let id = |s: &str| s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());

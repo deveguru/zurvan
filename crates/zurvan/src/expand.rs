@@ -27,7 +27,7 @@ pub fn expand(items: Vec<(Item, bool)>, files: &mut Files) -> Res<Vec<(Item, boo
                 let mut ns: BTreeSet<String> = ["Ai".to_string()].into(); let mut ts = vec![];
                 if let Some(t) = m.get("tools") { let EK::List(v) = &t.k else { return err("agent", t.sp, "`tools` is a list of `tool` functions: `[search, order]`") }; for x in v { let EK::Name(n) = &x.k else { return err("agent", x.sp, "expected the name of a `tool`") }; let Some(k) = tools.get(n) else { return errh("agent", x.sp, format!("`{n}` is not a tool"), "declare it with `tool fn`") }; ns.extend(k.iter().cloned()); ts.push(format!("tool_{n}()")) } }
                 let g = |k: &str, d: &str| m.get(k).map_or(d.to_string(), |e| src(files, e.sp)); let set = format!("{}, {}, {}, [{}], {}, {}", quote(&name), g("model", ""), g("system", "\"\""), ts.join(", "), g("budget", ""), g("steps", "8"));
-                let _ = writeln!(made, "fn {name}.talk(history: List<AiMsg>) -> AgentResult fails{0} {{ agent_run_({set}, history)? }}\nfn {name}.run(input: str) -> str fails{0} {{ agent_run_({set}, [AiMsg.user(input)])?.text }}", needs(&ns));
+                let _ = writeln!(made, "fn {name}.talk(history: List<AiMsg>) -> AgentResult fails{0} {{ agent_run_({set}, history, None)? }}\nfn {name}.run(input: str) -> str fails{0} {{ agent_run_({set}, [AiMsg.user(input)], None)?.text }}\nfn {name}.live(history: List<AiMsg>, words: Channel<str>) -> AgentResult fails{0} {{ agent_run_({set}, history, Some(words))? }}", needs(&ns));
             }
             Item::Route { method, path, mut f } => {
                 count += 1; let ns: BTreeSet<String> = f.needs.iter().map(|n| n.0.clone()).collect(); let (mut take, mut args) = (String::new(), vec![]);

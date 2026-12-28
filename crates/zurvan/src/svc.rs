@@ -5,7 +5,10 @@ use std::{collections::HashMap, io::Write, sync::{Arc, LazyLock, Mutex}, time::D
 
 pub static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(WEB_STACK).max_blocking_threads(std::env::var("ZURVAN_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(64)).enable_all().build().expect("async runtime"));
 #[allow(deprecated)] // `ring` keeps the build free of extra C tools; post-quantum keys can come later
-pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| { let _ = rustls::crypto::ring::default_provider().install_default(); let b = reqwest::Client::builder(); let b = match crate::net::proxy() { Ok(None) => b, Ok(Some((h, p))) => b.no_proxy().proxy(reqwest::Proxy::all(format!("socks5h://{h}:{p}")).expect("proxy")), Err(e) => { eprintln!("error: {e}"); std::process::exit(2) } }; b.timeout(Duration::from_secs(120)).connect_timeout(Duration::from_secs(15)).user_agent("zurvan").build().expect("http client") });
+pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| client(reqwest::redirect::Policy::default()));
+/// Does not follow the answer "it is over there".
+static STAY: LazyLock<reqwest::Client> = LazyLock::new(|| client(reqwest::redirect::Policy::none()));
+#[allow(deprecated)] fn client(p: reqwest::redirect::Policy) -> reqwest::Client { let _ = rustls::crypto::ring::default_provider().install_default(); let b = reqwest::Client::builder(); let b = match crate::net::proxy() { Ok(None) => b, Ok(Some((h, p))) => b.no_proxy().proxy(reqwest::Proxy::all(format!("socks5h://{h}:{p}")).expect("proxy")), Err(e) => { eprintln!("error: {e}"); std::process::exit(2) } }; b.timeout(Duration::from_secs(120)).connect_timeout(Duration::from_secs(15)).user_agent("zurvan").redirect(p).build().expect("http client") }
 const WEB_STACK: usize = 8 << 20;
 type Pairs = Vec<(String, String)>;
 /// Waits for the network without keeping a thread, when the task is a light one.
@@ -15,11 +18,11 @@ pub fn soon<T: Send + 'static>(c: &mut Ctx, work: impl Future<Output = T> + Send
 }
 /// A request that nobody waits for any more is not finished.
 struct Ends(tokio::task::AbortHandle); impl Drop for Ends { fn drop(&mut self) { self.0.abort() } }
-async fn send(method: String, url: String, headers: Pairs, body: String) -> Result<(u16, Pairs, String), String> {
+async fn send(stay: bool, method: String, url: String, headers: Pairs, body: String) -> Result<(u16, Pairs, String), String> {
     let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| format!("unknown method {method}"))?;
     // the address without its query: queries may hold secrets
     let shown = url.split('?').next().unwrap_or("").to_string();
-    let binary = headers.iter().any(|h| h.0 == "%bytes"); let body = if binary { crate::native::unb64(&body).ok_or("the body is not base64")? } else { body.into_bytes() }; let mut r = WEB.request(m, url).body(body); for (k, v) in headers { if k.starts_with('%') { continue } r = r.header(k, v) } let r = r.send().await.map_err(|e| format!("{shown}: {}", if e.is_timeout() { "no answer in time" } else if e.is_connect() { "cannot connect" } else { "the request failed" }))?;
+    let binary = headers.iter().any(|h| h.0 == "%bytes"); let body = if binary { crate::native::unb64(&body).ok_or("the body is not base64")? } else { body.into_bytes() }; let mut r = if stay { &STAY } else { &WEB }.request(m, url).body(body); for (k, v) in headers { if k.starts_with('%') { continue } r = r.header(k, v) } let r = r.send().await.map_err(|e| format!("{shown}: {}", if e.is_timeout() { "no answer in time" } else if e.is_connect() { "cannot connect" } else { "the request failed" }))?;
     let s = r.status().as_u16(); let mut h: Pairs = r.headers().iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).filter(|h| !h.0.starts_with('%')).collect(); let broke = |_| format!("{shown}: the answer broke off");
     // a text may be in an old alphabet, which its head names; everything else is bytes, and travels as base64 when it is no text
     if h.iter().any(|h| h.0 == "content-type" && h.1.starts_with("text/")) { return Ok((s, h, r.text().await.map_err(broke)?)) } let b = r.bytes().await.map_err(broke)?; let t = match String::from_utf8(b.to_vec()) { Ok(t) => t, Err(e) => { h.push(("%bytes".into(), "1".into())); crate::native::b64(e.as_bytes()) } }; Ok((s, h, t))
@@ -33,10 +36,30 @@ async fn chat(req: String) -> Result<String, String> {
     static LOG: Mutex<()> = Mutex::new(());
     if let Ok(f) = std::env::var("ZURVAN_REPLAY") { let t = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?; return t.lines().filter_map(|l| serde_json::from_str::<(String, String)>(l).ok()).find(|x| x.0 == *req).map(|x| x.1).ok_or("this question is not in the recording".into()) }
     let key = std::env::var("LEMURA_API_KEY").map_err(|_| "set LEMURA_API_KEY to a key from https://lemura.ir/developers")?; let base = std::env::var("LEMURA_API_BASE").unwrap_or("https://lemura.ir/wp-json/lemuraai/v1".into());
-    let (s, _, b) = send("POST".into(), format!("{base}/chat/completions"), vec![("authorization".into(), format!("Bearer {key}")), ("content-type".into(), "application/json".into())], req.clone()).await?;
+    let (s, _, b) = send(false, "POST".into(), format!("{base}/chat/completions"), vec![("authorization".into(), format!("Bearer {key}")), ("content-type".into(), "application/json".into())], req.clone()).await?;
     if s >= 400 { let j: serde_json::Value = serde_json::from_str(&b).unwrap_or_default(); let m = j["error"]["message"].as_str().or(j["message"].as_str()).unwrap_or("no details"); return Err(format!("Lemura answered {s}: {m}")) }
     if let Ok(f) = std::env::var("ZURVAN_RECORD") { let _g = LOG.lock(); std::fs::OpenOptions::new().append(true).create(true).open(&f).and_then(|mut o| writeln!(o, "{}", serde_json::to_string(&(req, &b)).unwrap())).map_err(|e| format!("{f}: {e}"))? }
     Ok(b)
+}
+
+/// The same with `stream`: pieces as they come (server-sent events in the OpenAI format).
+async fn live_chat(req: String, to: i64) -> Result<String, String> {
+    use serde_json::{Value as J, json}; let post = live::Post::new(to); let give = |s: String| async { if s.is_empty() { true } else { post.put(s).await } };
+    if std::env::var("ZURVAN_REPLAY").is_ok() { let b = chat(req).await?; let j: J = serde_json::from_str(&b).unwrap_or_default(); let t = j["choices"][0]["message"]["content"].as_str().unwrap_or("").to_string(); for w in t.split_inclusive(' ') { give(w.into()).await; } return Ok(b) }
+    let key = std::env::var("LEMURA_API_KEY").map_err(|_| "set LEMURA_API_KEY to a key from https://lemura.ir/developers")?; let base = std::env::var("LEMURA_API_BASE").unwrap_or("https://lemura.ir/wp-json/lemuraai/v1".into());
+    let mut j: J = serde_json::from_str(&req).map_err(|_| "the question is no JSON")?; j["stream"] = true.into(); j["stream_options"] = json!({"include_usage": true});
+    let e = |e: reqwest::Error| if e.is_timeout() { "Lemura: no answer in time" } else { "Lemura: the answer broke off" }.to_string(); let mut r = WEB.post(format!("{base}/chat/completions")).timeout(Duration::from_secs(600)).header("authorization", format!("Bearer {key}")).header("content-type", "application/json").body(j.to_string()).send().await.map_err(e)?;
+    if r.status().as_u16() >= 400 { let s = r.status().as_u16(); let j: J = serde_json::from_str(&r.text().await.unwrap_or_default()).unwrap_or_default(); return Err(format!("Lemura answered {s}: {}", j["error"]["message"].as_str().or(j["message"].as_str()).unwrap_or("no details"))) }
+    // a service that knows no pieces answers in one
+    if !r.headers().get("content-type").and_then(|h| h.to_str().ok()).unwrap_or("").contains("event-stream") { let b = r.text().await.map_err(e)?; let j: J = serde_json::from_str(&b).map_err(|_| "Lemura: this is no JSON")?; give(j["choices"][0]["message"]["content"].as_str().unwrap_or("").into()).await; return Ok(b) }
+    let (mut held, mut all, mut calls, mut usage, mut done) = (vec![], String::new(), Vec::<J>::new(), J::Null, false);
+    while !done { let Some(b) = r.chunk().await.map_err(e)? else { break }; held.extend_from_slice(&b); if held.len() > 8 << 20 { return Err("Lemura: a line without end".into()) }
+        while let Some(i) = held.iter().position(|b| *b == b'\n') { let line = String::from_utf8_lossy(&held[..i]).trim().to_string(); held.drain(..=i); let Some(d) = line.strip_prefix("data:").map(str::trim) else { continue }; if d == "[DONE]" { done = true; break } let Ok(j) = serde_json::from_str::<J>(d) else { continue };
+            if let Some(m) = j["error"]["message"].as_str() { return Err(format!("Lemura: {m}")) } if !j["usage"].is_null() { usage = j["usage"].clone() } let x = &j["choices"][0]["delta"];
+            if let Some(t) = x["content"].as_str() { all += t; if !give(t.into()).await { return Err("nobody listens any more".into()) } }
+            for c in x["tool_calls"].as_array().into_iter().flatten() { let i = c["index"].as_u64().unwrap_or(0) as usize; if i > 63 { continue } while calls.len() <= i { calls.push(json!({"id": "", "type": "function", "function": {"name": "", "arguments": ""}})) } let k = &mut calls[i]; if let Some(s) = c["id"].as_str() { k["id"] = s.into() } for f in ["name", "arguments"] { if let Some(s) = c["function"][f].as_str() { let o = k["function"][f].as_str().unwrap_or("").to_string() + s; k["function"][f] = o.into() } } } } }
+    if !done && all.is_empty() && calls.is_empty() { return Err("Lemura: the answer broke off".into()) }
+    let mut m = json!({"role": "assistant", "content": if all.is_empty() && !calls.is_empty() { J::Null } else { all.into() }}); if !calls.is_empty() { m["tool_calls"] = calls.into() } let mut o = json!({"choices": [{"message": m}]}); if !usage.is_null() { o["usage"] = usage } Ok(o.to_string())
 }
 
 enum Conn { Lite(rusqlite::Connection), /// the flag: inside a transaction
@@ -45,12 +68,35 @@ enum Conn { Lite(rusqlite::Connection), /// the flag: inside a transaction
 static REST: LazyLock<Mutex<HashMap<String, Vec<Conn>>>> = LazyLock::new(Default::default);
 impl Conn { fn busy(&self) -> bool { match self { Conn::Lite(c) => !c.is_autocommit(), Conn::My(_, open) => *open } } }
 /// A connection in the hand of a task. When the task ends in the middle of a transaction, the connection is closed, which undoes it.
-struct Held { at: String, conn: Option<Conn> }
+struct Held { at: String, conn: Option<Conn>, pass: Option<Pass> }
 impl Drop for Held { fn drop(&mut self) { if let Some(c) = self.conn.take().filter(|c| !c.busy()) { let mut g = REST.lock().unwrap(); let l = g.entry(std::mem::take(&mut self.at)).or_default(); if l.len() < 16 { l.push(c) } } } }
+/// Who writes into which SQLite file, and who waits for that.
+#[derive(Default)] struct Gate { taken: bool, line: std::collections::VecDeque<crate::wait::Waker> }
+static GATES: LazyLock<Mutex<HashMap<String, Gate>>> = LazyLock::new(Default::default);
+struct Pass(String);
+impl Drop for Pass { fn drop(&mut self) { let w = GATES.lock().unwrap().get_mut(&self.0).and_then(|g| { g.taken = false; g.line.front().cloned() }); if let Some(w) = w { w.wake() } } }
+struct Wish { at: String, id: u64, end: std::time::Instant }
+impl Wish { fn go(&self, w: &crate::wait::Waker) -> Option<Pass> { let mut m = GATES.lock().unwrap(); let g = m.entry(self.at.clone()).or_default(); if !g.taken && g.line.front().is_none_or(|x| x.id == w.id) { g.line.pop_front(); g.taken = true; return Some(Pass(self.at.clone())) } if !g.line.iter().any(|x| x.id == w.id) { g.line.push_back(w.clone()) } None } }
+/// Whoever gives up leaves the line, and the next one hears about it.
+impl Drop for Wish { fn drop(&mut self) { let w = GATES.lock().unwrap().get_mut(&self.at).and_then(|g| { let n = g.line.len(); g.line.retain(|x| x.id != self.id); if n != g.line.len() && !g.taken { g.line.front().cloned() } else { None } }); if let Some(w) = w { w.wake() } } }
+type Slot = Arc<Mutex<Option<(Box<Held>, Result<(String, u64, u64), String>)>>>;
+/// How a writer waits; by this a question that goes on is told from one that has its turn already.
+type InLine = (Wish, Option<Box<Held>>, Option<Slot>);
 fn ask(c: &mut Ctx, a: &[u64], then: impl FnOnce(&mut Ctx, Result<(String, u64, u64), String>) -> u64) -> u64 {
     let at = db_name(); let sql = text(a[0]).to_string(); let args = db_args(a[1]); let have = if c.op.is_none() { c.db.take().and_then(|h| h.downcast::<Held>().ok()).filter(|h| h.at == at) } else { None };
+    // SQLite takes one writer at a time. Those of this program stand in line instead of being refused after a while; whoever
+    // has a transaction open keeps the turn until it ends.
+    let word = sql.trim_start().split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("").to_uppercase();
+    if !at.starts_with("mysql://") && c.op.as_ref().map_or_else(|| have.as_ref().is_none_or(|h| h.pass.is_none()), |o| o.is::<InLine>()) && !["SELECT", "PRAGMA", "EXPLAIN", "WITH", "VALUES"].contains(&word.as_str()) {
+        let mut then = Some(then); let mut job = Some((sql, args));
+        return c.waiting(|c| { let end = std::time::Instant::now() + Duration::from_secs(30); let w = c.waker(); if c.native != 0 { crate::sched::alarm(&w, end); } (Wish { at: at.clone(), id: w.id, end }, have, None::<Slot>) }, |c, (wish, have, slot)| {
+            if slot.is_none() { let w = c.waker(); let Some(pass) = wish.go(&w) else { if std::time::Instant::now() < wish.end { return None } return Some(then.take().unwrap()(c, Err("the database is busy: somebody holds a transaction open for more than 30 seconds".into()))) }; let (sql, args) = job.take()?; let mut h = have.take().unwrap_or_else(|| { let conn = REST.lock().unwrap().get_mut(&at).and_then(|l| l.pop()); Box::new(Held { at: at.clone(), conn, pass: None }) }); h.pass = Some(pass);
+                let s: Slot = Default::default(); let k = s.clone(); crate::sched::outside(Box::new(move || { let r = db(&mut h, &sql, args); if !h.conn.as_ref().is_some_and(|c| c.busy()) { h.pass = None } *k.lock().unwrap() = Some((h, r)); w.wake() })); *slot = Some(s) }
+            let (h, r) = slot.as_ref()?.lock().unwrap().take()?; if c.native == 0 || h.conn.as_ref().is_some_and(|c| c.busy()) { c.db = Some(h) } Some(then.take().unwrap()(c, r))
+        })
+    }
     // a light task gives the connection back after every question, unless a transaction is open
-    c.away(move || { let mut h = have.unwrap_or_else(|| { let conn = REST.lock().unwrap().get_mut(&at).and_then(|l| l.pop()); Box::new(Held { at, conn }) }); let r = db(&mut h, &sql, args); (h, r) }, |c, (h, r)| { if c.native == 0 || h.conn.as_ref().is_some_and(|c| c.busy()) { c.db = Some(h) } then(c, r) })
+    c.away(move || { let mut h = have.unwrap_or_else(|| { let conn = REST.lock().unwrap().get_mut(&at).and_then(|l| l.pop()); Box::new(Held { at, conn, pass: None }) }); let r = db(&mut h, &sql, args); if !h.conn.as_ref().is_some_and(|c| c.busy()) { h.pass = None } (h, r) }, |c, (h, r)| { if c.native == 0 || h.conn.as_ref().is_some_and(|c| c.busy()) { c.db = Some(h) } then(c, r) })
 }
 fn db_name() -> String { std::env::var("ZURVAN_DB").unwrap_or("app.db".into()) }
 /// New tables also get InnoDB: with the old MyISAM a transaction that fails would silently keep half of its work.
@@ -65,7 +111,7 @@ fn unicode(c: &mut mysql::Conn) -> Result<(), mysql::Error> {
 fn open(at: &str) -> Result<Conn, String> {
     // the address holds the password, so it never appears in a message
     if at.starts_with("mysql://") { let o = mysql::OptsBuilder::from_opts(mysql::Opts::from_url(at).map_err(|_| "ZURVAN_DB is not a valid mysql:// address")?).tcp_connect_timeout(Some(Duration::from_secs(10))).init(vec!["SET NAMES utf8mb4", "SET SESSION default_storage_engine = InnoDB"]); return mysql::Conn::new(o).and_then(|mut c| { unicode(&mut c)?; Ok(Conn::My(Box::new(c), false)) }).map_err(|e| format!("database: {}", match e { mysql::Error::MySqlError(e) => e.message, _ => "cannot connect".into() })) }
-    let c = rusqlite::Connection::open(at).map_err(|e| format!("{at}: {e}"))?; c.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?; let _ = c.pragma_update(None, "journal_mode", "WAL"); let _ = c.pragma_update(None, "foreign_keys", true); Ok(Conn::Lite(c))
+    let c = rusqlite::Connection::open(at).map_err(|e| format!("{at}: {e}"))?; c.busy_timeout(Duration::from_secs(30)).map_err(|e| e.to_string())?; let _ = c.pragma_update(None, "journal_mode", "WAL"); let _ = c.pragma_update(None, "foreign_keys", true); Ok(Conn::Lite(c))
 }
 enum A { Null, Int(i64), Num(f64), Text(String) }
 fn db_args(v: u64) -> Vec<A> { items(v).iter().map(|x| match tag(*x) { 0 => A::Null, 2 => A::Num(f64::from_bits(fields(*x)[0])), 3 => A::Text(text(fields(*x)[0]).into()), _ => A::Int(fields(*x)[0] as i64) }).collect() }
@@ -150,7 +196,10 @@ fn serve(l: &'static Loaded, f: u32, port: i64) -> Result<(), String> {
 }
 
 pub const TABLE: &[(&str, F)] = &[
-    ("Http.send", |c, a| { let w = send(text(a[0]).into(), text(a[1]).into(), text_pairs(a[2]), text(a[3]).into()); soon(c, w, |c, r| c.res(r, |c, r| (response(c, r), true))) }),
+    // the address is read by the same reader that uses it, and a limited package is not led on to another host
+    ("Http.send", |c, a| { if c.op.is_none() && !c.limits.is_empty() { let host = reqwest::Url::parse(text(a[1])).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default(); if let Err(e) = c.host_ok("Http", &host) { return c.bad(e) } } let w = send(!c.limits.is_empty(), text(a[0]).into(), text(a[1]).into(), text_pairs(a[2]), text(a[3]).into()); soon(c, w, |c, r| c.res(r, |c, r| (response(c, r), true))) }),
+    // every piece goes into a channel at once; the whole answer, as if it had come in one, is the result
+    ("Ai.live", |c, a| { let (req, id) = (text(a[0]).to_string(), fields(a[1])[0] as i64); soon(c, live_chat(req, id), |c, r| c.res(r, |c, s| (c.str(&s), true))) }),
     ("Ai.chat", |c, a| { let w = chat(text(a[0]).into()); soon(c, w, |c, r| c.res(r, |c, s| (c.str(&s), true))) }),
     ("Db.run", |c, a| ask(c, a, |c, r| c.res(r, |c, s| (c.str(&s.0), true)))),
     ("Db.change", |c, a| ask(c, a, |c, r| c.res(r, |c, s| (c.rec(0, 0, &[s.1, s.2]), true)))),

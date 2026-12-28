@@ -1,6 +1,6 @@
 //! The packages of a project. `zurvan.json` names each one with its version, the fingerprint of its content and what it may
 //! touch; the packages themselves lie in `.zurvan/`, so a project builds without a network and always the same.
-use crate::{front, native::hex, pack::{Pack, alias}, run, update};
+use crate::{front, native::hex, pack::{self, Pack, alias}, run, update};
 use serde_json::{Map, Value as J, json}; use sha2::Digest; use std::{collections::{BTreeMap, BTreeSet}, fs, path::{Path, PathBuf}};
 const LIST: &str = "https://raw.githubusercontent.com/deveguru/zurvan/main/packages/list.json";
 const LIMIT: usize = 8 << 20;
@@ -59,9 +59,10 @@ pub fn add(at: &Path, what: &str, allow: &[String]) -> Result<String, String> {
         if let (Some(_), Some(n)) = (alias(what.split('@').next().unwrap_or("")), dir.is_none().then(|| what.split('@').next().unwrap_or(""))) { if n != b.name && !d.join(&what).is_file() { return Err(format!("`{n}` was asked for, but the package calls itself `{}`; nothing was changed", b.name)) } }
         if !asked.insert(b.name.clone()) { continue } let old = m.get(&b.name).cloned();
         if let (Some(t), Some(o)) = (&through, &old) { if o["version"] != e["version"] { return Err(format!("{t} uses {} {}, but the project has {}; one version of a package at a time", b.name, b.version, o["version"].as_str().unwrap_or("?"))) } continue }
-        let powers = front::powers(&b.files)?; let had = old.as_ref().map_or(vec![], |o| list(&o["allow"])); let mut may: Vec<String> = powers.iter().map(|p| p.0.clone()).filter(|s| had.contains(s) || allow.contains(s)).collect(); may.sort();
+        let powers = front::powers(&b.files)?; let had = old.as_ref().map_or(vec![], |o| list(&o["allow"])); let mut may: Vec<String> = powers.iter().map(|p| p.0.clone()).filter(|s| pack::may(&had, s) || pack::may(allow, s)).flat_map(|s| { let from: &[String] = if pack::may(allow, &s) { allow } else { &had }; from.iter().filter(|a| a.split(':').next() == Some(&s)).cloned().collect::<Vec<_>>() }).collect(); may.sort(); may.dedup();
+        for a in &may { if let Some((s, x)) = a.split_once(':') { if !["Http", "Tcp", "Fs"].contains(&s) { return Err(format!("`{s}` can only be allowed as a whole")) } if x.is_empty() || s != "Fs" && (x.contains('/') || x.contains(':')) { return Err(format!("`{a}`: expected a host like `{s}:api.example.com` or a folder like `Fs:data`")) } } }
         told += &format!("{} {}{}\n", b.name, b.version, old.as_ref().filter(|o| o["version"] != e["version"]).map_or(String::new(), |o| format!(" (was {})", o["version"].as_str().unwrap_or("?")))); if powers.is_empty() { told += "  touches nothing outside of the program\n" }
-        for (s, f, at) in &powers { let new = !may.contains(s); told += &format!("  {} {s:8} {f}  ({at})\n", if new { "ASKS FOR" } else if had.contains(s) { "may use " } else { "allowed " }); if new { refuse.push(s.clone()) } }
+        for (s, f, at) in &powers { let new = !pack::may(&may, s); let part = pack::narrow(&may, s).map_or(String::new(), |l| format!(" only {}", l.join(", "))); told += &format!("  {} {s:8} {f}  ({at})\n", if new { "ASKS FOR" } else if pack::may(&had, s) { "may use " } else { "allowed " }); if !part.is_empty() { told.pop(); told += &format!("{part}\n") } if new { refuse.push(s.clone()) } }
         e["allow"] = json!(may); if let Some(t) = &through { e["through"] = json!(t) } else if let Some(o) = &old { if !o["through"].is_null() { e["through"] = J::Null } } if e["through"].is_null() { e.as_object_mut().unwrap().remove("through"); }
         for (n, x) in &b.uses { let from = x["from"].as_str().map(String::from); if m.contains_key(n) && !asked.contains(n) && m[n]["version"] == x["version"] { continue } let Some(from) = from else { return Err(format!("{} uses {n} from a folder; add that one first", b.name)) }; todo.push((from, Some(b.name.clone()), x["sha256"].as_str().map(String::from))) }
         m.insert(b.name, e);
@@ -79,7 +80,7 @@ pub fn remove(at: &Path, name: &str) -> Result<String, String> {
     loop { let gone: Vec<String> = m.iter().filter(|(_, e)| e["through"].as_str().is_some_and(|t| !m.contains_key(t))).map(|x| x.0.clone()).collect(); if gone.is_empty() { break } for g in gone { m.remove(&g); } } write(&d, &j)?; tidy(&d, &j); Ok(format!("{name} is gone"))
 }
 pub fn show(at: &Path) -> Result<String, String> {
-    let d = folder(at); let j = settings(&d)?; let mut o = String::new(); for p in packs(at)? { let e = &j["packages"][&p.name]; o += &format!("{:14} {} {}{}\n", p.alias, p.name, e["version"].as_str().unwrap_or("?"), e["through"].as_str().map_or(String::new(), |t| format!("  (for {t})"))); for (s, f, _) in front::powers(&p.files)? { o += &format!("                 {} {s}: {f}\n", if p.allow.contains(&s) { "may use" } else { "NOT ALLOWED" }) } } Ok(if o.is_empty() { "this project has no packages; `zurvan add NAME` brings one".into() } else { o.trim_end().into() })
+    let d = folder(at); let j = settings(&d)?; let mut o = String::new(); for p in packs(at)? { let e = &j["packages"][&p.name]; o += &format!("{:14} {} {}{}\n", p.alias, p.name, e["version"].as_str().unwrap_or("?"), e["through"].as_str().map_or(String::new(), |t| format!("  (for {t})"))); for (s, f, _) in front::powers(&p.files)? { o += &format!("                 {} {s}: {f}\n", if pack::may(&p.allow, &s) { "may use" } else { "NOT ALLOWED" }); if let Some(l) = pack::narrow(&p.allow, &s) { o.pop(); o += &format!(", only {}\n", l.join(", ")) } } } Ok(if o.is_empty() { "this project has no packages; `zurvan add NAME` brings one".into() } else { o.trim_end().into() })
 }
 /// Makes the one file that others add. The same sources always give the same bytes.
 pub fn make(at: &Path, out: Option<&str>) -> Result<String, String> {

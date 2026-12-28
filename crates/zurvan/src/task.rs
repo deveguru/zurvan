@@ -6,9 +6,10 @@ use std::{collections::{BTreeMap, HashMap, VecDeque}, sync::{Arc, LazyLock, Mute
 const STACK: usize = 8 << 20;
 static NEXT: AtomicI64 = AtomicI64::new(1);
 
-pub type Prov = Arc<Vec<(usize, P)>>;
-pub fn provided(c: &Ctx) -> Prov { let mut at: HashMap<usize, usize> = HashMap::new(); Arc::new(c.prov_stack.iter().map(|o| { let i = at.entry(*o).or_default(); *i += 1; (*o, c.pack(c.prov[*o][*i - 1])) }).collect()) }
-fn child(l: &Loaded, capture: bool, prov: &Prov, stop: &Arc<Stop>) -> Box<Ctx> { let mut c = l.ctx(); c.set_stop(stop.clone()); if capture { c.capture = Some(String::new()) } if !prov.is_empty() { c.prov = vec![vec![]; l.prog.ops.len()] } for (o, p) in prov.iter() { let v = c.h.unpack(p); c.prov[*o].push(v); c.prov_stack.push(*o) } c }
+/// What `provide` gave, and the limits of a package: a task takes both along.
+pub type Prov = Arc<(Vec<(usize, P)>, Vec<u32>)>;
+pub fn provided(c: &Ctx) -> Prov { let mut at: HashMap<usize, usize> = HashMap::new(); Arc::new((c.prov_stack.iter().map(|o| { let i = at.entry(*o).or_default(); *i += 1; (*o, c.pack(c.prov[*o][*i - 1])) }).collect(), c.limits.clone())) }
+fn child(l: &Loaded, capture: bool, prov: &Prov, stop: &Arc<Stop>) -> Box<Ctx> { let mut c = l.ctx(); c.set_stop(stop.clone()); if capture { c.capture = Some(String::new()) } c.limits = prov.1.clone(); let prov = &prov.0; if !prov.is_empty() { c.prov = vec![vec![]; l.prog.ops.len()] } for (o, p) in prov.iter() { let v = c.h.unpack(p); c.prov[*o].push(v); c.prov_stack.push(*o) } c }
 pub fn loaded(c: &Ctx) -> &'static Loaded { unsafe { &*(c.engine as *const Loaded) } }
 /// Starts a task that makes the calls `next` asks for. False: this system does not allow one more.
 pub fn launch(l: &'static Loaded, capture: bool, prov: Prov, stop: Arc<Stop>, mut next: Next) -> bool {

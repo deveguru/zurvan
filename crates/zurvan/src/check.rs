@@ -416,7 +416,10 @@ impl Ck {
                 if let Some((i, _, t)) = self.find(n) { return Ok(te(TK::Local(i), t, sp)) }
                 if let Some(t) = self.constant(n, sp)? { return Ok(t) }
                 if let Some(&f) = self.fn_ix.get(n) {
-                    if self.rules.hidden.contains(n) && self.home(sp) != home_of(n) { return err("private", sp, format!("`{n}` belongs to the inside of its package")) } self.wake(f);
+                    if self.rules.hidden.contains(n) && self.home(sp) != home_of(n) { return err("private", sp, format!("`{n}` belongs to the inside of its package")) }
+                    // as a value it could be called where nobody looks at the limits any more
+                    if let Some(l) = self.rules.limits.get(self.home(sp)) { let s = &self.p.fns[f as usize].sig; if let Some(x) = s.needs.iter().map(|s| &self.p.svcs[*s as usize].name).find(|n| l.iter().any(|l| l.0 == **n)) { return errh("limited", sp, format!("this package may use `{x}` only in part, so `{n}` cannot be handed on as a value"), format!("write the call: `|x| {n}(x)`")) } }
+                    self.wake(f);
                     let s = self.p.fns[f as usize].sig.clone(); let ta = self.fresh(&s, sp); self.uses(&s.needs, sp);
                     if s.ps.iter().any(|p| p.2) { return err("type", sp, "a function with `mut` parameters cannot be used as a value") }
                     let t = Ty::Fn(s.ps.iter().map(|p| p.1.subst(&ta)).collect(), Box::new(s.ret.subst(&ta))); return Ok(te(TK::FnRef(f, ta), t, sp));

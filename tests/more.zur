@@ -96,17 +96,28 @@ test "crawling one site" {
         assert Crawl.site(CrawlPlan { start: "https://a.ir/", most: 2, wait_ms: 0, robot: "zurvan" })?.len() == 2
     } }
 }
-test "paying" {
-    let z = ZarinPal { merchant: "m", test: true }
-    provide Http { send: |_, u, _, b| Response { status: 200, headers: [:], body: if u.ends_with("request.json") { assert u.starts_with("https://sandbox.zarinpal.com/") && b.contains(r#""amount":5000,"currency":"IRT""#); r#"{"data":{"code":100,"authority":"A1"},"errors":[]}"# } else if b.contains(r#""amount":5000"#) { r#"{"data":{"code":100,"ref_id":201},"errors":[]}"# } else { r#"{"data":[],"errors":{"code":-50,"message":"amounts differ"}}"# } } } {
-        let p = z.start(5000, "tea", "https://a.ir/back")?
-        assert p == Payment { id: "A1", url: "https://sandbox.zarinpal.com/pg/StartPay/A1" } && z.confirm("A1", 5000)? == 201
-        assert (z.confirm("A1", 1) catch e { panic_not(e.message) }) == -1 && (z.start(10, "", "") catch _ { p }) == p
+const GATE: str = r#"{"name":"Any","unit":10,"least":10000,"start":{"url":"https://pay.example.com/start","body":"{\"m\":\"{merchant}\",\"amount\":{amount},\"about\":\"{about}\",\"back\":\"{back}\"}","ok":"code","good":["100"],"error":"message"},"id":"token","page":"https://pay.example.com/go/{id}","confirm":{"url":"https://pay.example.com/check/{id}","method":"GET","headers":{"X-Key":"{merchant}"},"body":"","ok":"code","good":["100","101"],"error":"message"},"amount":"paid","reference":"ref"}"#
+fn order(n: i64) -> Order { Order { number: "7", amount: n, about: "tea \"and\" {n}", back: "https://a.ir/back" } }
+test "paying with any gateway" {
+    let g = Gateway.read(GATE)?
+    provide Http { send: |m, u, h, b| Response { status: 200, headers: [:], body: if u.ends_with("/start") {
+        assert m == "POST" && (Data.of_json(b) catch _ { Nothing }) == Named(["m": Words("k"), "amount": Number(50000.0), "about": Words("tea \"and\" 5000"), "back": Words("https://a.ir/back")])
+        r#"{"code":100,"token":"a/b"}"#
+    } else { assert m == "GET" && u == "https://pay.example.com/check/a%2Fb" && h["x-key"] == "k"; r#"{"code":101,"paid":50000,"ref":12}"# } } } {
+        assert g.start(order(5000), ["merchant": "k"])? == Payment { id: "a/b", url: "https://pay.example.com/go/a%2Fb" }
+        assert g.confirm("a/b", order(5000), ["merchant": "k"])? == "12"
+        // less was paid than the order says; too little; no key
+        assert why(|| { let _ = g.confirm("a/b", order(9000), ["merchant": "k"])?; Ok(1) }) == "Any: 50000 was paid, not 90000"
+        assert why(|| { let _ = g.start(order(10), ["merchant": "k"])?; Ok(1) }) == "Any takes 1000 or more" && why(|| { let _ = g.start(order(5000), [:])?; Ok(1) }) == "the gateway asks for `merchant`, which was not given"
     }
-    let sign = Hash.hmac_sha256(Bytes.of("whsec"), Bytes.of("100.body")).hex()
-    assert Stripe.genuine("body", "t=100,v1=00,v1={sign}", "whsec", 200) && !Stripe.genuine("body", "t=100,v1={sign}", "whsec", 900) && !Stripe.genuine("bodY", "t=100,v1={sign}", "whsec", 200) && !Stripe.genuine("body", "", "whsec", 0)
+    provide Http { send: |_, _, _, _| Response { status: 200, headers: [:], body: r#"{"code":-5,"message":"no such shop"}"# } } { assert why(|| { let _ = g.start(order(5000), ["merchant": "k"])?; Ok(1) }) == "Any: no such shop (-5)" }
+    for bad in [GATE.replace("https://pay.example.com/start", "http://pay.example.com/start"), GATE.replace("https://pay.example.com/start", "https://\{merchant\}/start"), GATE.replace("\"unit\":10", "\"unit\":0")] { assert why(|| { let _ = Gateway.read(bad)?; Ok(1) }) != "fine" }
 }
-fn panic_not(m: str) -> i64 { if m == "ZarinPal: amounts differ" { -1 } else { 0 } }
+fn why(f: fn() -> Result<i64, Error>) -> str { match f() { Ok(_) => "fine", Err(e) => e.message } }
+test "signed messages" {
+    let sign = Hash.hmac_sha256(Bytes.of("whsec"), Bytes.of("100.body")).hex()
+    assert Webhook.genuine("body", "t=100,v1=00,v1={sign}", "whsec", 200) && !Webhook.genuine("body", "t=100,v1={sign}", "whsec", 900) && !Webhook.genuine("bodY", "t=100,v1={sign}", "whsec", 200) && !Webhook.genuine("body", "", "whsec", 0)
+}
 test "sound goes as bytes" {
     provide Http { send: |_, u, h, b| if u.ends_with("speech") { Response { status: 200, headers: ["%bytes": "1"], body: Bytes.from_list([255, 0, 1]).base64() } } else { let raw = Bytes.from_base64(b) ?? Bytes.of(""); assert h["%bytes"] == "1" && raw.find(Bytes.from_list([255, 254]), 0) != None; Response { status: 200, headers: [:], body: r#"{"text":"hello"}"# } } } {
         let a = OpenAi.at("https://x/v1", "k")
@@ -130,4 +141,27 @@ test "the internet archive" {
         assert Archive.search("x", 5)? == [ArchiveItem { id: "i1", title: "T", by: "a, b", kind: "texts" }]
         assert (Archive.copies("a", "2015&x=1", "", 1) catch _ { [] }) == []
     }
+}
+fn paper(s: str, right: bool) -> str { "".join(Shape.line(s, right).map(|x| str.from_code(x.code) ?? "")) }
+test "letters that join, and the way they stand on paper" {
+    assert paper("سلام", true) == "\u{fee1}\u{fefc}\u{feb3}" && paper("پدر", true) == "\u{fead}\u{feaa}\u{fb58}" && paper("می‌رود", true).len() == 5
+    assert paper("abc 12", false) == "abc 12" && paper("ا 120,5 ا (x)", true) == "(x) \u{fe8d} 120,5 \u{fe8d}" && paper("a با b", false) == "a \u{fe8e}\u{fe91} b"
+}
+test "the text of a pdf" {
+    let page = "BT /F1 12 Tf 50 700 Td (Hello \\(one\\) \\101) Tj 0 -14 Td [(wo) 20 (rd) -300 (two)] TJ T* <414243> Tj ET"
+    let pdf = Bytes.of("%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R 6 0 R]/Count 2/Resources<</Font<</F1 5 0 R>>>>>> endobj\n3 0 obj <</Type/Page/Parent 2 0 R/Contents 4 0 R>> endobj\n4 0 obj <</Length {page.len()}>>\nstream\n{page}\nendstream endobj\n5 0 obj <</Type/Font/Subtype/Type1/BaseFont/Helvetica>> endobj\n6 0 obj <</Type/Page/Parent 2 0 R>> endobj\n%%EOF")
+    assert Pdf.text(pdf, 100000)? == ["Hello (one) A\nword two\nABC", ""]
+    assert (Pdf.text(Bytes.of("x".repeat(50)), 10) catch e { [e.message] }) == ["this is no PDF"]
+}
+test "damaged pdf files are refused, not followed" (at: i64 in 0..700, with: i64 in 0..255) {
+    let page = "BT /F1 12 Tf (Hi) Tj ET"
+    var b = Bytes.of("%PDF-1.4\n1 0 obj <</Type/Catalog/Pages 2 0 R>> endobj\n2 0 obj <</Type/Pages/Kids[3 0 R 2 0 R]/Resources<</Font<</F1 5 0 R>>>>>> endobj\n3 0 obj <</Type/Page/Contents[4 0 R]>> endobj\n4 0 obj <</Length 23>>\nstream\n{page}\nendstream endobj\n5 0 obj <</Type/Font/ToUnicode 6 0 R>> endobj\n6 0 obj <</Length 80>> stream\nbegincodespacerange <00> <ff> endcodespacerange 1 beginbfrange <00> <ff> <0000> endbfrange\nendstream endobj").list()
+    b[at % b.len()] = u8(with)
+    let _ = Pdf.text(Bytes.from_list(b), 10000) catch _ { [] }
+}
+test "slides" {
+    let p = Slides.write([Slide { title: "سلام <دنیا>", lines: ["یک", "دو & سه"], picture: Some(Picture.of(3, 2).png()) }, Slide { title: "Two", lines: [], picture: None }], true)?
+    assert Slides.text(p)? == ["سلام <دنیا>\nیک\nدو & سه", "Two"]
+    assert (Slides.write([Slide { title: "", lines: [], picture: Some(Bytes.of("gif")) }], false) catch e { Bytes.of(e.message) }).text() == Some("slide 1: the picture is no PNG and no JPEG")
+    for f in Zip.read(p, 9999999)? { if f.name.ends_with(".xml") || f.name.ends_with(".rels") { let _ = Xml.parse(f.data.text() ?? "")? } }
 }

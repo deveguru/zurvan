@@ -1,4 +1,4 @@
-// Mcp, Crawl, ZarinPal, Stripe, Metrics
+// Mcp, Crawl, Gateway, Metrics, Archive
 
 /// Tools for any model that speaks MCP (the Model Context Protocol). `tool fn price_of` is handed over as `tool_price_of()`.
 struct McpAsk_ { id: i64?, method: str }
@@ -106,6 +106,63 @@ fn Crawl.site(plan: CrawlPlan) -> List<Page> fails needs { Http, Clock } {
     }
     out
 }
+/// Many sites at the same time, `at_once` of them; each one on its own is still read politely. A site that cannot be read is left out
+/// and named in `lost`.
+struct Harvest { pages: List<Page>, lost: List<str> }
+fn Crawl.sites(starts: List<str>, plan: CrawlPlan, at_once: i64) -> Harvest needs { Http, Clock } {
+    var one: Map<str, str> = [:]
+    // two addresses of one site belong to one reader, or it would be asked twice as often
+    for s in starts { let host = match Regex.first(r"^https?://[^/?#]+", s) { Some(m) => m.text, None => s }; if !one.has(host) { one[host] = s } }
+    let all = one.values().par_map(max(1, at_once), |s| match Crawl.site(CrawlPlan { start: s, ..plan }) { Ok(p) => Harvest { pages: p, lost: if p.is_empty() { [s] } else { [] } }, Err(_) => Harvest { pages: [], lost: [s] } })
+    var h = Harvest { pages: [], lost: [] }
+    for x in all { h.pages.append(x.pages); h.lost.append(x.lost) }
+    h
+}
+/// The pictures of a page with their whole addresses, the largest of a `srcset` first.
+fn Page.pictures(html: str, base: str) -> List<str> {
+    var out: List<str> = []
+    for t in Regex.all(r"(?is)<(?:img|source)\b[^>]*>", html) {
+        let get = |name: str| match Regex.first("(?is)\\s{name}\\s*=\\s*[\"']([^\"']*)[\"']", t.text) { Some(m) => Html.decode(m.groups[0]).trim(), None => "" }
+        var best = ""
+        var size = -1.0
+        for c in get("srcset").split(",") { let w = c.words(); if w.is_empty() { continue }; let n = if w.len() > 1 { w[1].slice(0, w[1].len() - 1).to_f64() ?? 0.0 } else { 0.0 }; if n > size { size = n; best = w[0] } }
+        for u in [best, get("data-src"), get("src")] { if u.is_empty() || u.starts_with("data:") { continue }; if let Some(full) = Crawl.clean_(base, u) { if !out.contains(full) { out.push(full) } }; break }
+    }
+    out
+}
+/// Files to fetch: `folder`, how many at once, the largest size in bytes, and which kinds, for example `["image/"]`; empty: all.
+struct FetchPlan { folder: str, at_once: i64, most_bytes: i64, kinds: List<str> }
+/// `file` is empty when it did not work, and then `note` says why. `same`: the content was there already under another address.
+struct Fetched { url: str, file: str, bytes: i64, same: bool, note: str }
+/// Fetches many files. The name comes from the content, so the same picture is kept only once, and running it again goes on where
+/// it stopped: what `known` (the list of the last run) has is not asked for again.
+fn Fetch.files(urls: List<str>, plan: FetchPlan, known: List<Fetched>) -> List<Fetched> fails needs { Http, Fs } {
+    Fs.make_dir(plan.folder)?
+    var old: Map<str, Fetched> = [:]
+    for k in known { if !k.file.is_empty() && Fs.exists("{plan.folder}/{k.file}") { old[k.url] = k } }
+    var todo: List<str> = []
+    var seen: Map<str, bool> = [:]
+    for u in urls { if !seen.has(u) { seen[u] = true; todo.push(u) } }
+    var out = todo.par_map(max(1, plan.at_once), |u| if let Some(k) = old.get(u) { k } else { Fetch.one_(u, plan) catch e { Fetched { url: u, file: "", bytes: 0, same: false, note: e.message } } })
+    var files: Map<str, bool> = [:]
+    for i in 0..out.len() { let f = out[i].file; if !f.is_empty() { out[i].same = files.has(f); files[f] = true } }
+    out
+}
+fn Fetch.one_(url: str, plan: FetchPlan) -> Fetched fails needs { Http, Fs } {
+    if !Regex.test("(?i)^https?://", url) { fail "not a web address" }
+    let r = Http.send("GET", url, ["user-agent": "zurvan"], "")?
+    if r.status != 200 { fail "status {r.status}" }
+    let kind = (r.headers.get("content-type") ?? "").lower().split(";")[0].trim()
+    if !plan.kinds.is_empty() && !plan.kinds.any(|k| kind.starts_with(k)) { fail "this is `{kind}`" }
+    let b = r.bytes()
+    if b.len() == 0 { fail "it is empty" }
+    if b.len() > plan.most_bytes { fail "{b.len()} bytes are too many" }
+    let end = match kind { "image/jpeg" => "jpg", "image/svg+xml" => "svg", "text/plain" => "txt", "text/html" => "html", "application/json" => "json", "audio/mpeg" => "mp3", _ => { let e = (kind.split("/").last() ?? "").replace("x-", ""); if Regex.test("^[a-z0-9]\{1,8\}$", e) { e } else { "bin" } } }
+    let file = "{Hash.sha256(b).slice(0, 32)}.{end}"
+    // first beside it and then under its name would need a rename; the name tells whether a file is whole
+    if !Fs.exists("{plan.folder}/{file}") || Fs.size("{plan.folder}/{file}")? != b.len() { Fs.write_bytes("{plan.folder}/{file}", b)? }
+    Fetched { url, file, bytes: b.len(), same: false, note: "" }
+}
 /// The whole address of a link on the page `base`, without the part after `#`.
 fn Crawl.clean_(base: str, link: str) -> str? {
     let l = link.split("#")[0].trim()
@@ -124,45 +181,81 @@ fn Crawl.clean_(base: str, link: str) -> str? {
     Some("{host}/{"/".join(parts)}{if q.len() > 1 { "?" + q[1] } else { "" }}")
 }
 
-/// Iranian payments by ZarinPal. Amounts in toman.
-struct ZarinPal { merchant: str, test: bool }
+/// Payments with any gateway. All of them work alike: ask for a payment, send the buyer to a page, ask whether the money came.
+/// What differs (addresses, names of fields, codes) is a description in JSON, so no company is part of the language and
+/// a new one needs no new version. `examples/gateways` has some descriptions; none of them is recommended.
+struct PayStep { url: str, method: str?, headers: Map<str, str>?, body: str, ok: str, good: List<str>, error: str? }
+/// `unit`: how many of the smallest units the gateway counts for one unit of yours (toman to rial: 10, dollar to cent: 100).
+struct Gateway { name: str, unit: i64, start: PayStep, id: str, page: str, confirm: PayStep, reference: str, amount: str?, least: i64? }
 struct Payment { id: str, url: str }
-fn ZarinPal.call_(self, path: str, body: str) -> Data fails needs { Http } {
-    let r = Http.send("POST", "https://{if self.test { "sandbox" } else { "payment" }}.zarinpal.com/pg/v4/payment/{path}.json", ["content-type": "application/json", "accept": "application/json"], body)?
-    let d = Data.of_json(r.body) catch _ { fail "ZarinPal answered {r.status}" }
-    if let Some(m) = d.at("errors.message") { fail "ZarinPal: {m.text() ?? "refused"}" }
+/// An order: `about` is shown to the buyer, `back` is the address they come back to.
+struct Order { number: str, amount: i64, about: str, back: str }
+fn Gateway.read(description: str) -> Gateway fails {
+    let g: Gateway = Json.decode(description)?
+    if g.unit < 1 { fail "{g.name}: `unit` must be at least 1" }
+    for s in [g.start, g.confirm] { if !Regex.test(r"^https://[^/{]+/", s.url) { fail "{g.name}: `{s.url}` must begin with https:// and a fixed host" }; if s.good.is_empty() || s.ok.is_empty() { fail "{g.name}: every step needs `ok` and `good`" } }
+    if !Regex.test(r"^(https://[^/{]+/|answer:)", g.page) { fail "{g.name}: `page` must begin with https:// and a fixed host" }
+    g
+}
+/// Puts values into `\{name\}`. In JSON they are written as JSON, in a form as a form, in an address as an address.
+fn Gateway.fill_(text: str, values: Map<str, str>, kind: str) -> str fails {
+    var out = ""
+    var at = 0
+    for m in Regex.all(r"\{([a-z_]+)\}", text) {
+        let v = values.get(m.groups[0]) ?? fail "the gateway asks for `{m.groups[0]}`, which was not given"
+        out += text.slice(at, m.at)
+        // between quotes the quotes are there already
+        out += match kind { "json" => { let j = Json.encode(v); j.slice(1, j.len() - 1) }, "raw" => v, _ => Url.encode(v) }
+        at = m.at + m.text.len()
+    }
+    out + text.slice(at, text.len())
+}
+fn Gateway.step_(self, s: PayStep, values: Map<str, str>) -> Data fails needs { Http } {
+    let form = !s.body.trim().starts_with("\{")
+    var h: Map<str, str> = ["accept": "application/json", "content-type": if form { "application/x-www-form-urlencoded" } else { "application/json" }]
+    let more = s.headers ?? [:]
+    for k in more.keys() { let v = Gateway.fill_(more[k], values, "raw")?; if v.contains("\n") || v.contains("\r") { fail "a line break in a header" }; h[k.lower()] = v }
+    let r = Http.send(s.method ?? "POST", Gateway.fill_(s.url, values, "url")?, h, Gateway.fill_(s.body, values, if form { "form" } else { "json" })?)?
+    let d = Data.of_json(r.body) catch _ { fail "{self.name} answered {r.status}, and not in JSON" }
+    let code = Gateway.word_(d.at(s.ok))
+    if !s.good.contains(code) { let why = match s.error { Some(p) => Gateway.word_(d.at(p)), None => "" }; fail "{self.name}: {if why.is_empty() { "refused" } else { why }} ({if code.is_empty() { "{r.status}" } else { code }})" }
     d
 }
-/// Starts a payment: keep `id` with the order, then send the buyer to `url`.
-fn ZarinPal.start(self, toman: i64, about: str, back: str) -> Payment fails needs { Http } {
-    if toman < 1000 { fail "a payment of less than 1,000 toman is not possible" }
-    let d = self.call_("request", "\{\"merchant_id\":{Json.encode(self.merchant)},\"amount\":{toman},\"currency\":\"IRT\",\"description\":{Json.encode(about)},\"callback_url\":{Json.encode(back)}\}")?
-    let id = match d.at("data.authority") { Some(a) => a.text() ?? "", None => "" }
-    if id.is_empty() { fail "ZarinPal gave no payment number" }
-    Payment { id, url: "https://{if self.test { "sandbox" } else { "payment" }}.zarinpal.com/pg/StartPay/{id}" }
+fn Gateway.word_(d: Data?) -> str { match d { Some(Words(s)) => s, Some(Number(n)) => if n == n.round() && abs(n) < 9e15 { "{i64(n)}" } else { "{n}" }, Some(Yes(b)) => "{b}", _ => "" } }
+fn Gateway.values_(self, secrets: Map<str, str>, amount: i64) -> Map<str, str> fails {
+    if amount < 1 || amount > 900000000000000 / self.unit { fail "an amount of {amount} is not possible" }
+    if let Some(l) = self.least { if amount * self.unit < l { fail "{self.name} takes {div_ceil(l, self.unit)} or more" } }
+    var v = secrets
+    v["amount"] = "{amount * self.unit}"
+    v
 }
-/// Asks whether the money came, with the amount of your own order, never one from the address. Gives the reference number.
-/// Asking again for a payment that was confirmed before gives the same number.
-fn ZarinPal.confirm(self, id: str, toman: i64) -> i64 fails needs { Http } {
-    let d = self.call_("verify", "\{\"merchant_id\":{Json.encode(self.merchant)},\"amount\":{toman},\"authority\":{Json.encode(id)}\}")?
-    let code = match d.at("data.code") { Some(c) => i64(c.number() ?? 0.0), None => 0 }
-    if code != 100 && code != 101 { fail "ZarinPal did not confirm the payment ({code})" }
-    match d.at("data.ref_id") { Some(r) => i64(r.number() ?? 0.0), None => 0 }
+/// Starts a payment. Keep `id` with the order, then send the buyer to `url`. `secrets` are your keys, by the names in the description.
+fn Gateway.start(self, order: Order, secrets: Map<str, str>) -> Payment fails needs { Http } {
+    var v = self.values_(secrets, order.amount)?
+    v["order"] = order.number
+    v["about"] = order.about
+    v["back"] = order.back
+    let d = self.step_(self.start, v)?
+    let id = Gateway.word_(d.at(self.id))
+    if id.is_empty() { fail "{self.name} gave no payment number" }
+    v["id"] = id
+    let url = if self.page.starts_with("answer:") { Gateway.word_(d.at(self.page.slice(7, self.page.len()))) } else { Gateway.fill_(self.page, v, "url")? }
+    if !url.starts_with("https://") { fail "{self.name} gave no page for the buyer" }
+    Payment { id, url }
 }
-
-/// Payments by card with Stripe Checkout. Amounts in the smallest unit: 1250 is 12.50 dollars.
-struct Stripe { key_: str }
-fn Stripe.of(key: str) -> Stripe { Stripe { key_: key } }
-fn Stripe.start(self, amount: i64, currency: str, about: str, back: str, order: str) -> Payment fails needs { Http } {
-    let form = "&".join([["mode", "payment"], ["success_url", back], ["cancel_url", back], ["client_reference_id", order], ["line_items[0][quantity]", "1"], ["line_items[0][price_data][currency]", currency.lower()], ["line_items[0][price_data][unit_amount]", "{amount}"], ["line_items[0][price_data][product_data][name]", about]].map(|x| "{Url.encode(x[0])}={Url.encode(x[1])}"))
-    // the same order twice makes one payment
-    let r = Http.send("POST", "https://api.stripe.com/v1/checkout/sessions", ["authorization": "Bearer {self.key_}", "content-type": "application/x-www-form-urlencoded", "idempotency-key": "order-{order}-{amount}"], form)?
-    let d = Data.of_json(r.body) catch _ { fail "Stripe answered {r.status}" }
-    if r.status >= 400 { fail "Stripe: {match d.at("error.message") { Some(m) => m.text() ?? "refused", None => "refused" }}" }
-    Payment { id: match d.at("id") { Some(x) => x.text() ?? "", None => "" }, url: match d.at("url") { Some(x) => x.text() ?? "", None => "" } }
+/// Asks the gateway itself whether the money came; what the buyer's browser says is never enough. `amount` is the one of your
+/// own order. Gives the reference number. Mark the order as paid only once: `UPDATE ... WHERE paid = 0`.
+fn Gateway.confirm(self, id: str, order: Order, secrets: Map<str, str>) -> str fails needs { Http } {
+    var v = self.values_(secrets, order.amount)?
+    v["order"] = order.number
+    v["id"] = id
+    let d = self.step_(self.confirm, v)?
+    if let Some(p) = self.amount { let got = Gateway.word_(d.at(p)); if got != v["amount"] { fail "{self.name}: {got} was paid, not {v["amount"]}" } }
+    let r = Gateway.word_(d.at(self.reference))
+    if r.is_empty() { id } else { r }
 }
-/// Is this message really from Stripe? `secret` is the one of the webhook, `now` in seconds; older than five minutes is refused.
-fn Stripe.genuine(body: str, signature: str, secret: str, now: i64) -> bool {
+/// Is a message really from the service that signed it? Many services write `t=TIME,v1=HMAC` into a header. `now` in seconds; older than five minutes is refused.
+fn Webhook.genuine(body: str, signature: str, secret: str, now: i64) -> bool {
     let parts = signature.split(",").map(|p| p.trim())
     let t = (parts.find(|p| p.starts_with("t=")) ?? "t=").slice(2, 40)
     let want = Hash.hmac_sha256(Bytes.of(secret), Bytes.of("{t}.{body}")).hex()

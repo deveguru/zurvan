@@ -1,0 +1,26 @@
+{
+  "name": "NextPay",
+  "unit": 10,
+  "least": null,
+  "start": {
+    "url": "https://nextpay.org/nx/gateway/token",
+    "body": "api_key={merchant}&amount={amount}&order_id={order}&callback_uri={back}",
+    "ok": "code",
+    "good": [
+      "-1"
+    ],
+    "error": "code"
+  },
+  "id": "trans_id",
+  "page": "https://nextpay.org/nx/gateway/payment/{id}",
+  "confirm": {
+    "url": "https://nextpay.org/nx/gateway/verify",
+    "body": "api_key={merchant}&amount={amount}&trans_id={id}",
+    "ok": "code",
+    "good": [
+      "0"
+    ],
+    "error": "code"
+  },
+  "reference": "Shaparak_Ref_Id"
+}

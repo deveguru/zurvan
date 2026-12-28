@@ -1,0 +1,34 @@
+{
+  "name": "Stripe",
+  "unit": 1,
+  "start": {
+    "url": "https://api.stripe.com/v1/checkout/sessions",
+    "headers": {
+      "authorization": "Bearer {key}",
+      "idempotency-key": "order-{order}-{amount}"
+    },
+    "body": "mode=payment&success_url={back}&cancel_url={back}&client_reference_id={order}&line_items[0][quantity]=1&line_items[0][price_data][currency]={currency}&line_items[0][price_data][unit_amount]={amount}&line_items[0][price_data][product_data][name]={about}",
+    "ok": "object",
+    "good": [
+      "checkout.session"
+    ],
+    "error": "error.message"
+  },
+  "id": "id",
+  "page": "answer:url",
+  "confirm": {
+    "url": "https://api.stripe.com/v1/checkout/sessions/{id}",
+    "method": "GET",
+    "headers": {
+      "authorization": "Bearer {key}"
+    },
+    "body": "",
+    "ok": "payment_status",
+    "good": [
+      "paid"
+    ],
+    "error": "error.message"
+  },
+  "amount": "amount_total",
+  "reference": "payment_intent"
+}

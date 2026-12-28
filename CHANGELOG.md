@@ -3,7 +3,13 @@
 ## Next
 
 - **Packages.** `zurvan add ali/shop` brings code of other people; it is used as `Shop.price(...)`. Only what is `pub` can be seen, and a `closed struct` is made and opened only by its package. A package touches files, the network or a model only when the project allows it by name (`--allow Http`), and a new version that wants more is refused. The content has a fingerprint; one changed byte stops the build. `zurvan pack` makes a package.
-- **New in the library:** `Redis`, `Mail.send`, `Mcp` (a server for tools, and calling one), `Crawl`, `ZarinPal`, `Stripe`, `Chart`, `Picture`, `Sym`, `Proto`, `Word`, `Metrics`, `Archive`, speech with `OpenAi.hear` and `OpenAi.speak`, and `Stream` for protocols of your own.
+- **New in the library:** `Redis`, `Mail.send`, `Mcp` (a server for tools, and calling one), `Crawl`, `Gateway`, `Chart`, `Picture`, `Sym`, `Proto`, `Word`, `Metrics`, `Archive`, speech with `OpenAi.hear` and `OpenAi.speak`, and `Stream` for protocols of your own.
+- **Payments with any gateway:** `Gateway` knows only what all of them share; each one is a description in JSON (`examples/gateways`), so no company is part of the language.
+- **Office files:** `Slides` writes and reads PowerPoint, `Pdf.write` makes PDF with your font and with joined Persian letters, `Pdf.text` reads the text of a PDF.
+- **Gathering:** `Crawl.sites` reads many sites at once, `Page.pictures` finds the pictures, `Fetch.files` gets thousands of files, each content once, and goes on where it stopped.
+- **Words of a model as they come:** `Ai.live`, `Ai.ask_live`, and `.live(...)` of every agent, also while it uses tools.
+- **A package can be allowed a service only in part:** `--allow Http:api.example.com,Fs:data`. It cannot follow a redirect to another host, hand the limit off to a task, or leave the folder.
+- Many writers of one SQLite file now stand in line instead of getting an error on a slow disk.
 - `Http` can send and receive files. `ZURVAN_PROXY=socks5h://127.0.0.1:9050` sends every request of `Http` and `Tcp` through Tor, names too; without the proxy nothing goes out.
 - A program's own type or service always wins over a library function with the same name.
 

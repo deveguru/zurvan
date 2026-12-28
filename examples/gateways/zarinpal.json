@@ -1,0 +1,27 @@
+{
+  "name": "ZarinPal",
+  "unit": 10,
+  "least": 10000,
+  "start": {
+    "url": "https://payment.zarinpal.com/pg/v4/payment/request.json",
+    "body": "{\"merchant_id\": \"{merchant}\", \"amount\": {amount}, \"currency\": \"IRR\", \"description\": \"{about}\", \"callback_url\": \"{back}\"}",
+    "ok": "data.code",
+    "good": [
+      "100"
+    ],
+    "error": "errors.message"
+  },
+  "id": "data.authority",
+  "page": "https://payment.zarinpal.com/pg/StartPay/{id}",
+  "confirm": {
+    "url": "https://payment.zarinpal.com/pg/v4/payment/verify.json",
+    "body": "{\"merchant_id\": \"{merchant}\", \"amount\": {amount}, \"authority\": \"{id}\"}",
+    "ok": "data.code",
+    "good": [
+      "100",
+      "101"
+    ],
+    "error": "errors.message"
+  },
+  "reference": "data.ref_id"
+}

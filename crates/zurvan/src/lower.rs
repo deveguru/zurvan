@@ -9,11 +9,13 @@ struct Fb { blocks: Vec<Vec<I>>, cur: usize, regs: u32, clean: Vec<Cl>, loops: V
 type Key = (u32, Vec<Ty>, bool);
 /// The place of an element that is certainly there.
 pub const INSIDE: Site = Site::MAX;
-pub struct Lw<'a> { p: &'a Prog, files: &'a Files, out: IProg, done: HashMap<Key, u32>, todo: Vec<(Key, u32)>, strs: HashMap<String, u32>, tys: HashMap<Ty, u32>, sites: HashMap<(u32, u32), u32>, ta: Vec<Ty>, f: Fb, plain: bool }
+pub struct Lw<'a> { p: &'a Prog, files: &'a Files, out: IProg, done: HashMap<Key, u32>, todo: Vec<(Key, u32)>, strs: HashMap<String, u32>, tys: HashMap<Ty, u32>, sites: HashMap<(u32, u32), u32>, ta: Vec<Ty>, f: Fb, plain: bool, part: HashMap<u32, Vec<(String, u32)>> }
 
-pub fn lower(p: &Prog, files: &Files) -> IProg {
+/// `part`: files of packages that may use a service only in part. Every call there that reaches such a service is put between
+/// two marks, also inside of functions without a name, so the limit goes along wherever the code is run.
+pub fn lower(p: &Prog, files: &Files, part: HashMap<u32, Vec<(String, u32)>>) -> IProg {
     let f = Lw::fb(0, vec![]);
-    let mut l = Lw { p, files, out: IProg::default(), done: HashMap::new(), todo: vec![], strs: HashMap::new(), tys: HashMap::new(), sites: HashMap::new(), ta: vec![], f, plain: crate::opt::without("switch") };
+    let mut l = Lw { p, files, out: IProg::default(), done: HashMap::new(), todo: vec![], strs: HashMap::new(), tys: HashMap::new(), sites: HashMap::new(), ta: vec![], f, plain: crate::opt::without("switch"), part };
     l.out.ops = p.ops.iter().map(|o| o.name.clone()).collect();
     l.out.error_ty = l.tid(&Ty::Adt(ERROR, vec![]));
     if let Some(m) = p.main { l.out.main = Some(l.func((m, vec![], false))) }
@@ -91,6 +93,9 @@ impl Lw<'_> {
         self.out.types[i as usize] = r; i
     }
     fn nk(&self, t: &Ty) -> NK { match self.t(t) { Ty::Int(k) => NK::I(k), Ty::F64 => NK::F, Ty::Bool => NK::I(IK::I64), _ => NK::I(IK::I64) } }
+    fn limits(&self, needs: &[u32], sp: Span) -> Vec<u32> { self.part.get(&sp.f).map_or(vec![], |l| l.iter().filter(|l| needs.iter().any(|n| self.p.svcs[*n as usize].name == l.0)).map(|l| l.1).collect()) }
+    fn limit(&mut self, l: &[u32], sp: Span) { for i in l { let (d, k) = (self.reg(), self.konst(*i as i64)); self.rt(d, "%limit", vec![k], sp) } }
+    fn unlimit(&mut self, l: &[u32], sp: Span) { for _ in l { let d = self.reg(); self.rt(d, "%unlimit", vec![], sp) } }
     fn rt(&mut self, d: V, n: &str, a: Vec<V>, sp: Span) { let s = self.site(sp); self.i(I::Rt(d, rt::id(n), a, s)) }
     fn ext(&mut self, d: V, n: &str, mut a: Vec<V>, ta: &[Ty], sp: Span) {
         // what a machine does in one instruction needs no call
@@ -260,8 +265,8 @@ impl Lw<'_> {
                     else { let m = self.reg(); self.i(I::Mov(m, v)); let z = self.konst(0); match h { None => self.i(I::Mov(root, z)), Some(h) => self.raw_put(h, ix[l], z, kt[l]) } a.push(m); back.push((root, h, if h.is_some() { Some((ix[l], kt[l])) } else { None })) }
                     keys.push((p, ix));
                 } } }
-                let mut vs = vs; let d = self.reg(); if sig.ext && sig.name == "List.push" && vs[0].own { let v = vs.pop().unwrap(); self.forget(v.r); let k = self.t(&ta[0]).elem(); self.i(I::Push(a[0], v.r, k)); self.i(I::Const(d, 0)) } else if sig.ext { self.ext(d, &sig.name, a, &ta, e.sp) } else { let f = self.func((*id, ta, false)); self.i(I::Call(d, f, a)) }
-                let outs: Vec<V> = (0..back.len()).map(|i| { let r = self.reg(); self.i(I::In(r, i as u32)); r }).collect();
+                let mut vs = vs; let lim = self.limits(&sig.needs, e.sp); self.limit(&lim, e.sp); let d = self.reg(); if sig.ext && sig.name == "List.push" && vs[0].own { let v = vs.pop().unwrap(); self.forget(v.r); let k = self.t(&ta[0]).elem(); self.i(I::Push(a[0], v.r, k)); self.i(I::Const(d, 0)) } else if sig.ext { self.ext(d, &sig.name, a, &ta, e.sp) } else { let f = self.func((*id, ta, false)); self.i(I::Call(d, f, a)) }
+                let outs: Vec<V> = (0..back.len()).map(|i| { let r = self.reg(); self.i(I::In(r, i as u32)); r }).collect(); self.unlimit(&lim, e.sp);
                 for ((root, h, last), r) in back.into_iter().zip(outs) { match h { None => self.i(I::Mov(root, r)), Some(h) => { let (s, k) = last.unwrap(); self.raw_put(h, s, r, k) } } }
                 for (p, ix) in keys.into_iter().rev() { self.drop_keys(p, &ix) }
                 for v in vs.into_iter().rev() { self.release(v) } self.owned(d, &ret)
@@ -270,7 +275,7 @@ impl Lw<'_> {
             TK::Op(op, args) => {
                 let refs: Vec<&TE> = args.iter().collect(); let vs = self.many(&refs, false); let a: Vec<V> = vs.iter().map(|v| v.r).collect(); let (d, c, o) = (self.reg(), self.reg(), self.konst(*op as i64));
                 self.rt(c, "%service", vec![o], e.sp); let (y, n, end) = (self.blk(), self.blk(), self.blk()); self.i(I::Br(c, y, n)); self.at(y); self.i(I::CallV(d, c, a.clone())); self.i(I::Jmp(end)); self.at(n);
-                let s = &self.p.ops[*op as usize]; if s.ext { self.rt(d, &s.name, a, e.sp) } else { self.rt(d, "%missing", vec![o], e.sp) } self.i(I::Jmp(end)); self.at(end); for v in vs.into_iter().rev() { self.release(v) } self.owned(d, &e.ty)
+                let s = &self.p.ops[*op as usize]; if s.ext { let lim = self.limits(&s.needs, e.sp); self.limit(&lim, e.sp); self.rt(d, &s.name, a, e.sp); self.unlimit(&lim, e.sp) } else { self.rt(d, "%missing", vec![o], e.sp) } self.i(I::Jmp(end)); self.at(end); for v in vs.into_iter().rev() { self.release(v) } self.owned(d, &e.ty)
             }
             TK::Field(b, i) => { let v = self.e(b); let d = self.reg(); self.i(I::Get(d, v.r, *i as u32)); self.project(v, d, &e.ty) }
             TK::Index(b, i) => {

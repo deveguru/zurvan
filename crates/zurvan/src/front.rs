@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 macro_rules! libs { ($($n:literal)*) => { &[("std", include_str!("prelude.zur")), $(($n, include_str!(concat!("lib/", $n, ".zur")))),*] } }
 /// The standard library, written in Zurvan. The first file is always there, the others when a program uses one of their names.
-pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats" "site" "game" "browser" "net" "draw" "office" "tools"];
+pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats" "site" "game" "browser" "net" "draw" "office" "tools" "paper"];
 /// Names that a library file declares: types first, then everything callable.
 fn exports(src: &str) -> (HashSet<&str>, HashSet<&str>) {
     let (mut t, mut f) = (HashSet::new(), HashSet::new()); let id = |s: &str| s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());
@@ -24,11 +24,12 @@ pub fn compile_with(src: Vec<(String, String)>, packs: &[Pack]) -> Result<IProg,
     let (mut items, mut errs): (Vec<(Item, bool)>, Vec<Diag>) = (vec![], vec![]);
     for i in 0..root { if i < n && !take[i] { continue } match parse::parse(&files.0[i].1, i as u32) { // the program's own `Mail` takes the place of the library's functions with that name
         Ok(v) => items.extend(v.into_iter().filter(|x| i >= n || !matches!(x, Item::Fn(FnD { recv: Some(r), .. }) if own.contains(r))).map(|x| (x, i < n))), Err(d) => errs.push(d) } }
-    let mut rules = Rules::default(); let mut theirs: Vec<Vec<(Item, bool)>> = vec![]; let builtin: HashSet<String> = items.iter().filter_map(|i| if let (Item::Service { name, .. }, true) = i { Some(name.clone()) } else { None }).collect();
+    let mut limits: Vec<(String, Vec<String>)> = vec![]; let mut rules = Rules::default(); let mut theirs: Vec<Vec<(Item, bool)>> = vec![]; let builtin: HashSet<String> = items.iter().filter_map(|i| if let (Item::Service { name, .. }, true) = i { Some(name.clone()) } else { None }).collect();
     for (p, r) in packs.iter().zip(&spans) {
         let (mut all, mut marks) = (vec![], vec![]); for i in r.clone() { rules.home.insert(i as u32, p.alias.clone()); match parse::marked(&files.0[i].1, i as u32) { Ok((v, m)) => { all.extend(v); marks.extend(m) } Err(d) => errs.push(d) } }
         for (x, m) in all.iter().zip(&marks) { match x { Item::Struct { name, .. } if m.closed => { rules.closed.insert(format!("{}.{name}", p.alias)); } Item::Fn(FnD { recv: Some(t), name, .. }) if !m.open => { rules.hidden.insert(format!("{}.{t}.{name}", p.alias)); } _ => {} } }
-        for (s, (f, sp)) in pack::touches(&all, &builtin, &pack::declared(&all, &marks)) { if !p.allow.contains(&s) { errs.push(Diag { code: "not_allowed", msg: format!("`{f}` of the package {} touches `{s}`, and this project does not allow that", p.name), sp, help: Some(format!("if it is right: `zurvan add {} --allow {}`", p.name, p.allow.iter().cloned().chain([s.clone()]).collect::<Vec<_>>().join(","))) }) } }
+        for (s, (f, sp)) in pack::touches(&all, &builtin, &pack::declared(&all, &marks)) { if !pack::may(&p.allow, &s) { errs.push(Diag { code: "not_allowed", msg: format!("`{f}` of the package {} touches `{s}`, and this project does not allow that", p.name), sp, help: Some(format!("if it is right: `zurvan add {} --allow {}`", p.name, p.allow.iter().cloned().chain([s.clone()]).collect::<Vec<_>>().join(","))) }) } }
+        for s in &builtin { if let Some(l) = pack::narrow(&p.allow, s) { rules.limits.entry(p.alias.clone()).or_default().push((s.clone(), limits.len() as u32)); limits.push((s.clone(), l)) } }
         theirs.push(all.into_iter().zip(marks).filter(|(i, _)| !matches!(i, Item::Test(..)) && !matches!(i, Item::Fn(f) if f.recv.is_none() && f.name == "main")).map(|(i, m)| (i, m.open)).collect());
     }
     let user = n as u32..files.0.len() as u32; let done = (|| -> Result<(), Diag> {
@@ -39,7 +40,7 @@ pub fn compile_with(src: Vec<(String, String)>, packs: &[Pack]) -> Result<IProg,
         let mut s = scope(None, &mine, None, &sees); for x in items.iter_mut().filter(|x| !x.1) { s.item(&mut x.0) } errs.append(&mut s.errs);
         for (p, v) in packs.iter().zip(&mut theirs) { let mut s = scope(Some(&p.alias), &known[&p.alias], Some(&mine), &p.sees); for x in v.iter_mut() { s.item(&mut x.0) } errs.append(&mut s.errs); } Ok(())
     })(); if let Err(d) = done { errs.push(d) }
-    if errs.is_empty() { items.extend(theirs.into_iter().flatten().map(|x| (x.0, false))); let closed = rules.closed.iter().cloned().collect(); let (p, e) = check::check(items, user, rules); if e.is_empty() { let mut p = lower::lower(&p, &files); p.closed = closed; return Ok(p) } errs = e }
+    if errs.is_empty() { items.extend(theirs.into_iter().flatten().map(|x| (x.0, false))); let closed = rules.closed.iter().cloned().collect(); let part: HashMap<u32, Vec<(String, u32)>> = rules.home.iter().filter_map(|(f, a)| Some((*f, rules.limits.get(a)?.clone()))).collect(); let (p, e) = check::check(items, user, rules); if e.is_empty() { let mut p = lower::lower(&p, &files, part); p.closed = closed; p.limits = limits; return Ok(p) } errs = e }
     errs.sort_by_key(|d| (d.sp.f, d.sp.s)); errs.dedup_by_key(|d| (d.sp.f, d.sp.s, d.code)); Err((files, errs))
 }
 /// What a package touches: service, the first function that says so, and where.

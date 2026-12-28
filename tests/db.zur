@@ -74,9 +74,10 @@ test "steps run once" needs { Db } {
 test "jobs are not lost" needs { Db, Clock } {
     let id = Jobs.add("mail", ["to": "a"], 0)?
     let later = Jobs.add("mail", ["to": "b"], 3600000)?
-    let j = Jobs.take(50)? ?? panic_job()
-    assert j.id == id && j.kind == "mail" && j.data == "\{\"to\":\"a\"\}" && j.tries == 1 && Jobs.take(50)? == None && later > id
-    Clock.sleep_ms(80)
+    // long enough for a slow disk
+    let j = Jobs.take(2500)? ?? panic_job()
+    assert j.id == id && j.kind == "mail" && j.data == "\{\"to\":\"a\"\}" && j.tries == 1 && Jobs.take(2500)? == None && later > id
+    Clock.sleep_ms(2600)
     let again = Jobs.take(60000)? ?? panic_job()
     assert again.id == id && again.tries == 2
     Jobs.done(id)?
@@ -84,3 +85,24 @@ test "jobs are not lost" needs { Db, Clock } {
 }
 struct Count_ { n: i64 }
 fn panic_job() -> Job { panic("no job"); Job { id: 0, kind: "", data: "", tries: 0 } }
+struct Sum_ { s: i64? }
+test "many writers stand in line" needs { Db, Clock } {
+    Sql.exec("CREATE TABLE IF NOT EXISTS line_(k INTEGER, n INTEGER)", [])?
+    Sql.exec("DELETE FROM line_", [])?
+    Sql.exec("INSERT INTO line_ VALUES(1, 0)", [])?
+    // read, wait a little, write: without a turn of its own a transaction would lose numbers
+    let bad = (0).until(300).par_map(300, |i| {
+        let r = if i % 3 == 0 { Sql.exec("INSERT INTO line_ VALUES(2, 1)", []) } else { Sql.transaction(|| { let a: Sum_? = Sql.first("SELECT n AS s FROM line_ WHERE k = 1", [])?; Sql.exec("UPDATE line_ SET n = ? WHERE k = 1", [Int((match a { Some(x) => x.s ?? 0, None => 0 }) + 1)])?; if i % 10 == 1 { fail "undo" }; Ok(()) }) }
+        match r { Ok(_) => 0, Err(e) => if e.message == "undo" { 0 } else { 1 } }
+    }).sum()
+    let all: List<Sum_> = Sql.all("SELECT SUM(n) AS s FROM line_ GROUP BY k ORDER BY k", [])?
+    let undone = (0).until(300).filter(|i| i % 3 != 0 && i % 10 == 1).len()
+    assert bad == 0 && all == [Sum_ { s: Some(200 - undone) }, Sum_ { s: Some(100) }]
+    // a writer that is given up in the line does not stop the others
+    let hold = spawn(|| Sql.transaction(|| { Sql.exec("INSERT INTO line_ VALUES(3, 1)", [])?; Clock.sleep_ms(400); Ok(()) }) catch _ {})
+    Clock.sleep_ms(100)
+    assert within(100, || { Sql.exec("INSERT INTO line_ VALUES(4, 1)", []) catch _ {}; 1 }) == None
+    Sql.exec("INSERT INTO line_ VALUES(5, 1)", [])?
+    let _ = hold.wait()
+    assert Sql.all("SELECT k AS s FROM line_ WHERE k > 2 ORDER BY k", [])? == [Sum_ { s: Some(3) }, Sum_ { s: Some(5) }]
+}

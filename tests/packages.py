@@ -90,4 +90,40 @@ w('blog/zurvan.json','{"name":"sara/blog","version":"1.0.0"}'); ok(z('add',D+'/d
 os.makedirs(D+'/app2'); w('app2/main.zur','fn main() { print(Blog.head(9)) }'); ok(z('add','../blog.zpack',at='app2'),'both come','sara/blog','sara/nice-date'); ok(z('run',at='app2'),'through two packages','blog, day 9'); w('app2/main.zur','fn main() { print(NiceDate.today(9)) }'); no(z('check',at='app2'),'the project did not ask for that one','NiceDate')
 w('app2/main.zur','fn main() { print(Blog.head(9)) }'); ok(z('build','-o','a.bin',at='app2'),'building'); h=open(D+'/app2/a.bin','rb').read(); z('build','-o','b.bin',at='app2'); assert h==open(D+'/app2/b.bin','rb').read(),'two builds differ'; n+=1
 no(z('add','../date2.zpack','--allow','Http',at='app2') if False else z('add','../blog.zpack',at='app'),'two versions of one package','one version of a package at a time'); ok(z('remove','sara/blog',at='app2'),'removing'); ok(z('packages',at='app2'),'what only it needed is gone too','no packages')
+# a service allowed only in part
+import http.server,threading
+class Web(http.server.BaseHTTPRequestHandler):
+    def do_GET(s):
+        if s.path=='/go': s.send_response(302); s.send_header('location',f'http://localhost:{port}/secret'); s.end_headers(); return
+        b=s.path.encode(); s.send_response(200); s.send_header('content-length',str(len(b))); s.end_headers(); s.wfile.write(b)
+    def log_message(*a): pass
+srv=http.server.ThreadingHTTPServer(('0.0.0.0',0),Web); port=srv.server_address[1]; threading.Thread(target=srv.serve_forever,daemon=True).start()
+w('net/zurvan.json','{"name":"mo/fetch","version":"1.0.0"}'); os.makedirs(D+'/app3/data',exist_ok=True); w('app3/data/a.txt','inside'); w('app3/secret.txt','outside')
+w('net/main.zur','''pub fn get(u: str) -> str needs { Http } { Http.get(u) catch e { "no: {e}" } }
+pub fn later(u: str) -> fn() -> str needs { Http } { || Http.get(u) catch e { "no: {e}" } }
+pub fn many(l: List<str>) -> List<str> needs { Http } { l.par_map(2, |u| Http.get(u) catch _ { "no" }) }
+pub fn raw(u: str) -> i64 needs { Http } { let r = Http.send("GET", u, [:], "") catch _ { return -1 }; r.status }
+pub fn read(f: str) -> str needs { Fs } { Fs.read(f) catch e { "no: {e}" } }
+pub fn write(f: str) -> bool needs { Fs } { Fs.write(f, "x") catch _ { return false }; true }
+pub fn there(f: str) -> bool needs { Fs } { Fs.exists(f) }
+pub fn run(f: fn() -> str) -> str { f() }
+''')
+w('app3/main.zur','''fn main() fails {
+    let port = Env.args()[0]
+    let a = "http://127.0.0.1:{port}"
+    let b = "http://localhost:{port}"
+    print("{Fetch.get("{a}/x")} | {Fetch.get("{b}/x").slice(0, 3)} | {Fetch.get("http://127.0.0.1@localhost:{port}/x").slice(0, 3)} | {Fetch.get("{a}/go").slice(0, 3)} {Fetch.raw("{a}/go")}")
+    let f = Fetch.later("{b}/x")
+    print("{f().slice(0, 3)} | {spawn(|| f()).wait()?.slice(0, 3)} | {Fetch.many(["{a}/1", "{b}/2"])} | {Http.get("{b}/own")?} {Fetch.run(|| Http.get("{b}/own2") ?? "")}")
+    print("{Fetch.read("data/a.txt")} | {Fetch.read("secret.txt").slice(0, 3)} | {Fetch.read("data/../secret.txt").slice(0, 3)} | {Fetch.read("nothing/../data/a.txt").slice(0, 3)} | {Fetch.write("data/new.txt")} {Fetch.write("new.txt")} {Fetch.there("secret.txt")} {Fetch.there("data/a.txt")} | {Fs.read("secret.txt")?}")
+}
+''')
+no(z('add','../net','--allow','Http:127.0.0.1',at='app3'),'half of what it asks for','ASKS FOR Fs'); no(z('add','../net','--allow','Http:http://x/y,Fs',at='app3'),'an address instead of a host','expected a host'); ok(z('add','../net','--allow','Http:127.0.0.1,Fs:data',at='app3'),'in part','only 127.0.0.1','only data')
+for m in ((),('--vm',)):
+    o=ok(z('run',*m,'main.zur',str(port),at='app3'),'only one host and one folder').strip().split('\n')
+    o[2]=o[2].replace('| no: | ins |','| no: | no: |') # Windows resolves `nothing/..` before it looks
+    if o[1:]!=['no: | no: | ["/1", "no"] | /own /own2','inside | no: | no: | no: | true false false true | outside'] or not o[0].startswith('/x | no: | no: | ') or not o[0].endswith(' 302'): sys.exit('FAILED limits '+repr(o))
+    n+=1
+ok(z('build','.','-o','lim.exe',at='app3'),'built with limits'); x=subprocess.run([D+'/app3/lim.exe',str(port)],capture_output=True,text=True,encoding='utf8',cwd=D+'/app3'); assert x.stdout.strip().split('\n')[1]==o[1],x; n+=1
+w('net/main.zur','pub fn get(l: List<str>) -> List<str> needs { Http } { l.map(Http.load).map(|_| "x") }\npub fn f() needs { Fs } { }'); w('app3/main.zur','fn main() { print(Fetch.get([])) }'); no(z('check',at='app3'),'a limited function as a value','cannot be handed on')
 print(n,'checks of packages passed')

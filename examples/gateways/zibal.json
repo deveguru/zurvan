@@ -1,0 +1,27 @@
+{
+  "name": "Zibal",
+  "unit": 10,
+  "start": {
+    "url": "https://gateway.zibal.ir/v1/request",
+    "body": "{\"merchant\": \"{merchant}\", \"amount\": {amount}, \"callbackUrl\": \"{back}\", \"description\": \"{about}\", \"orderId\": \"{order}\"}",
+    "ok": "result",
+    "good": [
+      "100"
+    ],
+    "error": "message"
+  },
+  "id": "trackId",
+  "page": "https://gateway.zibal.ir/start/{id}",
+  "confirm": {
+    "url": "https://gateway.zibal.ir/v1/verify",
+    "body": "{\"merchant\": \"{merchant}\", \"trackId\": \"{id}\"}",
+    "ok": "result",
+    "good": [
+      "100",
+      "201"
+    ],
+    "error": "message"
+  },
+  "amount": "amount",
+  "reference": "refNumber"
+}

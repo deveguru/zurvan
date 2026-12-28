@@ -4,7 +4,7 @@
 
 «آماده» یعنی آزمون سبز دارد، نه اینکه همهٔ امکانات کتابخانهٔ اصلی را دارد.
 
-از 114 مورد: **73 آماده**، 33 بخشی، 8 در نقشه.
+از 115 مورد: **73 آماده**، 35 بخشی، 7 در نقشه.
 
 ## هوش مصنوعی
 
@@ -34,7 +34,7 @@
 | express / fastapi | سرور و مسیر | `route`، `serve` | آماده |
 | requests / axios | درخواست وب | `Http` | آماده |
 | beautifulsoup | استخراج از صفحه | `Html`، `Page.read` | بخشی |
-| scrapy | خزیدن سایت | `Crawl` | آماده |
+| scrapy | خزیدن یک یا چند سایت، و گرفتن انبوه فایل | `Crawl`، `Fetch`، `Page.pictures` | آماده |
 | playwright | کنترل مرورگر |  | در نقشه |
 | duckduckgo-search | جستجوی وب | از راه لمورا | در نقشه |
 | jinja2 | قالب | `Template`، متن با `{}` | آماده |
@@ -51,7 +51,7 @@
 | internetarchive / waybackpy | آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها | `Archive`، `OldPage` | آماده |
 | validator.js | بررسی ایمیل و نشانی | `Check` | آماده |
 | nodemailer | ارسال ایمیل | `Mail.write`، `Mail.send` | آماده |
-| stripe / درگاه پرداخت | پرداخت | `ZarinPal`، `Stripe` | بخشی |
+| payment gateways | پرداخت با هر درگاه، از روی یک توصیف JSON | `Gateway`، `Webhook` | بخشی |
 | react | رابط کاربری | `App`، `El` (در خود مرورگر، با WebAssembly) | بخشی |
 
 ## داده
@@ -71,8 +71,9 @@
 | toml | TOML | `Toml` | آماده |
 | lxml | XML | `Xml` | بخشی |
 | openpyxl | اکسل | `Xlsx` | بخشی |
-| pypdf | PDF |  | در نقشه |
+| pypdf | ساختن PDF و خواندن متنش | `Pdf` (رمزدار و اسکن نه) | بخشی |
 | python-docx | Word | `Word` | بخشی |
+| python-pptx | پاورپوینت | `Slides` | بخشی |
 | protobuf | Protobuf | `Proto` (بدون فایل طرح) | بخشی |
 
 ## محاسبات

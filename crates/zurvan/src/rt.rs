@@ -20,6 +20,8 @@ use zurvan_core::{Page, View, ek, obj};
     pub floor: u64, pub native_floor: u64, pub stack: *const (), pub waker: Option<Waker>, bell: Option<Arc<Bell>>, pub op: Option<Box<dyn std::any::Any + Send>>,
     /// A database connection that belongs to this task, because a transaction is open or because the task has a thread of its own.
     pub db: Option<Box<dyn std::any::Any + Send>>,
+    /// Which limits of packages count right now (numbers in `IProg::limits`).
+    pub limits: Vec<u32>,
 }
 unsafe impl Send for Ctx {}
 impl Drop for Ctx { fn drop(&mut self) { self.stop.leave(self); } }
@@ -34,11 +36,21 @@ fn random() -> u64 { host::number() }
 
 impl Ctx {
     pub fn new(prog: &IProg, strs: *const u64, call: fn(&mut Ctx, u32, &[u64]) -> u64, engine: *const ()) -> Box<Ctx> {
-        let mut c = Box::new(Ctx { trap: 0, limit: 0.into(), poke: 0.into(), native: 0, sp: 0, parked: 0, go: [0; 7], entry: std::ptr::null(), result: 0, floor: 0, native_floor: 0, stack: std::ptr::null(), waker: None, bell: None, op: None, db: None, deep: false.into(), stop: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, help: HELP, real: HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
+        let mut c = Box::new(Ctx { trap: 0, limit: 0.into(), poke: 0.into(), native: 0, sp: 0, parked: 0, go: [0; 7], entry: std::ptr::null(), result: 0, floor: 0, native_floor: 0, stack: std::ptr::null(), waker: None, bell: None, op: None, db: None, limits: vec![], deep: false.into(), stop: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, help: HELP, real: HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
         c.limit = 0.into(); c
     }
     /// Frees everything of the last run, whatever state it stopped in.
-    pub fn reset(&mut self) { self.h.clear(); self.trap = 0; self.deep.set(false); self.msg.clear(); self.prov.iter_mut().for_each(|p| p.clear()); self.prov_stack.clear(); self.op = None; self.parked = 0 }
+    pub fn reset(&mut self) { self.h.clear(); self.trap = 0; self.deep.set(false); self.msg.clear(); self.prov.iter_mut().for_each(|p| p.clear()); self.prov_stack.clear(); self.limits.clear(); self.op = None; self.parked = 0 }
+    /// Whether a package that is working now may reach this host.
+    pub fn host_ok(&self, service: &str, host: &str) -> Result<(), String> {
+        let h = host.trim_end_matches('.').to_lowercase(); for i in &self.limits { let (s, l) = &self.prog().limits[*i as usize]; if s == service && !l.iter().any(|a| { let a = a.to_lowercase(); a == h || a.strip_prefix("*.").is_some_and(|d| h.strip_suffix(d).is_some_and(|r| r.ends_with('.'))) }) { return Err(format!("this package may use {service} only for {}, not for {host}", l.join(", "))) } } Ok(())
+    }
+    /// The same for a file. Links are followed first, so none leads out of the folder.
+    pub fn file_ok(&self, file: &str) -> Result<(), String> {
+        for i in &self.limits { let (s, l) = &self.prog().limits[*i as usize]; if s != "Fs" { continue }
+            let real = |p: &std::path::Path| -> Option<std::path::PathBuf> { let p = std::path::absolute(p).ok()?; if p.components().any(|c| c == std::path::Component::ParentDir) && !p.exists() { return None } let (mut have, mut rest) = (p.as_path(), vec![]); loop { if let Ok(r) = have.canonicalize() { return Some(rest.iter().rev().fold(r, |a, b| a.join(b))) } rest.push(have.file_name()?.to_os_string()); have = have.parent()? } };
+            let f = real(std::path::Path::new(file)); if !l.iter().any(|d| f.as_ref().is_some_and(|f| real(std::path::Path::new(d)).is_some_and(|d| f.starts_with(d)))) { return Err(format!("this package may use Fs only inside {}, not {file}", l.join(", "))) } } Ok(())
+    }
     /// Pieces of memory still in use.
     pub fn leaked(&self) -> i64 { self.h.live() }
     /// Calls may use `size` bytes of stack from here on; a part stays free for the built-in functions.
@@ -162,11 +174,12 @@ const MATH: &[(&str, F)] = math!["f64.sqrt" f64::sqrt, "f64.floor" f64::floor, "
 
 pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| { #[cfg(not(target_arch = "wasm32"))] { [BASE, MATH, crate::svc::TABLE, crate::net::TABLE, crate::live::TABLE, crate::task::TABLE, crate::native::TABLE, crate::os::TABLE, crate::page::TABLE].concat() } #[cfg(target_arch = "wasm32")] { let mut t = [BASE, MATH, crate::native::TABLE, crate::web::TABLE].concat(); let regex: &[&str] = if cfg!(feature = "patterns") { &[] } else { &["Regex.test", "Regex.first", "Regex.all", "Regex.replace", "Regex.split"] }; t.extend(AWAY.iter().chain(regex).map(|n| (*n, (|c: &mut Ctx, _: &[u64]| c.fail("this needs a computer, not a page")) as F))); t } });
 /// What only a computer has. The compiler in a page knows the names, the runtime of a page says that they do not work there.
-pub const AWAY: &[&str] = &["Tcp.open", "Tcp.secure", "Tcp.send", "Tcp.receive", "Tcp.close", "Http.send", "Ai.chat", "Db.run", "Db.change", "Db.kind", "serve", "live_", "Topic.join", "Topic.send", "spawn", "Task.wait", "Task.cancel", "race", "within", "channel", "Channel.send", "Channel.receive", "Channel.close", "Channel.select", "Os.mount", "Os.load_driver", "Os.network", "Os.power_off", "Os.restart"];
+pub const AWAY: &[&str] = &["Tcp.open", "Tcp.secure", "Tcp.send", "Tcp.receive", "Tcp.close", "Http.send", "Ai.chat", "Ai.live", "Db.run", "Db.change", "Db.kind", "serve", "live_", "Topic.join", "Topic.send", "spawn", "Task.wait", "Task.cancel", "race", "within", "channel", "Channel.send", "Channel.receive", "Channel.close", "Channel.select", "Os.mount", "Os.load_driver", "Os.network", "Os.power_off", "Os.restart"];
 const BASE: &[(&str, F)] = &[
     ("%provide", |c, a| { if c.prov.is_empty() { c.prov = vec![vec![]; c.prog().ops.len()] } for p in a.chunks(2) { c.prov[p[0] as usize].push(p[1]); c.prov_stack.push(p[0] as usize) } 0 }),
     ("%unprovide", |c, a| { // the newest `provide` block: its operations are the ones on top
         let n = a[0] as usize; let ops = c.prov_order(n); for o in ops { let v = c.prov[o].pop().unwrap(); c.release(v) } 0 }),
+    ("%limit", |c, a| { c.limits.push(a[0] as u32); 0 }), ("%unlimit", |c, _| { c.limits.pop(); 0 }),
     ("%service", |c, a| match c.prov.get(a[0] as usize).and_then(|p| p.last()) { Some(1) => { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("`{n}` was used, but this `provide` does not define it")) } Some(v) => *v, None => 0 }),
     ("%missing", |c, a| { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("nothing provides `{n}` here")) }),
     ("%concat", |c, a| { let mut s = std::mem::take(&mut c.scratch); s.clear(); for p in a.chunks(2) { c.show(&mut s, p[0], p[1] as u32, true) } let r = if s.len() > 1 << 16 { return c.str(&s) } else { c.str(&s) }; c.scratch = s; r }),
@@ -228,9 +241,9 @@ const BASE: &[(&str, F)] = &[
     ("Env.get", |c, a| match std::env::var(text(a[0])) { Ok(v) => { let s = c.str(&v); c.some(s, true) } Err(_) => 1 }), ("Env.args", |c, _| { let a = c.args.clone(); c.strs(a.into_iter()) }),
     ("Console.read_line", |c, _| { c.flush(); fn line() -> Option<String> { let mut s = String::new(); match std::io::stdin().read_line(&mut s) { Ok(n) if n > 0 => Some(s.trim_end_matches(['\n', '\r']).to_string()), _ => None } } fn give(c: &mut Ctx, l: Option<String>) -> u64 { match l { Some(l) => { let s = c.str(&l); c.some(s, true) } None => 1 } }
         #[cfg(target_arch = "wasm32")] { let l = line(); give(c, l) } #[cfg(not(target_arch = "wasm32"))] { c.away(line, give) } }),
-    ("Fs.read", |c, a| { let p = text(a[0]); let r = io(std::fs::read(p), p).and_then(|b| String::from_utf8(b).map_err(|_| format!("{p}: not a text file"))); c.res(r, |c, s| (c.str(&s), true)) }),
-    ("Fs.write", |c, a| { let p = text(a[0]); let r = io(std::fs::write(p, text(a[1])), p); c.res(r, |_, _| (0, false)) }), ("Fs.append", |c, a| { let p = text(a[0]); let r = io(std::fs::OpenOptions::new().append(true).create(true).open(p).and_then(|mut f| f.write_all(text(a[1]).as_bytes())), p); c.res(r, |_, _| (0, false)) }),
-    ("Fs.exists", |_, a| std::path::Path::new(text(a[0])).exists() as u64), ("Fs.remove", |c, a| { let p = text(a[0]); let r = io(std::fs::remove_file(p), p); c.res(r, |_, _| (0, false)) }), ("Fs.make_dir", |c, a| { let p = text(a[0]); let r = io(std::fs::create_dir_all(p), p); c.res(r, |_, _| (0, false)) }),
-    ("Fs.list", |c, a| { let p = text(a[0]); let r = io(std::fs::read_dir(p).and_then(|d| d.map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>()), p); c.res(r, |c, mut v| { v.sort(); (c.strs(v.into_iter()), true) }) }),
+    ("Fs.read", |c, a| { let p = text(a[0]); if let Err(e) = c.file_ok(p) { return c.bad(e) } let r = io(std::fs::read(p), p).and_then(|b| String::from_utf8(b).map_err(|_| format!("{p}: not a text file"))); c.res(r, |c, s| (c.str(&s), true)) }),
+    ("Fs.write", |c, a| { let p = text(a[0]); if let Err(e) = c.file_ok(p) { return c.bad(e) } let r = io(std::fs::write(p, text(a[1])), p); c.res(r, |_, _| (0, false)) }), ("Fs.append", |c, a| { let p = text(a[0]); if let Err(e) = c.file_ok(p) { return c.bad(e) } let r = io(std::fs::OpenOptions::new().append(true).create(true).open(p).and_then(|mut f| f.write_all(text(a[1]).as_bytes())), p); c.res(r, |_, _| (0, false)) }),
+    ("Fs.exists", |c, a| (c.file_ok(text(a[0])).is_ok() && std::path::Path::new(text(a[0])).exists()) as u64), ("Fs.remove", |c, a| { let p = text(a[0]); if let Err(e) = c.file_ok(p) { return c.bad(e) } let r = io(std::fs::remove_file(p), p); c.res(r, |_, _| (0, false)) }), ("Fs.make_dir", |c, a| { let p = text(a[0]); if let Err(e) = c.file_ok(p) { return c.bad(e) } let r = io(std::fs::create_dir_all(p), p); c.res(r, |_, _| (0, false)) }),
+    ("Fs.list", |c, a| { let p = text(a[0]); if let Err(e) = c.file_ok(p) { return c.bad(e) } let r = io(std::fs::read_dir(p).and_then(|d| d.map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned())).collect::<Result<Vec<_>, _>>()), p); c.res(r, |c, mut v| { v.sort(); (c.strs(v.into_iter()), true) }) }),
 ];
 impl Ctx { fn prov_order(&mut self, n: usize) -> Vec<usize> { self.prov_stack.split_off(self.prov_stack.len() - n) } }

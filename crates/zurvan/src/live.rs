@@ -29,11 +29,11 @@ impl Drop for Hold {
 
 /// Waits at a channel without a thread and without a task of the program.
 struct Ear(Notify); impl Sleeper for Ear { fn wake(self: Arc<Self>) { self.0.notify_one() } }
-struct Post { door: Option<Door>, ear: Arc<Ear>, w: Waker }
+pub struct Post { door: Option<Door>, ear: Arc<Ear>, w: Waker }
 impl Post {
-    fn new(id: i64) -> Post { let ear = Arc::new(Ear(Notify::new())); Post { door: task::door(id), w: Waker::new(ear.clone()), ear } }
+    pub fn new(id: i64) -> Post { let ear = Arc::new(Ear(Notify::new())); Post { door: task::door(id), w: Waker::new(ear.clone()), ear } }
     async fn next(&self) -> Option<String> { let d = self.door.as_ref()?; loop { match d.lock().unwrap().take(&self.w) { Ok(p) => return p.map(|p| match p { P::Str(_, b) => String::from_utf8_lossy(&b).into_owned(), _ => String::new() }), Err(()) => {} } self.ear.0.notified().await } }
-    async fn put(&self, s: String) -> bool { let Some(d) = &self.door else { return false }; let mut p = Some(P::Str(s.is_ascii() as u8, s.into_bytes())); loop { if let Some(r) = d.lock().unwrap().give(&mut p, &self.w) { return r } self.ear.0.notified().await } }
+    pub async fn put(&self, s: String) -> bool { let Some(d) = &self.door else { return false }; let mut p = Some(P::Str(s.is_ascii() as u8, s.into_bytes())); loop { if let Some(r) = d.lock().unwrap().give(&mut p, &self.w) { return r } self.ear.0.notified().await } }
 }
 impl Drop for Post { fn drop(&mut self) { if let Some(d) = &self.door { d.lock().unwrap().leave(self.w.id) } } }
 

@@ -82,6 +82,58 @@ def socks(c,f):
 P=server(socks); T='''fn main() fails needs { Tcp, Http } { let r = Redis.open("redis://:p%40ss@hidden.onion:6379") catch e { print(e.message); print(Http.get("http://hidden.onion/") catch e { print("no http"); "" }); return }; var r = r; print("{r.count("t", 1)?} {Http.get("http://hidden.onion/")?}"); let _ = Redis.open("redis://other.ir") catch e { print(e.message); r } }'''
 e,o=run(T,ZURVAN_PROXY=f'socks5h://127.0.0.1:{P}'); ok(e==0 and o.split('\n')[0]=='1 onion' and 'not reachable' in o and asked[0]==(3,'hidden.onion',6379) and all(a[0]==3 for a in asked),(o,asked))
 s=socket.socket(); s.bind(('127.0.0.1',0)); shut=s.getsockname()[1]; s.close(); e,o=run(T,ZURVAN_PROXY=f'socks5h://127.0.0.1:{shut}'); ok('the proxy' in o and 'no http' in o,o); e,o=run(T,ZURVAN_PROXY='http://x'); ok(e!=0 and 'ZURVAN_PROXY' in o,o)
+# a model that answers in pieces, and an agent that uses a tool on the way
+import http.server,json,time
+class Model(http.server.BaseHTTPRequestHandler):
+    def do_POST(s):
+        q=json.loads(s.rfile.read(int(s.headers['content-length']))); assert q['stream'] and s.headers['authorization']=='Bearer k'
+        if q['model']=='down': s.send_response(200); s.send_header('content-type','text/event-stream'); s.end_headers(); s.wfile.write(b'data: {"error":{"message":"overloaded"}}\n\n'); return
+        if q['model']=='whole': b=json.dumps({'choices':[{'message':{'role':'assistant','content':'in one'}}]}).encode(); s.send_response(200); s.send_header('content-type','application/json'); s.send_header('content-length',str(len(b))); s.end_headers(); s.wfile.write(b); return
+        s.send_response(200); s.send_header('content-type','text/event-stream'); s.end_headers(); d=lambda x:json.dumps({'choices':[{'delta':x}]},ensure_ascii=False)
+        if q.get('tools') and len(q['messages'])<4: L=[d({'role':'assistant','tool_calls':[{'index':0,'id':'c1','function':{'name':'price_of','arguments':''}}]}),d({'tool_calls':[{'index':0,'function':{'arguments':'{"name":'}}]}),d({'tool_calls':[{'index':0,'function':{'arguments':'"tea"}'}}]})]
+        else: L=[d({'content':x}) for x in ('سلام',' ','one ','two')]
+        raw=(''.join('data: '+x+'\n\n' for x in L)+': quiet\n\ndata: {"choices":[],"usage":{"total_tokens":9}}\n\ndata: [DONE]\n\n').encode()
+        for i in range(0,len(raw),11): s.wfile.write(raw[i:i+11]); s.wfile.flush(); time.sleep(.002)
+    def log_message(*a): pass
+A=http.server.ThreadingHTTPServer(('127.0.0.1',0),Model); threading.Thread(target=A.serve_forever,daemon=True).start()
+e,o=run('''/// Finds a price.
+tool fn price_of(name: str) -> i64 { if name == "tea" { 120 } else { 0 } }
+agent Seller { model: "m", system: "s", tools: [price_of], budget: 500 }
+fn main() fails needs { Ai } {
+    let w: Channel<str> = channel(1)
+    let t = spawn(|| { let a = Ai.ask_live("m", "hi", w) catch e { e.message }; w.close(); a })
+    var got: List<str> = []
+    while let Some(x) = w.receive() { got.push(x) }
+    print("{got} {t.wait()?}")
+    let v: Channel<str> = channel(100)
+    let r = Seller.live([AiMsg.user("price?")], v)?
+    print("{r.text} {r.steps} {r.tokens} {r.history[3].content ?? ""}")
+    print("{Ai.ask_live("whole", "x", v)?} | {Ai.ask_live("down", "x", v) catch e { e.message }}")
+}''',LEMURA_API_KEY='k',LEMURA_API_BASE=f'http://127.0.0.1:{A.server_address[1]}'); ok(e==0 and o.split('\n')==['["سلام", " ", "one ", "two"] سلام one two','سلام one two 2 18 120','in one | Lemura: overloaded'],o)
+# many pictures from many pages, once each
+class Site(http.server.BaseHTTPRequestHandler):
+    hits=[]
+    def do_GET(s):
+        Site.hits.append(s.path); pic=lambda n:b'\xff\xd8\xff'+n*50
+        if s.path=='/robots.txt': k,b='text/plain',b'User-agent: *\nDisallow: /no'
+        elif s.path.endswith('.jpg'): k,b='image/jpeg; x=1',pic(s.path[-5:-4].encode())
+        elif s.path=='/big.png': k,b='image/png',b'x'*5000
+        else: k,b='text/html; charset=utf-8','<title>صفحه</title><a href="/p2">2</a><a href="/no">x</a><img src="data:x" data-src="/a.jpg"><img srcset="/s.jpg 100w, /b.jpg 900w" src="/s.jpg"><img src="/copy/a.jpg"><img src="/big.png"><img src="/p2">'.encode()
+        s.send_response(200); s.send_header('content-type',k); s.send_header('content-length',str(len(b))); s.end_headers(); s.wfile.write(b)
+    def log_message(*a): pass
+W=http.server.ThreadingHTTPServer(('127.0.0.1',0),Site); threading.Thread(target=W.serve_forever,daemon=True).start(); U=f'http://127.0.0.1:{W.server_address[1]}'
+e,o=run('''fn main() fails needs { Http, Fs, Clock, Env } {
+    let u = Env.args()[0]
+    let d = Env.args()[1]
+    let h = Crawl.sites([u, "{u}/p2", "http://127.0.0.1:1/"], CrawlPlan { start: "", most: 5, wait_ms: 1, robot: "zurvan" }, 4)
+    print("{h.pages.map(|p| p.title)} {h.lost}")
+    let pics = Page.pictures(Http.get(u)?, u)
+    print(pics.map(|p| p.replace(u, "")))
+    let plan = FetchPlan { folder: "{d}/pics", at_once: 4, most_bytes: 1000, kinds: ["image/"] }
+    let a = Fetch.files(pics.concat(pics), plan, [])?
+    for f in a { print("{f.url.replace(u, "")} {f.bytes} {f.same} {f.note}") }
+    print("{Fetch.files(pics, plan, a)?.filter(|f| !f.file.is_empty()).len()} {Fs.list("{d}/pics")?.len()}")
+}''',U,D.replace('\\','/')); ok(e==0 and [l.rstrip() for l in o.split('\n')]==['["صفحه", "صفحه"] ["http://127.0.0.1:1/"]','["/a.jpg", "/b.jpg", "/copy/a.jpg", "/big.png", "/p2"]','/a.jpg 53 false','/b.jpg 53 false','/copy/a.jpg 53 true','/big.png 0 false 5000 bytes are too many','/p2 0 false this is `text/html`','3 2'],o); ok(Site.hits.count('/a.jpg')==1 and '/no' not in Site.hits,Site.hits)
 # files that others must be able to read
 e,o=run("""fn main() fails needs { Fs } { let d = Env.args()[0]
     var p = Picture.of(5, 3); p.put(1, 2, [10, 20, 30, 255]); p.put(4, 0, [200, 0, 9, 128]); Fs.write_bytes("{d}/p.png", p.png())?
@@ -96,4 +148,14 @@ except ImportError: print('(Pillow is not here: pictures were not compared)')
 import zipfile,xml.dom.minidom; z=zipfile.ZipFile(D+'/w.docx'); ok(z.testzip() is None and all(xml.dom.minidom.parseString(z.read(x)) for x in z.namelist()) and 'یک &amp; دو' in z.read('word/document.xml').decode(),'Word for others')
 try: import docx; d=docx.Document(D+'/w.docx'); ok([p.text for p in d.paragraphs][:2]==['گزارش','یک & دو'] and d.tables[0].cell(1,1).text=='d','python-docx reads it')
 except ImportError: pass
+# a PDF with letters that join; the font comes from this computer
+import glob; T=[f for f in ['C:/Windows/Fonts/tahoma.ttf',*glob.glob('/usr/share/fonts/**/DejaVuSans.ttf',recursive=True)] if os.path.exists(f)]
+if T:
+    e,o=run("""fn main() fails needs { Fs, Env } {
+    let d = Pdf.write([WordTitle(1, "گزارش (۱۴۰۵)"), WordText("سلام دنیا، ۱۲۰٬۰۰۰ تومان برای Linux و Windows."), WordTable([["نام", "قیمت"], ["چای", "120"]]), WordText("word ".repeat(900))], Fs.read_bytes(Env.args()[0])?, PdfPlan { title: "گزارش", right: true, size: 12.0, margin: 50.0 })?
+    Fs.write_bytes("{Env.args()[1]}/a.pdf", d)?
+    let p = Pdf.text(d, 99999999)?
+    print("{p.len()}|{" ".join(p[0].lines().slice(0, 4)).slice(0, 90)}") }""",T[0],D.replace('\\','/')); ok(e==0 and o.startswith('2|گزارش (۱۴۰۵) سلام دنیا، ۱۲۰٬۰۰۰ تومان برای Linux و Windows. نام قیمت چای 120'),o)
+    try: import pypdf; r=pypdf.PdfReader(D+'/a.pdf'); ok(len(r.pages)==2 and 'سلام دنیا' in r.pages[0].extract_text() and r.metadata.title=='گزارش','pypdf reads it')
+    except ImportError: pass
 print(n,'checks of protocols and files passed')

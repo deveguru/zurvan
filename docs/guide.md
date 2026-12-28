@@ -138,7 +138,7 @@ The page reads the first with `new EventSource("/clock")` and talks to the secon
 
 `zurvan add https://example.com/shop.zpack`, or a folder, or a name from the signed list. Its names are used as `Shop.price(...)`, `Shop.Item { ... }` and `Shop.Size.Large(3)`. `zurvan packages` shows what each one may touch.
 
-To write one, put `{"name": "ali/shop", "version": "1.0.0"}` into `zurvan.json` and `pub` before what others may use; `zurvan pack` makes the file. A `pub closed struct Money { amount: i64 }` can be held by everybody but only made and opened by the package. What needs `Http`, `Fs`, `Db` or another service must be allowed: `zurvan add ali/shop --allow Http`.
+To write one, put `{"name": "ali/shop", "version": "1.0.0"}` into `zurvan.json` and `pub` before what others may use; `zurvan pack` makes the file. A `pub closed struct Money { amount: i64 }` can be held by everybody but only made and opened by the package. What needs `Http`, `Fs`, `Db` or another service must be allowed: `zurvan add ali/shop --allow Http`, or only a part of it: `--allow Http:api.example.com,Fs:data`.
 
 ## Shared hosting
 

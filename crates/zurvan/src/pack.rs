@@ -15,7 +15,11 @@ pub fn alias(name: &str) -> Option<String> {
 /// What stands in front of a declaration.
 #[derive(Clone, Copy, Default, Debug)] pub struct Mark { pub open: bool, pub closed: bool }
 /// What the checker has to know about packages.
-#[derive(Default)] pub struct Rules { /** which package a file belongs to */ pub home: HashMap<u32, String>, /** types that only their package makes and opens */ pub closed: HashSet<String>, /** methods without `pub` */ pub hidden: HashSet<String> }
+#[derive(Default)] pub struct Rules { /** which package a file belongs to */ pub home: HashMap<u32, String>, /** types that only their package makes and opens */ pub closed: HashSet<String>, /** methods without `pub` */ pub hidden: HashSet<String>, /** services that a package may use only in part, with their number in the program */ pub limits: HashMap<String, Vec<(String, u32)>> }
+/// `Http:api.example.com` allows one host; `Http` all of them.
+pub fn may(allow: &[String], service: &str) -> bool { allow.iter().any(|a| a.split(':').next() == Some(service)) }
+/// The hosts or folders of a service, when it is not allowed as a whole.
+pub fn narrow(allow: &[String], service: &str) -> Option<Vec<String>> { if allow.iter().any(|a| a == service) { return None } let l: Vec<String> = allow.iter().filter_map(|a| a.strip_prefix(service)?.strip_prefix(':').map(String::from)).collect(); if l.is_empty() { None } else { Some(l) } }
 pub fn home_of(name: &str) -> &str { name.split_once('.').map_or("", |x| x.0) }
 
 /// The names a package or the project declares, true: with `pub`.

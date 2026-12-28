@@ -382,7 +382,8 @@ fn Docs.search(question: str, count: i64) -> List<DocHit> fails needs { Db } {
 }
 
 // ---- AI. `chat` takes and gives JSON in the OpenAI format; without `provide` it goes to Lemura (key in LEMURA_API_KEY).
-service Ai { fn chat(request: str) -> str fails }
+/// `live` puts the words into a channel as they come, and gives the whole answer at the end.
+service Ai { fn chat(request: str) -> str fails  fn live(request: str, words: Channel<str>) -> str fails }
 struct Tool { name: str, about: str, schema: str, call: fn(str) -> Result<str, Error> }
 struct AiFn_ { name: str, arguments: str }
 struct AiCall_ { id: str, type: str, function: AiFn_ }
@@ -398,14 +399,21 @@ fn Ai.ask(model: str, question: str) -> str fails needs { Ai } {
     let first = r.choices.first() ?? fail "the model gave no answer"
     first.message.content ?? ""
 }
-fn agent_run_(name: str, model: str, system: str, tools: List<Tool>, budget: i64, steps: i64, talk: List<AiMsg>) -> AgentResult fails needs { Ai } {
+/// Asks a model and hands over the words as they come, for example to `Response.events`.
+fn Ai.ask_live(model: str, question: str, words: Channel<str>) -> str fails needs { Ai } {
+    let r: AiAnswer_ = Json.decode(Ai.live("\{\"model\":{Json.encode(model)},\"messages\":{Json.encode([AiMsg.user(question)])}\}", words)?)?
+    let first = r.choices.first() ?? fail "the model gave no answer"
+    first.message.content ?? ""
+}
+fn agent_run_(name: str, model: str, system: str, tools: List<Tool>, budget: i64, steps: i64, talk: List<AiMsg>, words: Channel<str>?) -> AgentResult fails needs { Ai } {
     var history = [AiMsg.system(system)].concat(talk)
     let list = ",".join(tools.map(|t| "\{\"type\":\"function\",\"function\":\{\"name\":{Json.encode(t.name)},\"description\":{Json.encode(t.about)},\"parameters\":{t.schema}\}\}"))
     let extra = if tools.is_empty() { "" } else { ",\"tools\":[{list}]" }
     var tokens = 0
     for step in 1..=steps {
         if tokens >= budget { fail "agent {name}: the budget of {budget} tokens is used up" }
-        let r: AiAnswer_ = Json.decode(Ai.chat("\{\"model\":{Json.encode(model)},\"messages\":{Json.encode(history)},\"max_tokens\":{budget - tokens}{extra}\}")?)?
+        let ask = "\{\"model\":{Json.encode(model)},\"messages\":{Json.encode(history)},\"max_tokens\":{budget - tokens}{extra}\}"
+        let r: AiAnswer_ = Json.decode(match words { Some(w) => Ai.live(ask, w)?, None => Ai.chat(ask)? })?
         let first = r.choices.first() ?? fail "agent {name}: the model gave no answer"
         tokens += match r.usage { Some(u) => u.total_tokens, None => div_ceil(Json.encode(history).len(), 3) }
         history.push(first.message)

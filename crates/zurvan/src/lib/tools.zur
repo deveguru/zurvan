@@ -205,7 +205,7 @@ fn Archive.near(url: str, day: str) -> OldPage? fails needs { Http } {
     let d = Data.of_json(Archive.get_("https://archive.org/wayback/available?url={Url.encode(url)}&timestamp={Url.encode(day)}")?)?
     let s = |k: str| match d.at("archived_snapshots.closest.{k}") { Some(v) => v.text() ?? "", None => "" }
     if s("url").is_empty() { return Ok(None) }
-    Ok(Some(OldPage { time: Archive.time_(s("timestamp")), url: s("url").replace("http://", "https://"), original: url, status: s("status") }))
+    Ok(Some(OldPage { time: Archive.time_(s("timestamp")), url: Regex.replace("^http://", s("url"), "https://"), original: url, status: s("status") }))
 }
 /// The text of an old copy as it was, without the bar that the archive adds.
 fn OldPage.read(self) -> str fails needs { Http } { Archive.get_(Regex.replace(r"^(https://web\.archive\.org/web/\d+)/", self.url, "$\{1\}id_/"))? }

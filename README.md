@@ -1,14 +1,27 @@
-<p align="center"><img src="docs/assets/banner.svg" alt="Zurvan: one language for agents, the web, data and games" width="100%"></p>
+<p align="center"><a href="https://zurvan.guru"><img src="docs/assets/hero.svg" alt="Zurvan. One language runs through everything you build." width="100%"></a></p>
 
 <p align="center">
-<a href="https://github.com/deveguru/zurvan/actions/workflows/ci.yml"><img src="https://github.com/deveguru/zurvan/actions/workflows/ci.yml/badge.svg" alt="checks"></a>
-<a href="https://github.com/deveguru/zurvan/releases/latest"><img src="https://img.shields.io/github/v/release/deveguru/zurvan?color=2dd4bf&label=release" alt="newest release"></a>
-<img src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20browser-fb923c" alt="Linux, Windows, browser">
+<a href="https://zurvan.guru/workshop"><img src="https://img.shields.io/badge/run_it_now-in_your_browser-f2bd4b?style=for-the-badge&labelColor=15062b" alt="Run it now in your browser"></a>
+<a href="https://github.com/deveguru/zurvan/releases/latest"><img src="https://img.shields.io/github/v/release/deveguru/zurvan?style=for-the-badge&color=7a56b8&labelColor=15062b&label=release" alt="newest release"></a>
+<a href="https://github.com/deveguru/zurvan/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/deveguru/zurvan/ci.yml?branch=main&style=for-the-badge&labelColor=15062b&label=checks" alt="checks"></a>
+<img src="https://img.shields.io/badge/linux_·_windows_·_browser-15062b?style=for-the-badge" alt="Linux, Windows, browser">
 </p>
 
-<p align="center"><b>English</b> · <a href="README.fa.md">فارسی</a> · <a href="docs/guide.md">The language in one page</a> · <a href="docs/libraries.md">Libraries</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><b>English</b> · <a href="README.fa.md">فارسی</a> · <a href="https://zurvan.guru">Site</a> · <a href="docs/guide.md">The language in one page</a> · <a href="docs/libraries.md">Libraries</a> · <a href="CHANGELOG.md">What is new</a> · <a href="docs/ROADMAP.md">Roadmap</a></p>
 
-Zurvan is a programming language with agents, web routes, SQL and tests built in. It checks your program like Rust does, reads almost like Python, and turns it into **one file** that runs on a Linux server, on Windows, on old shared hosting without a terminal, or in the browser.
+**Zurvan checks your program like Rust, reads almost like Python, and hands you one file.** That file runs on a Linux server, on Windows, on old shared hosting without a terminal, or in the browser. Agents, web routes, SQL and tests are words of the language, and the compiler is its own, from the first letter to the machine code.
+
+| 0.76× | 2.2 ms | 73 + 33 | 1 |
+|:-:|:-:|:-:|:-:|
+| the time of Rust, mean of 8 small tests | from start to work, on Linux | libraries ready, and in part | file to run, nothing to install |
+
+<img src="docs/assets/h-1.svg" alt="1. Try it in your browser" height="46">
+
+The whole compiler works inside a web page, 0.5 MB packed. Change the code, press Run, and your own browser turns it into WebAssembly: an agent, a web service, a neural network that learns while you watch, a game, a scene in space. No server takes part.
+
+<p align="center"><a href="https://zurvan.guru/workshop"><img src="docs/assets/workshop.webp" alt="The workshop of zurvan.guru: code on the left, a scene in space made by it on the right" width="92%"></a></p>
+
+<img src="docs/assets/h-2.svg" alt="2. A whole service" height="46">
 
 ```zur
 struct Product { name: str, price: i64 }
@@ -26,19 +39,35 @@ agent Seller { model: "gpt-5-mini", system: "You sell tea.", tools: [price_of], 
 route POST "/ask" (body: Question) -> str fails needs { Db, Ai } { Seller.run(body.text)? }
 ```
 
-That is a web service with a database, an AI agent, a tool the agent may use, and a limit on what it may spend. The compiler knows that `/ask` touches the database and the AI, because the signature says so.
+A database, an AI agent, a tool it may use, a limit it cannot cross, and a web address. The signature says that `/ask` touches the database and the AI; in a test, `provide` swaps either of them.
 
-## Why
+```console
+$ curl -d '{"text":"How much is tea?"}' http://127.0.0.1:8080/ask
+One pack of tea is 120,000 toman.
+$ curl -d '{"txt":"oops"}' http://127.0.0.1:8080/ask
+{"error":"text: missing"}
+```
 
-- **It tells you before it breaks.** A forgotten error, a missing case, a value that may not be there: none of them compile.
-- **No garbage collector, no lifetimes.** Values are independent. Memory is freed the moment nobody needs it, and you never write a word about it.
-- **You see what a function touches.** `needs { Db, Http }` is part of the signature. In a test, `provide` swaps any of them.
-- **Tests that look for the mistake themselves.** Give a test parameters, and it runs with a hundred inputs and shows you the smallest one that fails.
-- **Messages for people and for coding agents.** Every mistake says what, where and how to fix it, also as JSON.
+<img src="docs/assets/h-3.svg" alt="3. It asks before your users do" height="46">
 
-## Its own compiler
+<p align="center"><img src="docs/assets/terminal.svg" alt="zurvan check finds a forgotten case, zurvan test finds the smallest input that fails, zurvan build makes one file" width="100%"></p>
 
-Since version 0.5 every step from text to machine code is our own: no LLVM, no linker, no C compiler on your computer.
+| | |
+|---|---|
+| **Forgotten cases and errors** | do not compile: every `match` is complete, every error is passed on, handled or replaced |
+| **Memory** | no garbage collector, no lifetimes to write; values are independent and freed at once |
+| **Effects** | `needs { Db, Http }` is part of the signature, and the compiler checks it |
+| **Numbers** | never change silently; what does not fit stops the program |
+| **Tests with rules** | run with a hundred inputs and show the smallest one that fails |
+| **Two engines** | random programs must give the same answer, message and memory on both: more than 100,000 so far |
+
+<img src="docs/assets/h-4.svg" alt="4. How fast" height="46">
+
+<p align="center"><img src="docs/assets/speed.svg" alt="Eight small tests in milliseconds: fib 66, 127 and 226; sieve 19, 70, 128; words 56, 89, 38; trees 93, 306, 84; hash 54, 46, 50; nbody 19, 12, 27; matmul 20, 14, 100; queens 18, 11, 20 for Zurvan, Rust and Node" width="100%"></p>
+
+On average (geometric mean) Zurvan needs **0.76 times** the time of Rust and Node 1.37 times. Read that with care: these are small programs, without start-up, on one Windows PC. Zurvan wins where memory and maps matter, and is up to 1.6 times slower where only numbers count. Closing that gap is what we work on now. Run them yourself: `python bench/run.py`.
+
+<details><summary><b>How the compiler works</b></summary>
 
 ```
 text ─ parse ─ check ─ register code ─ optimizer ─┬─ x86-64 machine code   Linux and Windows, same bytes
@@ -46,92 +75,72 @@ text ─ parse ─ check ─ register code ─ optimizer ─┬─ x86-64 machin
                                                   └─ reference engine      the judge in every test
 ```
 
-The optimizer puts functions and closures in place, removes objects that never leave a function, moves work out of loops, drops reference counting that changes nothing, and lets simple number loops work on several elements at once. `zurvan show FILE FUNCTION` prints what it made.
+No LLVM, no linker, no C compiler on your computer. The optimizer puts functions and closures in place, removes objects that never leave a function, moves work out of loops, drops counting that changes nothing, and lets simple number loops work on several elements at once. `zurvan show FILE FUNCTION` prints what it made.
+</details>
 
-**How we know it is right:** random programs run on the reference engine and as machine code, and results, messages, printed lines and freed memory must be the same. The same programs also run as WebAssembly.
-
-### Speed
-
-Time of the work itself, without starting the program; the fastest of several runs on an Intel i5-14600K under Windows 10. Rust is compiled with `-O`.
-
-| Test | What it does | Rust | Zurvan | Node |
-|---|---|---:|---:|---:|
-| `fib` | recursive calls | 127 ms | **66 ms** | 226 ms |
-| `sieve` | a list of 5 million flags | 70 ms | **19 ms** | 128 ms |
-| `words` | 1 million map updates with text keys | 89 ms | **56 ms** | 38 ms |
-| `trees` | 60 trees of 131,071 nodes | 306 ms | **93 ms** | 84 ms |
-| `hash` | 60 MB through a byte hash | 46 ms | **54 ms** | 50 ms |
-| `nbody` | five bodies, 500,000 steps | 12 ms | **19 ms** | 27 ms |
-| `matmul` | four 300×300 matrix products | 14 ms | **20 ms** | 100 ms |
-| `queens` | 11 queens | 11 ms | **18 ms** | 20 ms |
-
-On these eight tests Zurvan needs on average (geometric mean) **0.76 times** the time of Rust; Node needs 1.37 times. Read that with care: these are small programs. Zurvan wins where memory or text maps matter (Rust uses the slower memory manager of Windows here, and a safer but slower hash), and loses up to 1.6 times in pure number work. Run them yourself: `python bench/run.py`.
-
-A built program is up in **2.2 ms** on Linux (an empty Rust program: 1.0, Node: 30), measured on GitHub's servers.
-
-## In the browser
-
-`zurvan build app --target web -o out` makes a page. State goes in, a new state comes out:
-
-```zur
-fn view(n: i64) -> El { El.of("p").say("{n} ").add(El.of("button").on("click", "more").say("+")) }
-fn change(n: i64, e: Event) -> i64 { if e.id == "more" { n + 1 } else { n } }
-fn main() { App.run(0, view, change) }
-```
-
-The same way there are flat games (`Stage`) and scenes in space (`Three`, shown with [three.js](https://threejs.org)):
-
-<p align="center"><img src="docs/assets/orbit.png" alt="A scene in space made with Zurvan: three planets around a sun, above a land made of noise" width="80%"></p>
-
-## Libraries, all inside
-
-Nothing to install, and only what you use goes into your program.
+<img src="docs/assets/h-5.svg" alt="5. What is inside" height="46">
 
 | | |
 |---|---|
-| **Agents and AI** | agents with tools and budgets, workflows that survive a restart, RAG with sources, OpenAI and Anthropic formats, [Lemura](https://lemura.ir) by default |
-| **Web** | routes, pages, forms, sessions, JWT, uploads, static files, safe headers, CSRF, SEO, languages, sitemaps, feeds, installable apps |
-| **Data** | SQLite, MySQL, migrations, a job queue that loses nothing, tables, CSV, JSON, YAML, TOML, XML, Excel, zip, QR codes |
-| **Machine learning** | neural networks, forests, boosting, linear and logistic models, k-means, naive Bayes, PCA, and the marks to judge them |
-| **Science** | matrices, eigenvalues, Fourier, roots, integrals, minimum, differential equations, distributions, hypothesis tests |
-| **Games and space** | 2D physics, path finding, noise, vectors, turns, meshes with OBJ and STL, canvas, three.js |
-| **Text and time** | patterns, Markdown, templates, diff, fuzzy search, Persian, dates, the Persian calendar, cron |
+| **Agents and AI** | tools, token budgets, workflows that survive a restart, answers from your documents with sources, MCP ⁿ, speech ⁿ, OpenAI and Anthropic formats, [Lemura](https://lemura.ir) by default |
+| **Web** | routes, forms, sessions, JWT, uploads, safe headers, SEO, live events and WebSockets ⁿ, mail ⁿ, ZarinPal and Stripe ⁿ |
+| **Data** | SQLite, MySQL, Redis ⁿ, migrations, a job queue that loses nothing, CSV, JSON, YAML, TOML, XML, Excel, Word ⁿ, Protobuf ⁿ, QR |
+| **Learning and science** | neural networks, forests, boosting, clusters, matrices, Fourier, equations, formulas ⁿ, statistics, charts ⁿ |
+| **Screen and space** | apps, 2D games, physics, path finding, noise, meshes, [three.js](https://threejs.org), pictures ⁿ |
+| **At the same time** | tens of thousands of light tasks ⁿ, channels, `select`, deadlines, supervision |
+| **Freedom** | the Internet Archive ⁿ, and every connection through Tor with one setting ⁿ |
 
-[The full list](docs/libraries.md) also says honestly what is only partly there and what is missing.
+ⁿ in the next version; it is on `main` already. [The full list](docs/libraries.md) of 114 well-known libraries also says what is only partly there and what is missing.
 
-## Start
+**Packages** ⁿ have a name space of their own and only the powers you allow. A new version that suddenly wants the network does not build:
 
-Take the program for your system from [the newest release](https://github.com/deveguru/zurvan/releases/latest). It is one file.
+```console
+$ zurvan add sara/nice-date
+error: nothing was added, because it asks for more than is allowed
 
+sara/nice-date 1.1.0 (was 1.0.0)
+  ASKS FOR Http     news  (lib/b.zur:1:29)
+
+  help: if that is right: zurvan add sara/nice-date --allow Http
 ```
-zurvan new hello
+
+<img src="docs/assets/h-6.svg" alt="6. Begin" height="46">
+
+```sh
+# Linux
+curl -L -o zurvan https://github.com/deveguru/zurvan/releases/latest/download/zurvan-linux-x64 && chmod +x zurvan
+```
+```powershell
+# Windows
+curl.exe -L -o zurvan.exe https://github.com/deveguru/zurvan/releases/latest/download/zurvan-windows-x64.exe
+```
+```sh
+zurvan new hello                                       # a project with its first test
 zurvan run hello
 zurvan test hello
-zurvan build hello -o hello-server --target linux
-zurvan deploy hello --to myhost
-zurvan update
+zurvan build hello -o hello-server --target linux      # one file, also from Windows
+zurvan build game --target web -o out                  # a page
+zurvan deploy hello --to myhost                        # cPanel, without a terminal
+zurvan update                                          # signed
 ```
 
-Then look at the examples:
+For a coding agent: *“Read https://raw.githubusercontent.com/deveguru/zurvan/main/docs/guide.md and write a notes service in Zurvan, with tests.”* All mistakes also come as JSON: `zurvan check --json`.
 
-| | |
+| Look at | |
 |---|---|
-| [`examples/shop.zur`](examples/shop.zur) | a service with database, search and an AI seller |
+| [`examples/shop.zur`](examples/shop.zur) | a service with a database, search and an AI seller |
 | [`examples/learn.zur`](examples/learn.zur) | a neural network and a forest learn to tell flowers apart |
-| [`examples/todo`](examples/todo/main.zur) | an app in the browser that keeps its data |
-| [`examples/pong`](examples/pong/main.zur) | a small game |
-| [`examples/orbit`](examples/orbit/main.zur) | a scene in space |
+| [`examples/todo`](examples/todo/main.zur) · [`pong`](examples/pong/main.zur) · [`orbit`](examples/orbit/main.zur) | an app, a game and a scene in space |
+| [`examples/tour`](examples/tour) | the fourteen samples of the workshop |
 
-## Where it stands
+<img src="docs/assets/h-7.svg" alt="7. Where it stands" height="46">
 
-Version 0.5 is experimental. It works and it is tested hard, but it is young: the language may still change, nobody outside has reviewed its security, and it is too early for a customer's site. Not there yet: PostgreSQL, WebSocket, tasks in the ten thousands, packages from others, ARM machine code (there the slower reference engine runs), an editor server. [The roadmap](docs/ROADMAP.md) says what comes when.
+> [!WARNING]
+> Zurvan is young. The language may still change, nobody outside has reviewed its security, and it is too early for a customer's shop.
 
-The goal behind it is **Zurvan OS**: a system for servers first, then for everyone, with this language as its base. A first image already boots, see [`os/`](os).
+**Not there yet:** PostgreSQL, machine code for ARM (there the slower reference engine runs), an editor server, phones and Mac. [The roadmap](docs/ROADMAP.md) says what comes when. The goal behind it is **Zurvan OS**, for servers first and then for everyone, with this language as its base; a first image [already boots](os).
 
-## Take part
+[CONTRIBUTING.md](CONTRIBUTING.md) shows how the compiler is built and what a change needs. Security problems go [this way](SECURITY.md).
 
-[CONTRIBUTING.md](CONTRIBUTING.md) shows how the compiler is built and what a change needs. Problems and ideas are welcome in the issues; security problems go [this way](SECURITY.md).
-
-Made by **Guru DragonBlood** · [zurvan.guru](https://zurvan.guru)
-
-*Zurvan is the old Persian name for time without end.*
+<p align="center"><img src="docs/assets/wall.svg" alt="" width="100%"></p>
+<p align="center">Made by <b>Guru DragonBlood</b> · <a href="https://zurvan.guru">zurvan.guru</a><br><i>Zurvan is the old Persian name for time without end.</i></p>

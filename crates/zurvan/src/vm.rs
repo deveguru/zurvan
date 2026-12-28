@@ -38,6 +38,7 @@ pub fn call(c: &mut Ctx, f: u32, args: &[u64]) -> u64 {
                 I::Len(d, x) => g!(d) = rt::items(g!(x)).len() as u64, I::AtPut(x, i, v) => { let (i, v) = (g!(i) as usize, g!(v)); let l = rt::items(g!(x)); unsafe { *(l.as_ptr().add(i) as *mut u64) = v } }
                 I::At(d, x, i, s) => { let l = rt::items(g!(x)); let i = g!(i); if i >= l.len() as u64 { c.site = *s; return out_of_range(c, i, l.len()) } g!(d) = l[i as usize] }
                 I::Out(i, v) => c.out[*i as usize] = g!(v), I::In(d, i) => g!(d) = c.out[*i as usize],
+                I::Poll => if c.cancelled() { return c.fail("cancelled") }
                 I::Jmp(t) => { b = *t as usize; continue 'run } I::Br(x, y, n) => { b = if g!(x) != 0 { *y } else { *n } as usize; continue 'run } I::Ret(v) => return g!(v),
             }
         }

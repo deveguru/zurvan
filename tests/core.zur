@@ -249,6 +249,14 @@ test "the fastest wins and slow work is given up" needs { Clock } {
     supervise(5, || { let _ = runs.send(1); if Clock.now_ms() % 2 == 0 { panic("odd luck") } }) catch e { print(e) }
     assert runs.receive() == Some(1)
 }
+test "a loop that never ends can be stopped" {
+    let done: Channel<i64> = channel(1)
+    let t = spawn(|| { var n = 0; while true { n = (n + 1) % 1000 }; n })
+    assert within(50, || { var n = 0; while true { n = (n + 1) % 7 }; n }) == None
+    t.cancel()
+    let why = t.wait() catch e { assert e.message.starts_with("cancelled"); -1 }
+    assert why == -1 && done.send(1)
+}
 test "no message is lost" {
     let jobs: Channel<i64> = channel(4)
     let urgent: Channel<i64> = channel(4)

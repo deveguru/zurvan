@@ -10,10 +10,10 @@ extern "C" fn h_rt(c: *mut Ctx, f: u64, a: *const u64, n: u64, s: u64) -> u64 { 
 extern "C" fn h_new(c: *mut Ctx, tag: u64, mask: u64, a: *const u64, n: u64) -> u64 { let a = if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(a, n as usize) } }; unsafe { &mut *c }.rec(tag as u32, mask, a) }
 extern "C" fn h_drop(c: *mut Ctx, v: u64) { unsafe { &mut *c }.release(v) }
 extern "C" fn h_uniq(c: *mut Ctx, v: u64) -> u64 { unsafe { &mut *c }.uniq(v) }
-/// why: 0 range of a list, 1 arithmetic, 2 conversion, 3 stack used up
+/// why: 0 range of a list, 1 arithmetic, 2 conversion, 3 stack used up, 4 cancelled
 extern "C" fn h_trap(c: *mut Ctx, why: u64, x: u64, y: u64, k: u64, s: u64) {
-    let c = unsafe { &mut *c }; if why != 3 { c.site = s as u32 } let nk = |k: u64| if k == 8 { NK::F } else { NK::I(IK::ALL[k as usize].0) };
-    match why { 0 => { vm::out_of_range(c, x, y as usize); } 1 => { let ops = [Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Rem]; let m = vm::arith(ops[(k >> 8) as usize], nk(k & 255), x, y).err().unwrap_or("arithmetic error".into()); c.fail(m); } 2 => { let m = vm::conv(nk(k >> 8), nk(k & 255), x).err().unwrap_or("conversion error".into()); c.fail(m); } _ => { c.fail(TOO_DEEP); } }
+    let c = unsafe { &mut *c }; if why < 3 { c.site = s as u32 } let nk = |k: u64| if k == 8 { NK::F } else { NK::I(IK::ALL[k as usize].0) };
+    match why { 0 => { vm::out_of_range(c, x, y as usize); } 1 => { let ops = [Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Rem]; let m = vm::arith(ops[(k >> 8) as usize], nk(k & 255), x, y).err().unwrap_or("arithmetic error".into()); c.fail(m); } 2 => { let m = vm::conv(nk(k >> 8), nk(k & 255), x).err().unwrap_or("conversion error".into()); c.fail(m); } 3 => { c.fail(TOO_DEEP); } _ => { c.fail("cancelled"); } }
 }
 fn kn(k: NK) -> i64 { match k { NK::F => 8, NK::I(k) => IK::ALL.iter().position(|x| x.0 == k).unwrap() as i64 } }
 
@@ -105,6 +105,7 @@ fn build(m: &mut JITModule, func: &mut ir::Function, fc: &mut FunctionBuilderCon
                 I::At(d, x, i, st) => { let (v, i) = (g!(x), g!(i)); let n = b.ins().load(I64, mf, v, O_B); let c = b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, n); trap!(c, 0, i, n, 0, st); let p = b.ins().load(I64, mf, v, O_A); let o = b.ins().ishl_imm_s(i, 3); let a = b.ins().iadd(p, o); s!(d, b.ins().load(I64, mf, a, 0)) }
                 I::AtPut(x, i, v) => { let (x, i, v) = (g!(x), g!(i), g!(v)); let p = b.ins().load(I64, mf, x, O_A); let o = b.ins().ishl_imm_s(i, 3); let a = b.ins().iadd(p, o); b.ins().store(mf, v, a, 0); }
                 I::Out(i, v) => { let v = g!(v); b.ins().store(mf, v, ctx, C_OUT + 8 * *i as i32); } I::In(d, i) => s!(d, b.ins().load(I64, mf, ctx, C_OUT + 8 * *i as i32)),
+                I::Poll => { let p = b.ins().load(I64, mf, ctx, C_STOP); let f = b.ins().load(I8, MF::new(), p, 0); let site = 0u32; trap!(f, 4, zero, zero, 0, &site) }
                 I::Jmp(t) => { b.ins().jump(blocks[*t as usize], &[]); } I::Br(x, y, n) => { let v = g!(x); b.ins().brif(v, blocks[*y as usize], &[], blocks[*n as usize], &[]); }
                 I::Ret(v) => { let v = g!(v); b.ins().return_(&[v]); }
             }

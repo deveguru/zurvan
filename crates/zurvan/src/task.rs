@@ -17,7 +17,7 @@ pub fn unpack(c: &mut Ctx, p: &P) -> u64 {
 }
 type Prov = Vec<(usize, P)>;
 fn provided(c: &Ctx) -> Prov { let mut at: HashMap<usize, usize> = HashMap::new(); c.prov_stack.iter().map(|o| { let i = at.entry(*o).or_default(); *i += 1; (*o, pack(c, c.prov[*o][*i - 1])) }).collect() }
-fn child(l: &Loaded, capture: bool, prov: &Prov, cancel: Arc<AtomicBool>) -> Box<Ctx> { let mut c = l.ctx(); c.cancel = cancel; if capture { c.capture = Some(String::new()) } for (o, p) in prov { let v = unpack(&mut c, p); c.prov[*o].push(v); c.prov_stack.push(*o) } c }
+fn child(l: &Loaded, capture: bool, prov: &Prov, cancel: Arc<AtomicBool>) -> Box<Ctx> { let mut c = l.ctx(); c.set_cancel(cancel); if capture { c.capture = Some(String::new()) } for (o, p) in prov { let v = unpack(&mut c, p); c.prov[*o].push(v); c.prov_stack.push(*o) } c }
 fn loaded(c: &Ctx) -> &'static Loaded { unsafe { &*(c.engine as *const Loaded) } }
 fn run(c: &mut Ctx, f: u64, a: &[u64]) -> Result<P, String> { let mut v = vec![f]; v.extend(a); let r = (c.call)(c, tag(f) as u32, &v); if c.trap != 0 { return Err(format!("{} ({})", c.msg, c.place())) } let p = pack_ty(c, r); c.after(); if c.trap != 0 { return Err(c.msg.clone()) } if !c.plain { c.release(r) } Ok(p) }
 // whether a result is a pointer is known from its type; the caller passes it along
@@ -37,7 +37,7 @@ struct Chan { q: VecDeque<P>, cap: usize, closed: bool }
 static CHANS: LazyLock<Mutex<HashMap<i64, Chan>>> = LazyLock::new(Default::default);
 static BELL: Condvar = Condvar::new();
 /// Waits until `f` gives something; ends early when the task is cancelled.
-fn wait<T>(c: &mut Ctx, mut f: impl FnMut(&mut HashMap<i64, Chan>) -> Option<T>) -> Option<T> { let mut g = CHANS.lock().unwrap(); loop { if let Some(r) = f(&mut g) { BELL.notify_all(); return Some(r) } if c.cancel.load(Relaxed) { return None } g = BELL.wait_timeout(g, Duration::from_millis(100)).unwrap().0 } }
+fn wait<T>(c: &mut Ctx, mut f: impl FnMut(&mut HashMap<i64, Chan>) -> Option<T>) -> Option<T> { let mut g = CHANS.lock().unwrap(); loop { if let Some(r) = f(&mut g) { BELL.notify_all(); return Some(r) } if c.cancelled() { return None } g = BELL.wait_timeout(g, Duration::from_millis(100)).unwrap().0 } }
 fn chan(v: u64) -> i64 { fields(v)[0] as i64 }
 fn is_ref(c: &Ctx, t: u64) -> bool { c.prog().types[t as usize].is_ref() }
 fn pull(g: &mut HashMap<i64, Chan>, id: i64) -> Option<Option<P>> { let Some(h) = g.get_mut(&id) else { return Some(None) }; if let Some(p) = h.q.pop_front() { return Some(Some(p)) } if h.closed { g.remove(&id); return Some(None) } None }
@@ -45,7 +45,7 @@ fn pull(g: &mut HashMap<i64, Chan>, id: i64) -> Option<Option<P>> { let Some(h) 
 pub const TABLE: &[(&str, F)] = &[
     ("List.par_map", |c, a| {
         let n = items(a[0]).len(); let cores = std::thread::available_parallelism().map_or(4, |x| x.get()); let w = if (a[1] as i64) < 1 { cores } else { a[1] as usize }.min(n);
-        let (il, plain) = (c.ty(a[3]).is_ref(), !is_ref(c, a[4])); let (f, prov, l, cap) = (pack(c, a[2]), provided(c), loaded(c), c.capture.is_some()); let (next, stop) = (AtomicUsize::new(0), c.cancel.clone()); let bad = Mutex::new(None::<String>); let failed = AtomicBool::new(false);
+        let (il, plain) = (c.ty(a[3]).is_ref(), !is_ref(c, a[4])); let (f, prov, l, cap) = (pack(c, a[2]), provided(c), loaded(c), c.capture.is_some()); let (next, stop) = (AtomicUsize::new(0), c.cancel_flag()); let bad = Mutex::new(None::<String>); let failed = AtomicBool::new(false);
         let xs: Vec<P> = items(a[0]).iter().map(|x| if il { pack(c, *x) } else { P::Raw(*x) }).collect(); let mut out: Vec<Option<P>> = (0..n).map(|_| None).collect(); let mut text = vec![String::new(); n];
         std::thread::scope(|s| {
             let hs: Vec<_> = (0..w).filter_map(|_| std::thread::Builder::new().stack_size(STACK).spawn_scoped(s, || { let mut c = child(l, cap, &prov, stop.clone()); c.stack(STACK - (64 << 10)); c.plain = plain; let f = unpack(&mut c, &f); let mut got = vec![];
@@ -57,12 +57,12 @@ pub const TABLE: &[(&str, F)] = &[
     }),
     ("spawn", |c, a| { let (tx, rx) = mpsc::channel(); let plain = !is_ref(c, a[1]); let cancel = start(c, a[0], plain, tx); let id = NEXT.fetch_add(1, Relaxed); TASKS.lock().unwrap().insert(id, Arc::new(Task { rx: Mutex::new(Some(rx)), cancel })); c.rec(0, 0, &[id as u64]) }),
     ("Task.wait", |c, a| { let id = fields(a[0])[0] as i64; let t = TASKS.lock().unwrap().remove(&id); let Some(rx) = t.as_ref().and_then(|t| t.rx.lock().unwrap().take()) else { return c.bad("this task was already waited for".into()) };
-        loop { match rx.recv_timeout(Duration::from_millis(100)) { Ok((r, s)) => { printed(c, s); return match r { Ok(p) => { let v = unpack(c, &p); let r = is_ref(c, a[1]); c.ok(v, r) } Err(m) => c.bad(m) } } Err(mpsc::RecvTimeoutError::Disconnected) => return c.bad("the task ended without a result".into()), _ => if c.cancel.load(Relaxed) { t.unwrap().cancel.store(true, Relaxed); return c.fail("cancelled") } } } }),
+        loop { match rx.recv_timeout(Duration::from_millis(100)) { Ok((r, s)) => { printed(c, s); return match r { Ok(p) => { let v = unpack(c, &p); let r = is_ref(c, a[1]); c.ok(v, r) } Err(m) => c.bad(m) } } Err(mpsc::RecvTimeoutError::Disconnected) => return c.bad("the task ended without a result".into()), _ => if c.cancelled() { t.unwrap().cancel.store(true, Relaxed); return c.fail("cancelled") } } } }),
     ("Task.cancel", |_, a| { if let Some(t) = TASKS.lock().unwrap().get(&(fields(a[0])[0] as i64)) { t.cancel.store(true, Relaxed) } 0 }),
     ("race", |c, a| { let fs = items(a[0]).to_vec(); if fs.is_empty() { return c.fail("race: nothing to run") } let (tx, rx) = mpsc::channel(); let plain = !is_ref(c, a[1]); let ks: Vec<_> = fs.iter().map(|f| start(c, *f, plain, tx.clone())).collect(); drop(tx); let mut last = String::new();
-        let r = loop { match rx.recv_timeout(Duration::from_millis(100)) { Ok((Ok(p), s)) => { printed(c, s); break unpack(c, &p) } Ok((Err(m), _)) => last = m, Err(mpsc::RecvTimeoutError::Disconnected) => break c.fail(format!("race: every task stopped, the last one: {last}")), _ => if c.cancel.load(Relaxed) { break c.fail("cancelled") } } }; ks.iter().for_each(|k| k.store(true, Relaxed)); r }),
+        let r = loop { match rx.recv_timeout(Duration::from_millis(100)) { Ok((Ok(p), s)) => { printed(c, s); break unpack(c, &p) } Ok((Err(m), _)) => last = m, Err(mpsc::RecvTimeoutError::Disconnected) => break c.fail(format!("race: every task stopped, the last one: {last}")), _ => if c.cancelled() { break c.fail("cancelled") } } }; ks.iter().for_each(|k| k.store(true, Relaxed)); r }),
     ("within", |c, a| { let (tx, rx) = mpsc::channel(); let r = is_ref(c, a[2]); let k = start(c, a[1], !r, tx); let end = Instant::now() + Duration::from_millis((a[0] as i64).max(0) as u64);
-        loop { let left = end.saturating_duration_since(Instant::now()).min(Duration::from_millis(100)); match rx.recv_timeout(left) { Ok((Ok(p), s)) => { printed(c, s); let v = unpack(c, &p); return c.some(v, r) } Ok((Err(m), _)) => return c.fail(m), Err(_) if Instant::now() >= end || c.cancel.load(Relaxed) => { k.store(true, Relaxed); return 1 } _ => {} } } }),
+        loop { let left = end.saturating_duration_since(Instant::now()).min(Duration::from_millis(100)); match rx.recv_timeout(left) { Ok((Ok(p), s)) => { printed(c, s); let v = unpack(c, &p); return c.some(v, r) } Ok((Err(m), _)) => return c.fail(m), Err(_) if Instant::now() >= end || c.cancelled() => { k.store(true, Relaxed); return 1 } _ => {} } } }),
     ("channel", |c, a| { let id = NEXT.fetch_add(1, Relaxed); CHANS.lock().unwrap().insert(id, Chan { q: VecDeque::new(), cap: (a[0] as i64).max(1) as usize, closed: false }); c.rec(0, 0, &[id as u64]) }),
     ("Channel.send", |c, a| { let id = chan(a[0]); let mut p = Some(if is_ref(c, a[2]) { pack(c, a[1]) } else { P::Raw(a[1]) }); wait(c, |g| match g.get_mut(&id) { None => Some(0), Some(h) if h.closed => Some(0), Some(h) if h.q.len() < h.cap => { h.q.push_back(p.take().unwrap()); Some(1) } _ => None }).unwrap_or(0) }),
     ("Channel.receive", |c, a| { let id = chan(a[0]); match wait(c, |g| pull(g, id)).flatten() { Some(p) => { let v = unpack(c, &p); let r = is_ref(c, a[1]); c.some(v, r) } None => 1 } }),

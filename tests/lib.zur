@@ -152,3 +152,8 @@ test "ai clients" {
     }
 }
 test "search results are merged" { let h = |s: str| DocHit { source: s, text: s, score: 0 }; assert Rag.merge([[h("a"), h("b")], [h("b"), h("c")]], 3).map(|x| x.source) == ["b", "a", "c"] }
+test "documents in the right order" {
+    let d = |s: str, t: str| DocHit { source: s, text: t, score: 0 }
+    let one = provide Db { kind: || "mysql", change: |_, _| Changed { rows: 0, id: 0 }, run: |sql, args| if sql.contains("BOOLEAN") { "[]" } else { assert args.len() == 3; Json.encode([d("ارسال", "ارسال کالا به تهران"), d("بازگشت", "هزینهٔ بازگشت کالا با فروشگاه است"), d("x", "هیچ")]) } } { Docs.search("هزینهٔ بازگشت کالا؟", 5)? }
+    assert one.map(|h| h.source) == ["بازگشت", "ارسال"]
+}

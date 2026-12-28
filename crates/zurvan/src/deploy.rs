@@ -6,7 +6,7 @@ struct Host { server: String, user: String, token: String }
 impl Host {
     fn call(&self, path: &str, form: Vec<(String, String)>) -> Result<J, String> { let body: String = form.iter().map(|(k, v)| format!("{}={}", enc(k), enc(v))).collect::<Vec<_>>().join("&"); self.post(path, "application/x-www-form-urlencoded".into(), body.into_bytes()) }
     fn post(&self, path: &str, kind: String, body: Vec<u8>) -> Result<J, String> {
-        RT.block_on(async { let r = WEB.post(format!("https://{}:2083/{path}", self.server)).header("authorization", format!("cpanel {}:{}", self.user, self.token)).header("content-type", kind).body(body).send().await.map_err(|e| format!("{}: {}", self.server, if e.is_timeout() { "no answer in time" } else { "cannot connect" }))?;
+        RT.block_on(async { let r = WEB.post(format!("https://{}:2083/{path}", self.server)).header("authorization", format!("cpanel {}:{}", self.user, self.token)).header("content-type", kind).timeout(std::time::Duration::from_secs(900)).body(body).send().await.map_err(|e| format!("{}: {}", self.server, if e.is_timeout() { "no answer in time" } else { "cannot connect" }))?;
             let s = r.status(); if s == 401 || s == 403 { return Err(format!("{}: the host refused the account or the token", self.server)) } r.json::<J>().await.map_err(|_| format!("{}: unexpected answer ({s})", self.server)) })
     }
     fn uapi(&self, f: &str, a: &[(&str, &str)]) -> Result<J, String> { let r = self.call(&format!("execute/{f}"), a.iter().map(|x| (x.0.into(), x.1.into())).collect())?; if r["status"] == 1 { Ok(r["data"].clone()) } else { Err(format!("{f}: {}", r["errors"][0].as_str().unwrap_or("failed"))) } }
@@ -17,6 +17,13 @@ impl Host {
     }
     fn dir(&self, path: &str) -> Result<(), String> { let mut at = String::new(); for p in path.split('/').filter(|p| !p.is_empty()) { let up = if at.is_empty() { "/".to_string() } else { at.clone() }; let _ = self.api2("mkdir", &[("path", &up), ("name", p)])?; at = if at.is_empty() { p.into() } else { format!("{at}/{p}") } } Ok(()) }
     fn mode(&self, path: &str, m: &str) -> Result<(), String> { let r = self.api2("fileop", &[("op", "chmod"), ("sourcefiles", path), ("metadata", m)])?; if r["data"][0]["result"] == 1 { Ok(()) } else { Err(format!("the permissions of {path} could not be set")) } }
+}
+/// A tar file with one program, compressed.
+fn tar_gz(name: &str, data: &[u8]) -> Vec<u8> {
+    use std::io::Write; let mut h = [0u8; 512]; let mut put = |at: usize, v: &[u8]| h[at..at + v.len()].copy_from_slice(v); let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    put(0, name.as_bytes()); put(100, b"0000755\0"); put(108, b"0000000\0"); put(116, b"0000000\0"); put(124, format!("{:011o}\0", data.len()).as_bytes()); put(136, format!("{now:011o}\0").as_bytes()); put(148, b"        "); put(156, b"0"); put(257, b"ustar\x0000");
+    let sum: u32 = h.iter().map(|b| *b as u32).sum(); h[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes()); let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::best());
+    for part in [&h[..], data, &vec![0; data.len().next_multiple_of(512) - data.len() + 1024]] { let _ = e.write_all(part); } e.finish().unwrap_or_default()
 }
 fn enc(s: &str) -> String { s.bytes().map(|x| if x.is_ascii_alphanumeric() || b"-_.~".contains(&x) { (x as char).to_string() } else { format!("%{x:02X}") }).collect() }
 pub fn deploy(program: Vec<u8>, to: &str, say: &dyn Fn(&str)) -> Result<String, String> {
@@ -31,7 +38,13 @@ pub fn deploy(program: Vec<u8>, to: &str, say: &dyn Fn(&str)) -> Result<String, 
     // every version has its own name; the site changes over in one step, when the rules point to the new one
     let name = format!("app-{}.cgi", &crate::native::hex(&sha2::Sha256::digest(&program))[..12]); let rules = |n: &str| format!("{MARK}\n# program {n}\nOptions +ExecCGI -Indexes\nAddHandler cgi-script .cgi\nRewriteEngine On\nRewriteRule .* - [E=HTTP_AUTHORIZATION:%{{HTTP:Authorization}}]\nRewriteCond %{{REQUEST_FILENAME}} !-f\nRewriteRule ^(.*)$ {n}/$1 [L]\n");
     let before = old.lines().find_map(|l| l.strip_prefix("# program ")).map(String::from);
-    if files.contains(&name) { say("this version is already there") } else { say(&format!("uploading {:.1} MB", program.len() as f64 / 1e6)); c.upload(&dir, &name, &program)?; c.mode(&format!("{dir}/{name}"), "0755")?; }
+    if files.contains(&name) { say("this version is already there") } else { 
+        // packed it is less than half as large; the host unpacks it with the right permissions
+        let pack = tar_gz(&name, &program); let t = format!("{name}.tar.gz"); say(&format!("uploading {:.1} MB", pack.len() as f64 / 1e6)); c.upload(&dir, &t, &pack)?;
+        let r = c.api2("fileop", &[("op", "extract"), ("sourcefiles", &format!("{dir}/{t}")), ("destfiles", &format!("{home}/{dir}"))])?; let _ = c.api2("fileop", &[("op", "unlink"), ("sourcefiles", &format!("{dir}/{t}"))]);
+        let now = c.uapi("Fileman/list_files", &[("dir", &dir)])?; if !now.as_array().is_some_and(|a| a.iter().any(|x| x["file"] == name.as_str() && x["size"].as_str().map(String::from).unwrap_or(x["size"].to_string()) == program.len().to_string())) { return Err(format!("the host did not unpack the program: {}", r["error"].as_str().unwrap_or("no reason given"))) }
+        c.mode(&format!("{dir}/{name}"), "0755")?;
+    }
     c.upload(&dir, ".htaccess", rules(&name).as_bytes())?;
     say("checking"); let (s, b) = RT.block_on(async { let r = WEB.get(&url).send().await.map_err(|_| format!("{url}: no answer"))?; Ok::<_, String>((r.status().as_u16(), r.text().await.unwrap_or_default())) })?; if s >= 500 {
         // a version that does not work must not stay: go back to the one before

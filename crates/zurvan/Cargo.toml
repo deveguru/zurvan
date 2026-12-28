@@ -1,6 +1,6 @@
 [package]
 name = "zurvan"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 authors = ["Guru DragonBlood"]
 description = "The Zurvan programming language"
@@ -31,3 +31,7 @@ flate2 = "1"
 md-5 = "0.11"
 base64 = "0.23"
 getrandom = "0.4"
+ring = "0.17"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

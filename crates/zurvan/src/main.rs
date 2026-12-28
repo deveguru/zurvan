@@ -36,7 +36,7 @@ fn die(m: String) -> ! { eprintln!("error: {m}"); exit(2) }
 fn main() {
     if let Err(e) = zurvan::cgi::load_env() { eprintln!("error: {e}"); if zurvan::cgi::is_cgi() { zurvan::cgi::write(500, &[], b"internal error") } exit(2) }
     if zurvan::cgi::is_cgi() { match zurvan::cgi::read() { Ok(r) => { if zurvan::cgi::forward(&r).is_some() { return } *zurvan::svc::PENDING.lock().unwrap() = Some(r) } Err(_) => { zurvan::cgi::write(413, &[], b"too large"); return } } }
-    if let Some(p) = std::env::current_exe().ok().and_then(|p| payload(&p)) { exit(run::main(&engine_or_vm(p), std::env::args().skip(1).collect())) }
+    if let Some(p) = std::env::current_exe().ok().or_else(|| std::env::args_os().next().map(PathBuf::from)).and_then(|p| payload(&p)) { exit(run::main(&engine_or_vm(p), std::env::args().skip(1).collect())) }
     let mut a: Vec<String> = std::env::args().skip(1).collect(); let cmd = if a.is_empty() { "help".into() } else { a.remove(0) };
     let mut flag = |n: &str, val: bool| -> Option<String> { let end = if cmd == "run" { a.iter().position(|x| !x.starts_with("--")).unwrap_or(a.len()) } else { a.len() }; let i = a[..end].iter().position(|x| x == n)?; a.remove(i); if val { if i >= a.len() { die(format!("{n} needs a value")) } Some(a.remove(i)) } else { Some(String::new()) } };
     let json = flag("--json", false).is_some(); let vm = flag("--vm", false).is_some(); let engine = if vm { Engine::Vm } else { Engine::Jit };

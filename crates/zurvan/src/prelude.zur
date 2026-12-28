@@ -276,11 +276,28 @@ fn Docs.add(source: str, text: str) -> i64 fails needs { Db } {
     for p in parts { Sql.exec("INSERT INTO docs_(source, text) VALUES(?, ?)", [Text(source), Text(p)])? }
     parts.len()
 }
+/// Rare words count more, long texts a little less.
+fn Docs.order_(rows: List<DocHit>, words: List<str>) -> List<DocHit> {
+    let low = rows.map(|r| r.text.lower())
+    let weight = words.map(|w| (1.0 + f64(rows.len()) / f64(low.filter(|t| t.contains(w)).len() + 1)).ln())
+    (0).until(rows.len()).map(|i| {
+        var score = 0.0
+        for k in 0..words.len() { let n = f64(low[i].split(words[k]).len() - 1); score += weight[k] * n / (n + 1.0 + f64(low[i].len()) / 1000.0) }
+        DocHit { source: rows[i].source, text: rows[i].text, score }
+    }).filter(|h| h.score > 0.0).sort_by(|h| -h.score)
+}
 fn Docs.search(question: str, count: i64) -> List<DocHit> fails needs { Db } {
     Docs.setup()?
     let words = question.words().map(|w| "\"{w.replace("\"", "")}\"")
     if words.is_empty() { return [] }
-    if Db.kind() == "mysql" { return Sql.all("SELECT source, text, MATCH(text) AGAINST(?) AS score FROM docs_ WHERE MATCH(text) AGAINST(?) ORDER BY score DESC LIMIT ?", [Text(question), Text(question), Int(count)])? }
+    if Db.kind() == "mysql" {
+        // MySQL gives small tables a score of zero and hides the rows, so it only finds candidates and the order is made here
+        let plain = question.lower().words().map(|w| Regex.replace(r"[^\p{L}\p{N}\p{M}]", w, "")).filter(|w| !w.is_empty())
+        if plain.is_empty() { return [] }
+        var rows: List<DocHit> = Sql.all("SELECT source, text, 0 AS score FROM docs_ WHERE MATCH(text) AGAINST(? IN BOOLEAN MODE) LIMIT 300", [Text(" ".join(plain))])?
+        if rows.is_empty() { rows = Sql.all("SELECT source, text, 0 AS score FROM docs_ WHERE {" OR ".join(plain.map(|_| "text LIKE ?"))} LIMIT 300", plain.map(|w| Text("%{w}%")))? }
+        return Docs.order_(rows, plain).slice(0, count)
+    }
     Sql.all("SELECT source, text, -bm25(docs_) AS score FROM docs_ WHERE docs_ MATCH ? ORDER BY bm25(docs_) LIMIT ?", [Text(" OR ".join(words)), Int(count)])?
 }
 
@@ -365,3 +382,12 @@ extern fn f64.atan2(self, x: f64) -> f64
 extern fn f64.log10(self) -> f64
 struct Finished { code: i64, output: str, errors: str }
 service Process { fn run(program: str, args: List<str>) -> Finished fails }
+
+/// For the first program of a system (Zurvan OS). Linux only.
+service Os {
+    fn mount(what: str, at: str, kind: str) fails
+    fn load_driver(file: str) fails
+    fn network(card: str, ip: str, bits: i64, gateway: str) fails
+    fn power_off() fails
+    fn restart() fails
+}

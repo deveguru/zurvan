@@ -13,6 +13,8 @@ pub fn load_env() -> Result<(), String> {
     let Some(f) = std::env::var("ZURVAN_ENV_FILE").ok().or_else(near) else { return Ok(()) }; let t = std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?;
     for l in t.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) { let Some((k, v)) = l.split_once('=') else { return Err(format!("{f}: expected KEY=VALUE")) }; if std::env::var_os(k.trim()).is_none() { unsafe { std::env::set_var(k.trim(), v.trim()) } } } Ok(())
 }
+/// A line for the owner of the program. The error output of a CGI program ends up in a file that many hosts do not show, so there it also goes to ~/.zurvan/log.txt.
+pub fn log(line: &str) { eprintln!("{line}"); #[cfg(unix)] if is_cgi() { if let Some(p) = socket() { let p = p.with_file_name("log.txt"); if std::fs::metadata(&p).map_or(0, |m| m.len()) < 5 << 20 { if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{line}"); } } } } }
 pub fn read() -> Result<Cgi, String> {
     let e = |k: &str| std::env::var(k).unwrap_or_default(); let n = e("CONTENT_LENGTH").parse::<u64>().unwrap_or(0); if n > MAX_BODY { return Err("too large".into()) } let mut body = vec![]; std::io::stdin().take(n).read_to_end(&mut body).map_err(|e| e.to_string())?;
     let mut headers: Vec<_> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).filter_map(|(k, v)| k.strip_prefix("HTTP_").map(|k| (k.to_lowercase().replace('_', "-"), v))).filter(|h| !["connection", "proxy", "transfer-encoding", "content-length"].contains(&h.0.as_str())).collect();

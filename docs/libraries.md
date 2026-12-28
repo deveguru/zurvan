@@ -4,7 +4,7 @@
 
 «آماده» یعنی آزمون سبز دارد، نه اینکه همهٔ امکانات کتابخانهٔ اصلی را دارد.
 
-از ۱۰۱ مورد: **۵۱ آماده**، ۱۳ بخشی، ۳۷ در نقشه.
+از ۱۰۱ مورد: **۵۳ آماده**، ۱۱ بخشی، ۳۷ در نقشه.
 
 ## هوش مصنوعی
 
@@ -14,7 +14,7 @@
 | anthropic | قالب Anthropic | `Anthropic` | آماده |
 | Lemura SDK | مدل، بردار و عکس با لمورا | `OpenAi.lemura()`، `Anthropic.lemura()`، سرویس `Ai` | بخشی |
 | langchain | زنجیرهٔ ابزار و ایجنت | `agent`، `tool` در خود زبان | آماده |
-| langgraph | گراف کار با ادامه بعد از قطعی | `Flow` | بخشی |
+| langgraph | گراف کار با ادامه بعد از قطعی | `Flow` | آماده |
 | llama-index | پاسخ از روی سند | `Docs`، `Rag.ask` | آماده |
 | faiss / chroma | جستجوی معنایی | `Rag.nearest` (در حافظه) | بخشی |
 | rank-bm25 | جستجوی کلمه‌ای | `Docs.search` | آماده |
@@ -43,7 +43,7 @@
 | passlib / bcrypt | رمز عبور | `Password` (Argon2id) | آماده |
 | express-session | نشست | `Session` | آماده |
 | cors / helmet | هدرهای امنیتی |  | در نقشه |
-| express-rate-limit | محدودیت نرخ | `Limit` | بخشی |
+| express-rate-limit | محدودیت نرخ | `Limit` | آماده |
 | multer | بارگذاری فایل |  | در نقشه |
 | socket.io / ws | ارتباط زنده |  | در نقشه |
 | feedparser | خوراک RSS | `Feed` | آماده |

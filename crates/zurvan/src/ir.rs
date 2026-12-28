@@ -16,6 +16,8 @@ pub enum I {
     New(V, u32, u64, Vec<V>), Get(V, V, u32), Put(V, u32, V), Tag(V, V), Uniq(V),
     Len(V, V), At(V, V, V, Site), AtPut(V, V, V),
     Out(u32, V), In(V, u32),
+    /// At the end of every loop: stops here when the task was cancelled.
+    Poll,
     Jmp(u32), Br(V, u32, u32), Ret(V),
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]

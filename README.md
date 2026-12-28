@@ -2,7 +2,7 @@
 
 زبان برنامه‌نویسی برای ایجنت‌ها، هوش مصنوعی و وب. سازنده: **Guru DragonBlood**، <https://zurvan.guru>
 
-نسخهٔ 0.2.0 است: کار می‌کند و آزمون دارد، ولی هنوز آزمایشی است و برای سایت مشتری زود است.
+نسخهٔ 0.3.0 است: کار می‌کند و آزمون دارد، ولی هنوز آزمایشی است و برای سایت مشتری زود است.
 
 *Zurvan is an experimental programming language for agents, AI and the web: values without references, effects in the signature, property tests, agents, routes and SQL in the language, and one static program file that even runs on old shared hosting. Guide in English: [docs/guide.md](docs/guide.md).*
 
@@ -30,6 +30,7 @@ dist\zurvan.exe update
 | `bench/` | مقایسهٔ سرعت |
 | `editors/vscode/` | افزونهٔ VS Code |
 | `dist/` | فایل نهایی ویندوز و لینوکس |
+| `os/` | اولین تصویر Zurvan OS؛ `python os/build.py test` آن را در کامپیوتر مجازی بالا می‌آورد |
 | `tools/` | ابزارها؛ کار سنگین فقط با `tools/scripts/zrun.py` |
 
 آزمون سریع: `bash tools/scripts/dev.sh`، ساخت نهایی: `bash tools/scripts/release.sh`.

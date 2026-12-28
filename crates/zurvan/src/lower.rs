@@ -154,19 +154,19 @@ impl Lw<'_> {
             TS::Expr(x) => { let v = self.e(x); self.release(v) }
             TS::While(c, b) => {
                 let (h, body, end) = (self.blk(), self.blk(), self.blk()); self.i(I::Jmp(h)); self.at(h); let v = self.e(c); self.i(I::Br(v.r, body, end)); self.at(body);
-                self.looped(b, end, h); self.i(I::Jmp(h)); self.at(end)
+                let again = self.blk(); self.looped(b, end, again); self.i(I::Jmp(again)); self.at(again); self.i(I::Poll); self.i(I::Jmp(h)); self.at(end)
             }
             TS::Range { var, lo, hi, inc, body } => {
                 let v = self.many(&[lo, hi], false); let (i, h) = (self.f.base + *var as V, self.reg()); let c = self.reg(); self.i(I::Mov(c, v[0].r)); self.i(I::Mov(h, v[1].r)); let k = self.nk(&lo.ty);
                 let (hd, bd, nx, st, end) = (self.blk(), self.blk(), self.blk(), self.blk(), self.blk()); let t = self.reg();
                 self.i(I::Jmp(hd)); self.at(hd); self.i(I::Cmp(if *inc { Op::Le } else { Op::Lt }, k, t, c, h)); self.i(I::Br(t, bd, end)); self.at(bd); self.i(I::Mov(i, c));
                 self.looped(body, end, nx); self.i(I::Jmp(nx)); self.at(nx); self.i(I::Cmp(Op::Lt, k, t, c, h)); self.i(I::Br(t, st, end)); self.at(st);
-                let one = self.konst(1); self.i(I::Arith(Op::Add, k, c, c, one, 0)); self.i(I::Jmp(hd)); self.at(end)
+                let one = self.konst(1); self.i(I::Arith(Op::Add, k, c, c, one, 0)); self.i(I::Poll); self.i(I::Jmp(hd)); self.at(end)
             }
             TS::Each { var, list, body } => {
                 let l = self.many(&[list], true)[0]; let (i, n, t) = (self.konst(0), self.reg(), self.reg()); self.i(I::Len(n, l.r)); let (hd, bd, nx, end) = (self.blk(), self.blk(), self.blk(), self.blk());
                 self.i(I::Jmp(hd)); self.at(hd); self.i(I::Cmp(Op::Lt, NK::I(IK::I64), t, i, n)); self.i(I::Br(t, bd, end)); self.at(bd); let v = self.f.base + *var as V; self.i(I::At(v, l.r, i, 0));
-                self.looped(body, end, nx); self.i(I::Jmp(nx)); self.at(nx); let one = self.konst(1); self.i(I::Arith(Op::Add, NK::I(IK::I64), i, i, one, 0)); self.i(I::Jmp(hd)); self.at(end); self.release(l)
+                self.looped(body, end, nx); self.i(I::Jmp(nx)); self.at(nx); let one = self.konst(1); self.i(I::Arith(Op::Add, NK::I(IK::I64), i, i, one, 0)); self.i(I::Poll); self.i(I::Jmp(hd)); self.at(end); self.release(l)
             }
             TS::Assert(x, _) => {
                 let (ok, bad) = (self.blk(), self.blk());

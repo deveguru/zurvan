@@ -82,7 +82,7 @@ fn answer(l: &Loaded, f: u32, r: Req) -> (u16, Pairs, String) {
     let mut c = l.ctx(); c.stack(if cgi::is_cgi() { 1 << 20 } else { WEB_STACK - (64 << 10) }); let q: Pairs = r.query.split('&').filter(|x| !x.is_empty()).map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (decode(k, true), decode(v, true)) }).collect();
     let line = format!("{} {}", r.method, r.path); let (m, p) = (c.string(r.method), c.string(r.path)); let q = str_map(&mut c, q); let h = str_map(&mut c, r.headers); let b = c.string(r.body); let req = c.rec(0, 0b11111, &[m, p, q, h, b]);
     let o = (c.call)(&mut c, f, &[0, req]); c.flush();
-    if c.trap != 0 { eprintln!("{line}: stopped at {}: {}", c.place(), c.msg); return (500, vec![("content-type".into(), "application/json".into())], "{\"error\":\"internal error\"}".into()) }
+    if c.trap != 0 { cgi::log(&format!("{line}: stopped at {}: {}", c.place(), c.msg)); return (500, vec![("content-type".into(), "application/json".into())], "{\"error\":\"internal error\"}".into()) }
     let v = fields(o); let s = v[0] as i64; (if (100..1000).contains(&s) { s as u16 } else { 500 }, pairs(v[1]), text(v[2]).to_string())
 }
 fn serve(c: &mut Ctx, port: i64, h: u64) -> Result<(), String> {

@@ -33,5 +33,5 @@ pub const TABLE: &[(&str, F)] = &[
     ("Fs.read_bytes", |c, a| { let p = text(a[0]); let r = io(std::fs::read(p), p); c.res(r, |c, v| (give(c, v), true)) }), ("Fs.write_bytes", |c, a| { let p = text(a[0]); let r = io(std::fs::write(p, b(a[1])), p); c.res(r, |_, _| (0, false)) }),
     ("Fs.size", |c, a| { let p = text(a[0]); let r = io(std::fs::metadata(p), p); c.res(r, |_, m| (m.len(), false)) }),
     ("f64.fixed", |c, a| { let s = format!("{:.*}", (a[1] as i64).clamp(0, 30) as usize, f64::from_bits(a[0])); c.string(s) }), ("f64.atan2", |_, a| f64::from_bits(a[0]).atan2(f64::from_bits(a[1])).to_bits()), ("f64.log10", |_, a| f64::from_bits(a[0]).log10().to_bits()),
-    ("log_", |c, a| { c.flush(); eprintln!("{}", text(a[0])); 0 }),
+    ("log_", |c, a| { c.flush(); crate::cgi::log(text(a[0])); 0 }),
 ];

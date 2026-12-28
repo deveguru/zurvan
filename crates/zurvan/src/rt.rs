@@ -21,11 +21,11 @@ fn put(m: &mut M, k: Q, v: u64) -> Option<u64> { if let Some(x) = m.get_mut(&k) 
 pub type M = IndexMap<K, u64>;
 
 #[repr(C)] pub struct Ctx {
-    pub trap: u64, pub limit: u64, pub table: *const *const u8, pub out: [u64; 8], pub strs: *const u64,
+    pub trap: u64, pub limit: u64, pub table: *const *const u8, pub out: [u64; 8], pub strs: *const u64, pub stop: *const std::sync::atomic::AtomicBool,
     head: *mut Obj, pub live: i64, pub prog: *const IProg, str_v: Vec<u64>, pub msg: String, pub site: u32,
-    pub call: fn(&mut Ctx, u32, &[u64]) -> u64, pub engine: *const (), pub prov: Vec<Vec<u64>>, pub prov_stack: Vec<usize>, pub capture: Option<String>, buf: Vec<u8>, pub args: Vec<String>, rng: u64, deep: std::cell::Cell<bool>, pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>, pub plain: bool, lenient: bool, scratch: String,
+    pub call: fn(&mut Ctx, u32, &[u64]) -> u64, pub engine: *const (), pub prov: Vec<Vec<u64>>, pub prov_stack: Vec<usize>, pub capture: Option<String>, buf: Vec<u8>, pub args: Vec<String>, rng: u64, deep: std::cell::Cell<bool>, cancel: std::sync::Arc<std::sync::atomic::AtomicBool>, pub plain: bool, lenient: bool, scratch: String,
 }
-pub const C_TRAP: i32 = 0; pub const C_LIMIT: i32 = 8; pub const C_TABLE: i32 = 16; pub const C_OUT: i32 = 24; pub const C_STRS: i32 = 88;
+pub const C_TRAP: i32 = 0; pub const C_LIMIT: i32 = 8; pub const C_TABLE: i32 = 16; pub const C_OUT: i32 = 24; pub const C_STRS: i32 = 88; pub const C_STOP: i32 = 96;
 pub const TOO_DEEP: &str = "too many nested calls (does a function call itself without end?)";
 /// Roughly where the stack of this thread is now.
 #[inline(never)] pub fn here() -> u64 { let x = 0u8; std::hint::black_box(&x) as *const u8 as u64 }
@@ -49,8 +49,8 @@ fn key(v: u64, is_str: bool) -> K { if is_str { K::S(text(v).into()) } else { K:
 
 impl Ctx {
     pub fn new(prog: &IProg, call: fn(&mut Ctx, u32, &[u64]) -> u64, engine: *const ()) -> Box<Ctx> {
-        let mut c = Box::new(Ctx { trap: 0, limit: 0, deep: false.into(), cancel: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs: std::ptr::null(), head: null_mut(), live: 0, prog, str_v: vec![], msg: String::new(), site: 0, call, engine, prov: vec![vec![]; prog.ops.len()], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 1u8) | 1 });
-        c.reset(); c
+        let mut c = Box::new(Ctx { trap: 0, limit: 0, deep: false.into(), cancel: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs: std::ptr::null(), stop: std::ptr::null(), head: null_mut(), live: 0, prog, str_v: vec![], msg: String::new(), site: 0, call, engine, prov: vec![vec![]; prog.ops.len()], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 1u8) | 1 });
+        c.set_cancel(Default::default()); c.reset(); c
     }
     /// Frees everything of the last run, whatever state it stopped in.
     pub fn reset(&mut self) {
@@ -64,6 +64,10 @@ impl Ctx {
     pub fn stack(&mut self, size: usize) { self.limit = here() - size as u64 + (size as u64 / 8).min(1 << 20) }
     /// True when a value is nested so deeply that following it would use up the stack.
     pub fn low(&self) -> bool { let l = here() < self.limit; if l { self.deep.set(true) } l }
+    /// The flag that stops this run from outside.
+    pub fn set_cancel(&mut self, f: std::sync::Arc<std::sync::atomic::AtomicBool>) { self.stop = std::sync::Arc::as_ptr(&f); self.cancel = f }
+    pub fn cancel_flag(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> { self.cancel.clone() }
+    pub fn cancelled(&self) -> bool { self.cancel.load(std::sync::atomic::Ordering::Relaxed) }
     pub fn after(&mut self) { if self.deep.get() { self.fail("the value is nested too deeply for this"); } if self.cancel.load(std::sync::atomic::Ordering::Relaxed) { self.fail("cancelled"); } }
     pub fn prog(&self) -> &'static IProg { unsafe { &*self.prog } }
     pub fn ty(&self, i: u64) -> &'static RT { &self.prog().types[i as usize] }
@@ -221,7 +225,7 @@ fn at(c: &mut Ctx, l: u64, i: u64, extra: usize) -> Option<usize> { let n = item
 macro_rules! math { ($($n:literal $f:expr),*) => { &[$(($n, |_, a| { let g: fn(f64) -> f64 = $f; g(f(a[0])).to_bits() })),*] } }
 const MATH: &[(&str, F)] = math!["f64.sqrt" f64::sqrt, "f64.floor" f64::floor, "f64.ceil" f64::ceil, "f64.round" f64::round, "f64.sin" f64::sin, "f64.cos" f64::cos, "f64.tan" f64::tan, "f64.exp" f64::exp, "f64.ln" f64::ln];
 
-pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| [BASE, MATH, crate::svc::TABLE, crate::task::TABLE, crate::native::TABLE].concat());
+pub static TABLE: std::sync::LazyLock<Vec<(&'static str, F)>> = std::sync::LazyLock::new(|| [BASE, MATH, crate::svc::TABLE, crate::task::TABLE, crate::native::TABLE, crate::os::TABLE].concat());
 const BASE: &[(&str, F)] = &[
     ("%provide", |c, a| { for p in a.chunks(2) { c.prov[p[0] as usize].push(p[1]); c.prov_stack.push(p[0] as usize) } 0 }),
     ("%unprovide", |c, a| { // the newest `provide` block: its operations are the ones on top

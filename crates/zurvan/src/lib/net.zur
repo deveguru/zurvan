@@ -1,0 +1,126 @@
+// Protocols on top of `Tcp`: a comfortable stream, Redis, and sending mail.
+
+/// A connection that remembers what came too early. `wait` is the longest silence in milliseconds.
+struct Stream { id_: i64, held_: Bytes, wait: i64 }
+fn Stream.open(host: str, port: i64, secure: bool) -> Stream fails needs { Tcp } { Stream { id_: Tcp.open(host, port, secure)?, held_: Bytes.of(""), wait: 20000 } }
+fn Stream.send(self, text: str) fails needs { Tcp } { Tcp.send(self.id_, Bytes.of(text))? }
+fn Stream.send_bytes(self, data: Bytes) fails needs { Tcp } { Tcp.send(self.id_, data)? }
+fn Stream.more_(mut self) fails needs { Tcp } {
+    let b = Tcp.receive(self.id_, self.wait)?
+    if b.len() == 0 { fail "the other side hung up" }
+    self.held_ = self.held_.concat(b)
+}
+/// Exactly this many bytes.
+fn Stream.take(mut self, count: i64) -> Bytes fails needs { Tcp } {
+    if count < 0 || count > 1073741824 { fail "a length of {count} bytes makes no sense" }
+    while self.held_.len() < count { self.more_()? }
+    let r = self.held_.slice(0, count)
+    self.held_ = self.held_.slice(count, self.held_.len())
+    r
+}
+/// Everything up to `mark`, without it.
+fn Stream.until(mut self, mark: str) -> str fails needs { Tcp } {
+    let m = Bytes.of(mark)
+    var from = 0
+    while true {
+        if let Some(i) = self.held_.find(m, from) { let r = self.take(i)?; let _ = self.take(m.len())?; return r.text() ?? fail "this is no text" }
+        if self.held_.len() > 1048576 { fail "a line without end" }
+        from = max(0, self.held_.len() - m.len() + 1)
+        self.more_()?
+    }
+    ""
+}
+fn Stream.secure(self, host: str) fails needs { Tcp } { Tcp.secure(self.id_, host)? }
+fn Stream.close(self) needs { Tcp } { Tcp.close(self.id_) }
+
+// ---- Redis
+enum RedisReply { RedisNone, RedisText(str), RedisNumber(i64), RedisList(List<RedisReply>) }
+struct Redis { line_: Stream }
+/// `redis://:password@host:6379/0`, with encryption `rediss://`.
+fn Redis.open(url: str) -> Redis fails needs { Tcp } {
+    let m = Regex.first(r"^(rediss?)://(?:([^:@/]*):([^@/]*)@)?([^:/@]+)(?::(\d+))?/?(\d+)?$", url) ?? fail "expected redis://:password@host:6379/0"
+    var r = Redis { line_: Stream.open(m.groups[3], m.groups[4].to_i64() ?? 6379, m.groups[0] == "rediss")? }
+    if !m.groups[2].is_empty() { let _ = r.call(if m.groups[1].is_empty() { ["AUTH", Url.decode(m.groups[2])] } else { ["AUTH", Url.decode(m.groups[1]), Url.decode(m.groups[2])] })? }
+    if !m.groups[5].is_empty() && m.groups[5] != "0" { let _ = r.call(["SELECT", m.groups[5]])? }
+    r
+}
+/// Any command, each word on its own: nothing inside a word can become another command.
+fn Redis.call(mut self, words: List<str>) -> RedisReply fails needs { Tcp } {
+    self.line_.send("*{words.len()}\r\n" + "".join(words.map(|w| "${w.bytes()}\r\n{w}\r\n")))?
+    Redis.read_(mut self.line_, 0)?
+}
+fn Redis.read_(mut l: Stream, depth: i64) -> RedisReply fails needs { Tcp } {
+    if depth > 32 { fail "Redis: an answer nested too deeply" }
+    let head = l.until("\r\n")?
+    let rest = head.slice(1, head.len())
+    match head.slice(0, 1) {
+        "+" => RedisText(rest)
+        "-" => fail "Redis: {rest}"
+        ":" => RedisNumber(rest.to_i64() ?? fail "Redis: a damaged number")
+        "$" => {
+            let n = rest.to_i64() ?? fail "Redis: a damaged length"
+            if n < 0 { return RedisNone }
+            let t = l.take(n)?
+            let _ = l.take(2)?
+            RedisText(t.text() ?? fail "Redis: this value is no text")
+        }
+        "*" => {
+            let n = rest.to_i64() ?? fail "Redis: a damaged length"
+            if n < 0 { return RedisNone }
+            var all: List<RedisReply> = []
+            for _ in 0..n { all.push(Redis.read_(mut l, depth + 1)?) }
+            RedisList(all)
+        }
+        _ => fail "Redis: an answer that makes no sense"
+    }
+}
+fn RedisReply.text(self) -> str? { match self { RedisText(s) => Some(s), RedisNumber(n) => Some("{n}"), _ => None } }
+fn RedisReply.list(self) -> List<str> { match self { RedisList(l) => l.map(|x| x.text() ?? ""), _ => [] } }
+fn RedisReply.number(self) -> i64 { match self { RedisNumber(n) => n, RedisText(s) => s.to_i64() ?? 0, _ => 0 } }
+fn Redis.get(mut self, key: str) -> str? fails needs { Tcp } { self.call(["GET", key])?.text() }
+fn Redis.set(mut self, key: str, value: str) fails needs { Tcp } { let _ = self.call(["SET", key, value])? }
+/// Forgets the value after `seconds`.
+fn Redis.set_for(mut self, key: str, value: str, seconds: i64) fails needs { Tcp } { let _ = self.call(["SET", key, value, "EX", "{seconds}"])? }
+/// Sets it only when there is nothing yet; `true` when this caller was the first. The base of a lock.
+fn Redis.claim(mut self, key: str, value: str, seconds: i64) -> bool fails needs { Tcp } { self.call(["SET", key, value, "NX", "EX", "{seconds}"])? != RedisNone }
+fn Redis.count(mut self, key: str, by: i64) -> i64 fails needs { Tcp } { self.call(["INCRBY", key, "{by}"])?.number() }
+fn Redis.remove(mut self, key: str) -> bool fails needs { Tcp } { self.call(["DEL", key])?.number() > 0 }
+fn Redis.push(mut self, list: str, value: str) fails needs { Tcp } { let _ = self.call(["RPUSH", list, value])? }
+fn Redis.pop(mut self, list: str) -> str? fails needs { Tcp } { self.call(["LPOP", list])?.text() }
+fn Redis.close(self) needs { Tcp } { self.line_.close() }
+
+// ---- mail
+/// Port 465 is encrypted from the start; every other port must switch to encryption before the password is sent.
+struct MailServer { host: str, port: i64, user: str, password: str }
+fn Mail.says_(mut l: Stream, want: str) -> str fails needs { Tcp } {
+    var all = ""
+    while true {
+        let s = l.until("\r\n")?
+        all += s + "\n"
+        if s.slice(3, 4) != "-" { if !s.starts_with(want) { fail "the mail server said: {s}" }; return all }
+    }
+    all
+}
+fn Mail.tell_(mut l: Stream, line: str, want: str) -> str fails needs { Tcp } { if line.contains("\r") || line.contains("\n") { fail "a line break inside a mail address" }; l.send("{line}\r\n")?; Mail.says_(mut l, want)? }
+fn Mail.address_(s: str) -> str { match Regex.first(r"<([^<>]+)>\s*$", s) { Some(m) => m.groups[0], None => s.trim() } }
+/// Sends a letter. `name` is how this computer calls itself, for example `example.com`.
+fn Mail.send(server: MailServer, letter: Letter, name: str) fails needs { Tcp } {
+    let home = ["localhost", "127.0.0.1", "::1"].contains(server.host)
+    let text = Mail.write(letter, "zurvan-{Bytes.random(12).hex()}")?
+    var l = Stream.open(server.host, server.port, server.port == 465)?
+    let _ = Mail.says_(mut l, "220")?
+    let can = Mail.tell_(mut l, "EHLO {name}", "250")?
+    if server.port != 465 {
+        if can.upper().contains("STARTTLS") { let _ = Mail.tell_(mut l, "STARTTLS", "220")?; l.secure(server.host)?; let _ = Mail.tell_(mut l, "EHLO {name}", "250")? }
+        else if !home { l.close(); fail "{server.host} offers no encryption; the password was not sent" }
+    }
+    if !server.user.is_empty() { let _ = Mail.tell_(mut l, "AUTH PLAIN {Bytes.of("\0{server.user}\0{server.password}").base64()}", "235")? }
+    let _ = Mail.tell_(mut l, "MAIL FROM:<{Mail.address_(letter.from)}>", "250")?
+    for a in letter.to { let _ = Mail.tell_(mut l, "RCPT TO:<{Mail.address_(a)}>", "25")? }
+    let _ = Mail.tell_(mut l, "DATA", "354")?
+    // a line that is only a dot would end the letter too early
+    l.send(Regex.replace(r"(?m)^\.", text.replace("\r\n", "\n"), "..").replace("\n", "\r\n") + "\r\n.\r\n")?
+    let _ = Mail.says_(mut l, "250")?
+    let _ = Mail.tell_(mut l, "QUIT", "2") catch _ { "" }
+    l.close()
+}

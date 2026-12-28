@@ -5,11 +5,11 @@ use std::{collections::HashMap, io::Write, sync::{Arc, LazyLock, Mutex}, time::D
 
 pub static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(WEB_STACK).max_blocking_threads(std::env::var("ZURVAN_THREADS").ok().and_then(|v| v.parse().ok()).unwrap_or(64)).enable_all().build().expect("async runtime"));
 #[allow(deprecated)] // `ring` keeps the build free of extra C tools; post-quantum keys can come later
-pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| { let _ = rustls::crypto::ring::default_provider().install_default(); reqwest::Client::builder().timeout(Duration::from_secs(120)).connect_timeout(Duration::from_secs(15)).user_agent("zurvan").build().expect("http client") });
+pub static WEB: LazyLock<reqwest::Client> = LazyLock::new(|| { let _ = rustls::crypto::ring::default_provider().install_default(); let b = reqwest::Client::builder(); let b = match crate::net::proxy() { Ok(None) => b, Ok(Some((h, p))) => b.no_proxy().proxy(reqwest::Proxy::all(format!("socks5h://{h}:{p}")).expect("proxy")), Err(e) => { eprintln!("error: {e}"); std::process::exit(2) } }; b.timeout(Duration::from_secs(120)).connect_timeout(Duration::from_secs(15)).user_agent("zurvan").build().expect("http client") });
 const WEB_STACK: usize = 8 << 20;
 type Pairs = Vec<(String, String)>;
 /// Waits for the network without keeping a thread, when the task is a light one.
-fn soon<T: Send + 'static>(c: &mut Ctx, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Ctx, T) -> u64) -> u64 {
+pub fn soon<T: Send + 'static>(c: &mut Ctx, work: impl Future<Output = T> + Send + 'static, then: impl FnOnce(&mut Ctx, T) -> u64) -> u64 {
     if c.native == 0 { let r = RT.block_on(work); return then(c, r) } type Slot<T> = Arc<Mutex<Option<T>>>; let mut then = Some(then);
     c.waiting(|c| { let s: Slot<T> = Default::default(); let (k, w) = (s.clone(), c.waker()); let h = RT.spawn(async move { let r = work.await; *k.lock().unwrap() = Some(r); w.wake() }); (s, Ends(h.abort_handle())) }, |c, (s, _)| { let r = s.lock().unwrap().take()?; Some(then.take().unwrap()(c, r)) })
 }
@@ -19,12 +19,14 @@ async fn send(method: String, url: String, headers: Pairs, body: String) -> Resu
     let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| format!("unknown method {method}"))?;
     // the address without its query: queries may hold secrets
     let shown = url.split('?').next().unwrap_or("").to_string();
-    let mut r = WEB.request(m, url).body(body); for (k, v) in headers { r = r.header(k, v) } let r = r.send().await.map_err(|e| format!("{shown}: {}", if e.is_timeout() { "no answer in time" } else if e.is_connect() { "cannot connect" } else { "the request failed" }))?;
-    let s = r.status().as_u16(); let h = r.headers().iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).collect(); Ok((s, h, r.text().await.map_err(|_| format!("{shown}: the answer broke off"))?))
+    let binary = headers.iter().any(|h| h.0 == "%bytes"); let body = if binary { crate::native::unb64(&body).ok_or("the body is not base64")? } else { body.into_bytes() }; let mut r = WEB.request(m, url).body(body); for (k, v) in headers { if k.starts_with('%') { continue } r = r.header(k, v) } let r = r.send().await.map_err(|e| format!("{shown}: {}", if e.is_timeout() { "no answer in time" } else if e.is_connect() { "cannot connect" } else { "the request failed" }))?;
+    let s = r.status().as_u16(); let mut h: Pairs = r.headers().iter().map(|(k, v)| (k.to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned())).filter(|h| !h.0.starts_with('%')).collect(); let broke = |_| format!("{shown}: the answer broke off");
+    // a text may be in an old alphabet, which its head names; everything else is bytes, and travels as base64 when it is no text
+    if h.iter().any(|h| h.0 == "content-type" && h.1.starts_with("text/")) { return Ok((s, h, r.text().await.map_err(broke)?)) } let b = r.bytes().await.map_err(broke)?; let t = match String::from_utf8(b.to_vec()) { Ok(t) => t, Err(e) => { h.push(("%bytes".into(), "1".into())); crate::native::b64(e.as_bytes()) } }; Ok((s, h, t))
 }
 fn text_pairs(v: u64) -> Pairs { pairs(v).map(|(k, x)| (text(k).to_string(), text(x).to_string())).collect() }
 fn str_map(c: &mut Ctx, p: impl IntoIterator<Item = (String, String)>) -> u64 { let m = c.h.map(true, true, 0); for (k, v) in p { let s = c.str(&v); if let Some(o) = c.h.map_put_with(m, Key::S(k.as_bytes()), s, |h| h.str(&k)) { c.release(o) } } m }
-fn response(c: &mut Ctx, (s, mut h, b): (u16, Pairs, String)) -> u64 { h.retain(|h| !h.0.starts_with('%')); /* these mean something to our own server */ let h = str_map(c, h); let b = c.str(&b); c.rec(0, 0b110, &[s as u64, h, b]) }
+fn response(c: &mut Ctx, (s, h, b): (u16, Pairs, String)) -> u64 { let h = str_map(c, h); let b = c.str(&b); c.rec(0, 0b110, &[s as u64, h, b]) }
 
 /// Lemura is the default AI. ZURVAN_RECORD=file keeps every call; ZURVAN_REPLAY=file answers from it without any cost.
 async fn chat(req: String) -> Result<String, String> {

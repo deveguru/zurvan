@@ -2,6 +2,11 @@
 
 ## Next
 
+- **Packages.** `zurvan add ali/shop` brings code of other people; it is used as `Shop.price(...)`. Only what is `pub` can be seen, and a `closed struct` is made and opened only by its package. A package touches files, the network or a model only when the project allows it by name (`--allow Http`), and a new version that wants more is refused. The content has a fingerprint; one changed byte stops the build. `zurvan pack` makes a package.
+- **New in the library:** `Redis`, `Mail.send`, `Mcp` (a server for tools, and calling one), `Crawl`, `ZarinPal`, `Stripe`, `Chart`, `Picture`, `Sym`, `Proto`, `Word`, `Metrics`, `Archive`, speech with `OpenAi.hear` and `OpenAi.speak`, and `Stream` for protocols of your own.
+- `Http` can send and receive files. `ZURVAN_PROXY=socks5h://127.0.0.1:9050` sends every request of `Http` and `Tcp` through Tor, names too; without the proxy nothing goes out.
+- A program's own type or service always wins over a library function with the same name.
+
 - **Light tasks.** A task no longer takes a thread. Tens of thousands can wait at the same time, a long calculation makes room for others, and a call without any loop can be stopped too. `ZURVAN_CORES` and `ZURVAN_THREADS` set the limits.
 - **Answers that go on.** `Response.events` (server-sent events), `Response.live` (text piece by piece) and `Response.socket` (WebSocket). All of them are channels, so `Channel.select` waits for a visitor and for anything else at once. `Topic.join` and `Topic.send` reach everybody in a room. Sockets refuse pages of other sites.
 - **The compiler runs inside a web page** (`crates/play`, 0.5 MB packed): every sample on [zurvan.guru](https://zurvan.guru) can be changed and run there, without a server.

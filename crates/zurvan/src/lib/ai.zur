@@ -86,3 +86,20 @@ fn Flow.run<S>(self, id: str, state: S) -> S fails needs { Db } {
     }
     now
 }
+
+/// What is said in a sound file. `name` with its ending: `talk.mp3`.
+struct Heard_ { text: str }
+fn OpenAi.hear(self, model: str, name: str, sound: Bytes) -> str fails needs { Http } {
+    let b = "zurvan-{Bytes.random(16).hex()}"
+    let head = "--{b}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{Regex.replace(r"[\r\n]", model, "")}\r\n--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{Regex.replace(r"[\r\n\x22\\]", name, "_")}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+    let r = Http.send_bytes("POST", "{self.base}/audio/transcriptions", ["authorization": "Bearer {self.key_}", "content-type": "multipart/form-data; boundary={b}"], Bytes.of(head).concat(sound).concat(Bytes.of("\r\n--{b}--\r\n")))?
+    if r.status >= 400 { fail "the AI service answered {r.status}" }
+    let h: Heard_ = Json.decode(r.body)?
+    h.text
+}
+/// Reads a text aloud; an mp3 file comes back.
+fn OpenAi.speak(self, model: str, voice: str, text: str) -> Bytes fails needs { Http } {
+    let r = Http.send("POST", "{self.base}/audio/speech", ["authorization": "Bearer {self.key_}", "content-type": "application/json"], "\{\"model\":{Json.encode(model)},\"voice\":{Json.encode(voice)},\"input\":{Json.encode(text)}\}")?
+    if r.status >= 400 { fail "the AI service answered {r.status}" }
+    r.bytes()
+}

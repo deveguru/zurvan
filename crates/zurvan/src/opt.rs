@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 /// Every pass can be switched off by name, `ZURVAN_WITHOUT=inline,values`, so that a wrong answer shows which one is to blame.
 /// A register that no value has.
 pub const NONE: u32 = u32::MAX;
-pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch"];
+pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch", "short", "less"];
 pub fn without(n: &str) -> bool { static W: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| std::env::var("ZURVAN_WITHOUT").unwrap_or_default().split(',').map(String::from).collect()); W.iter().any(|x| x == n || x == "all") }
 
 type Blocks = Vec<Vec<I>>;
@@ -100,7 +100,7 @@ fn function(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], w: &
         if !without("thread") { turn(f); for _ in 0..3 { if !thread(f) { break } put = true } }
         if without("values") { break }
         // when nothing is left to put in place, one last time with the loops in their final form
-        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { break }
+        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if !without("short") { short(f) } break }
     }
 }
 /// Built-in things that are better as several small steps.
@@ -154,6 +154,23 @@ fn turn(f: &mut IFn) {
             let c = c.clone(); for p in &s.preds[h] { f.blocks[*p as usize].pop(); f.blocks[*p as usize].extend(c.iter().cloned()) } hit = true; break
         }
         if !hit { return } tidy(&mut f.blocks)
+    }
+}
+/// `a || b` first becomes a number and is then asked again. A block that only asks is put at the end of every way to it, and
+/// where the answer is known there, or was just calculated, the number is never made.
+fn short(f: &mut IFn) {
+    for _ in 0..4 {
+        let n = f.blocks.len(); let mut into = vec![0u32; n]; let mut uses: HashMap<V, u32> = HashMap::new(); let mut sets: HashMap<V, u32> = HashMap::new(); let mut konst: HashMap<V, i64> = HashMap::new();
+        for b in &mut f.blocks { for t in next(b) { into[t as usize] += 1 } for i in b { if let Some(d) = i.def() { *sets.entry(d).or_default() += 1; if let I::Const(_, k) = i { konst.insert(d, *k); } } i.change(|u| *uses.entry(*u).or_default() += 1, |_| {}) } } konst.retain(|v, _| sets[v] == 1);
+        let mut any = false;
+        for t in 1..n { let [I::Br(c, y, z)] = f.blocks[t][..] else { continue }; if y == z || y as usize == t || z as usize == t { continue }
+            // the number is only for this question: then what it was made from can be asked instead
+            let mine = uses.get(&c) == Some(&1); let from: Vec<usize> = (0..n).filter(|p| *p != t && matches!(f.blocks[*p].last(), Some(I::Jmp(x)) if *x as usize == t)).collect(); if from.is_empty() || from.len() > 6 { continue }
+            for p in from { let b = &mut f.blocks[p]; b.pop(); let last = b.last().cloned(); match last {
+                Some(I::Mov(d, x)) if d == c && konst.contains_key(&x) => { if mine { b.pop(); } b.push(I::Jmp(if konst[&x] != 0 { y } else { z })) }
+                Some(I::Mov(d, x)) if d == c && mine => { b.pop(); b.push(I::Br(x, y, z)) }
+                _ => b.push(I::Br(c, y, z)) } any = true } }
+        if !any { break } tidy(&mut f.blocks)
     }
 }
 /// A block that decides something which one of the ways to it already knows is copied for that way, without the decision.
@@ -260,6 +277,8 @@ impl<'a> Ssa<'a> {
                 let look = |have: &HashMap<Key, Vec<(u32, V)>>, k: &Key| have.get(k).and_then(|l| l.iter().rev().find(|x| self.s.dom(x.0, b)).map(|x| x.1));
                 let known = |v: V| facts.get(&v).and_then(|l| l.iter().rev().find(|x| self.s.dom(x.0, b)).map(|x| x.1));
                 if let I::Br(c, ..) = &mut i { if let Some(v) = known(*c) { let k = number(&mut self.konst, &mut self.n, v as i64); if k as usize >= rep.len() { rep.push(k); self.def.push(Some((0, I::Const(k, v as i64)))) } *c = k } }
+                // the difference of two numbers that are not below zero always fits
+                if let I::Arith(Op::Sub, nk, d, x, y, _) = &i { if *nk == NK::I(IK::I64) && !without("less") { let zero = self.konst.get(&0).copied(); let up = |v: V| self.positive(v, &mut vec![]) || zero.is_some_and(|z| look(&have, &cmp_key(Op::Lt, *nk, z, v)).and_then(known) == Some(true) || look(&have, &cmp_key(Op::Le, *nk, z, v)).and_then(known) == Some(true)); if up(*x) && up(*y) { i = I::Bits(BO::Sub, IK::I64, *d, *x, *y) } } }
                 // same value as something else, or a number
                 enum R { Same(V), Num(i64), Key(Key), Keep, Gone } let kk = |v: V| self.k(v);
                 let r = match &mut i {
@@ -499,7 +518,7 @@ fn idle(i: &I) -> bool { match i { I::Const(..) | I::Str(..) | I::Mov(..) | I::C
     #[test] fn the_list_of_changing_functions_is_complete() {
         let mut n = 0; for (_, src) in crate::run::LIBS { for l in src.lines() { let Some(r) = l.strip_prefix("extern fn ") else { continue }; let name = &r[..r.find(['<', '(']).unwrap()]; let head = &r[r.find('(').unwrap()..]; if head.contains("mut ") { assert!(CHANGES.contains(&name), "{name} takes something `mut`"); n += 1 } } } assert_eq!(n + 2, CHANGES.len());
         // a page must know every name, or the compiler inside it stops
-        let page = include_str!("web.rs"); let far = [crate::svc::TABLE, crate::live::TABLE, crate::task::TABLE, crate::os::TABLE, crate::page::TABLE].concat(); for t in far { assert!(rt::AWAY.contains(&t.0) || page.contains(&format!("(\"{}\",", t.0)), "{} is missing in rt::AWAY", t.0) }
+        let page = include_str!("web.rs"); let far = [crate::svc::TABLE, crate::net::TABLE, crate::live::TABLE, crate::task::TABLE, crate::os::TABLE, crate::page::TABLE].concat(); for t in far { assert!(rt::AWAY.contains(&t.0) || page.contains(&format!("(\"{}\",", t.0)), "{} is missing in rt::AWAY", t.0) }
         for l in [CHANGES, KEEPS, CALM, READS, FRESH] { for x in l { /* `Push` is an instruction of its own */ assert!(*x == "List.push" || rt::TABLE.iter().any(|t| t.0 == *x), "there is no {x}"); assert!(CHANGES.contains(x) as u8 + READS.contains(x) as u8 <= 1) } }
     }
     #[test] fn dividing_by_a_known_number() { // every way of the code generator against the plain division

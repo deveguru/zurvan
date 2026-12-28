@@ -55,12 +55,12 @@ impl Ck {
             self.tps.clear();
             match it {
                 Item::Struct { name, tps, fields, .. } => {
-                    self.tps = tps.into_iter().map(|t| (t, None)).collect(); let id = self.adt_ix[&name];
+                    self.tps = tps.into_iter().map(|t| (t, None)).collect(); let Some(&id) = self.adt_ix.get(&name) else { continue };
                     let fs = fields.iter().filter_map(|(n, t)| { let t = self.ty(t); Some((n.clone(), self.e(t)?)) }).collect();
                     self.p.adts[id as usize].vars = vec![(name, fs)];
                 }
                 Item::Enum { name, tps, vars, .. } => {
-                    self.tps = tps.into_iter().map(|t| (t, None)).collect(); let id = self.adt_ix[&name]; let mut out = vec![];
+                    self.tps = tps.into_iter().map(|t| (t, None)).collect(); let Some(&id) = self.adt_ix.get(&name) else { continue }; let mut out = vec![];
                     for (i, (v, ts)) in vars.iter().enumerate() {
                         self.var_ix.entry(v.clone()).or_default().push((id, i));
                         out.push((v.clone(), ts.iter().enumerate().filter_map(|(i, t)| { let t = self.ty(t); Some((i.to_string(), self.e(t)?)) }).collect()));
@@ -68,7 +68,7 @@ impl Ck {
                     self.p.adts[id as usize].vars = out;
                 }
                 Item::Service { name, ops, .. } => {
-                    let sid = self.svc_ix[&name];
+                    let Some(&sid) = self.svc_ix.get(&name) else { continue };
                     for o in ops { let s = self.sig(&o, Some(sid)); if let Some(mut s) = self.e(s) { s.name = format!("{name}.{}", s.name); s.ext = builtin; self.p.svcs[sid as usize].ops.push(self.p.ops.len() as u32); self.p.ops.push(s) } }
                 }
                 Item::Const { name, sp, ty, val } => { if self.consts.contains_key(&name) { dup(self, &name, sp) } self.consts.insert(name, (ty, val, sp)); }

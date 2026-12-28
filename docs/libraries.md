@@ -4,7 +4,7 @@
 
 «آماده» یعنی آزمون سبز دارد، نه اینکه همهٔ امکانات کتابخانهٔ اصلی را دارد.
 
-از ۱۱۳ مورد: **۶۷ آماده**، ۲۵ بخشی، ۲۱ در نقشه.
+از 114 مورد: **73 آماده**، 33 بخشی، 8 در نقشه.
 
 ## هوش مصنوعی
 
@@ -21,9 +21,9 @@
 | tiktoken | شمارش توکن |  | در نقشه |
 | sentence-transformers | بردار با مدل محلی |  | در نقشه |
 | transformers | اجرای مدل محلی |  | در نقشه |
-| whisper | گفتار به متن | از راه لمورا | در نقشه |
-| gTTS / edge-tts | متن به گفتار | از راه لمورا | در نقشه |
-| mcp | اتصال ابزارها با MCP |  | در نقشه |
+| whisper | گفتار به متن | `OpenAi.hear` (از راه لمورا یا OpenAI) | بخشی |
+| gTTS / edge-tts | متن به گفتار | `OpenAi.speak` (از راه لمورا یا OpenAI) | بخشی |
+| mcp | اتصال ابزارها با MCP | `Mcp`، `McpServer` | آماده |
 | pydantic | بررسی داده | نوع‌های زبان و `Json.decode` | آماده |
 | instructor | خروجی ساخت‌یافته از مدل | `Json.schema` و `Json.decode` | آماده |
 
@@ -34,7 +34,7 @@
 | express / fastapi | سرور و مسیر | `route`، `serve` | آماده |
 | requests / axios | درخواست وب | `Http` | آماده |
 | beautifulsoup | استخراج از صفحه | `Html`، `Page.read` | بخشی |
-| scrapy | خزیدن سایت |  | در نقشه |
+| scrapy | خزیدن سایت | `Crawl` | آماده |
 | playwright | کنترل مرورگر |  | در نقشه |
 | duckduckgo-search | جستجوی وب | از راه لمورا | در نقشه |
 | jinja2 | قالب | `Template`، متن با `{}` | آماده |
@@ -48,9 +48,10 @@
 | socket.io / ws | ارتباط زنده | `Response.socket`، `Response.events`، `Topic` (از نسخهٔ بعد) | بخشی |
 | feedparser | خوراک RSS | `Feed` | آماده |
 | sitemap | نقشهٔ سایت | `Sitemap` | آماده |
+| internetarchive / waybackpy | آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها | `Archive`، `OldPage` | آماده |
 | validator.js | بررسی ایمیل و نشانی | `Check` | آماده |
-| nodemailer | ارسال ایمیل | `Mail.write` نامه را می‌سازد؛ فرستادن با SMTP نه | بخشی |
-| stripe / درگاه پرداخت | پرداخت |  | در نقشه |
+| nodemailer | ارسال ایمیل | `Mail.write`، `Mail.send` | آماده |
+| stripe / درگاه پرداخت | پرداخت | `ZarinPal`، `Stripe` | بخشی |
 | react | رابط کاربری | `App`، `El` (در خود مرورگر، با WebAssembly) | بخشی |
 
 ## داده
@@ -60,7 +61,7 @@
 | sqlite3 | پایگاه دادهٔ فایلی | `Sql` | آماده |
 | mysql | MySQL و MariaDB | `Sql` | آماده |
 | psycopg | PostgreSQL |  | در نقشه |
-| redis | Redis |  | در نقشه |
+| redis | Redis | `Redis` | آماده |
 | sqlalchemy | پرس‌وجوی نوع‌دار | `Sql.all` به struct | بخشی |
 | alembic | مهاجرت پایگاه داده | `Migrate` | آماده |
 | pandas | جدول | `Table` | بخشی |
@@ -71,8 +72,8 @@
 | lxml | XML | `Xml` | بخشی |
 | openpyxl | اکسل | `Xlsx` | بخشی |
 | pypdf | PDF |  | در نقشه |
-| python-docx | Word |  | در نقشه |
-| protobuf | Protobuf |  | در نقشه |
+| python-docx | Word | `Word` | بخشی |
+| protobuf | Protobuf | `Proto` (بدون فایل طرح) | بخشی |
 
 ## محاسبات
 
@@ -82,15 +83,15 @@
 | scipy | حل معادله و بهینه‌سازی | `Solve`، `Fft`، `Curve`، `Poly`، `Dist`، `Hypothesis` | بخشی |
 | statistics | آمار | `Stats` | آماده |
 | scikit-learn | یادگیری ماشین | `Net`، `Forest`، `Tree`، `Boost`، `Linear`، `Logistic`، `Knn`، `KMeans`، `Bayes`، `Pca`، `Judge` | آماده |
-| sympy | جبر نمادین |  | در نقشه |
+| sympy | جبر نمادین | `Sym` (ساده کردن، مشتق، محاسبه) | بخشی |
 | decimal | عدد دقیق پول | `Decimal` | آماده |
 | networkx | گراف | `Graph` | بخشی |
 | heapq | صف اولویت | `Heap` | آماده |
 | collections | صف و مجموعه | `Queue`، `Set` | آماده |
 | random | عدد تصادفی | `Random`، `Rng` (قابل تکرار) | آماده |
 | geopy | فاصله روی زمین | `Geo` | آماده |
-| matplotlib | نمودار | بعد از گفتگوی طراحی | در نقشه |
-| chart.js | نمودار وب | بعد از گفتگوی طراحی | در نقشه |
+| matplotlib | نمودار | `Chart` (SVG) | بخشی |
+| chart.js | نمودار وب | `Chart` (SVG) | بخشی |
 
 ## بازی، سه‌بعدی و صفحهٔ وب
 
@@ -114,8 +115,8 @@
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
 | ffmpeg-python | ویدیو و صدا | `Media` | بخشی |
-| pillow | تصویر | `Media.resize` | بخشی |
-| opencv | بینایی |  | در نقشه |
+| pillow | تصویر | `Picture`، `Media.resize` | بخشی |
+| opencv | بینایی | `Picture.edges`، `Picture.blur` | بخشی |
 | wave | فایل صدا | `Wav` | آماده |
 | qrcode | QR | `Qr` (نسخهٔ ۱ تا ۱۰) | آماده |
 
@@ -162,4 +163,4 @@
 | pytest | آزمون | `test` در زبان | آماده |
 | hypothesis | آزمون قاعده‌محور | `test` با ورودی | آماده |
 | paramiko | SSH |  | در نقشه |
-| prometheus | سنجه |  | در نقشه |
+| prometheus | سنجه | `Metrics` | آماده |

@@ -1,0 +1,277 @@
+// Chart, Picture
+
+/// A chart as SVG: sharp at every size, for a page, a letter or a file.
+struct Series { name: str, x: List<f64>, y: List<f64> }
+struct Chart { kind_: str, title: str, series: List<Series>, labels: List<str>, width: f64, height: f64, colors: List<str>, ink: str, back: str, unit: str }
+fn Chart.new_(kind: str, title: str, series: List<Series>, labels: List<str>) -> Chart { Chart { kind_: kind, title, series, labels, width: 720.0, height: 400.0, colors: ["#d9a12e", "#7a56b8", "#2e9d8f", "#cf5b45", "#4a7fc1", "#8a8f3c"], ink: "#3a2b52", back: "", unit: "" } }
+fn Chart.lines(title: str, series: List<Series>) -> Chart { Chart.new_("lines", title, series, []) }
+fn Chart.points(title: str, series: List<Series>) -> Chart { Chart.new_("points", title, series, []) }
+/// One group of bars for each label.
+fn Chart.bars(title: str, labels: List<str>, series: List<Series>) -> Chart { Chart.new_("bars", title, series, labels) }
+fn Chart.pie(title: str, labels: List<str>, values: List<f64>) -> Chart { Chart.new_("pie", title, [Series { name: "", x: [], y: values }], labels) }
+/// How the values are spread over `count` boxes of the same width.
+fn Chart.spread(title: str, values: List<f64>, count: i64) -> Chart {
+    let v = values.filter(|x| !x.is_nan())
+    if v.is_empty() || count < 1 { return Chart.bars(title, [], []) }
+    let low = v.min() ?? 0.0
+    let step = ((v.max() ?? 1.0) - low) / f64(count)
+    var n = List.filled(count, 0.0)
+    for x in v { n[if step == 0.0 { 0 } else { min(count - 1, i64(((x - low) / step).floor())) }] += 1.0 }
+    Chart.bars(title, (0).until(count).map(|i| Chart.short_(low + step * f64(i))), [Series { name: "", x: [], y: n }])
+}
+fn Chart.short_(v: f64) -> str {
+    let a = abs(v)
+    let cut = |s: str| if s.contains(".") { Regex.replace(r"\.?0+$", s, "") } else { s }
+    if a >= 1e9 { cut((v / 1e9).fixed(2)) + "G" } else if a >= 1e6 { cut((v / 1e6).fixed(2)) + "M" } else if a >= 1e4 { cut((v / 1e3).fixed(1)) + "k" } else if a >= 10.0 || a == 0.0 { cut(v.fixed(1)) } else if a >= 0.01 { cut(v.fixed(3)) } else { "{v}" }
+}
+/// Round numbers for an axis: steps of 1, 2 or 5.
+fn Chart.ticks(low: f64, high: f64, about: i64) -> List<f64> {
+    if high <= low || about < 1 { return [low] }
+    let raw = (high - low) / f64(about)
+    let ten = (10.0).pow((raw.ln() / (10.0).ln()).floor())
+    let r = raw / ten
+    let step = ten * if r < 1.5 { 1.0 } else if r < 3.5 { 2.0 } else if r < 7.5 { 5.0 } else { 10.0 }
+    var out: List<f64> = []
+    var i = (low / step - 1e-9).ceil()
+    while i * step <= high + step * 1e-9 && out.len() < 200 { out.push(i * step); i += 1.0 }
+    out
+}
+fn Chart.svg(self) -> str {
+    let n = |v: f64| v.fixed(1)
+    let w = self.width
+    let h = self.height
+    let color = |i: i64| self.colors[i % self.colors.len()].escape()
+    let ink = self.ink.escape()
+    var o = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {n(w)} {n(h)}\" role=\"img\" aria-label=\"{self.title.escape()}\" font-family=\"Vazirmatn, system-ui, sans-serif\" font-size=\"12\" fill=\"{ink}\">"
+    if !self.back.is_empty() { o += "<rect width=\"100%\" height=\"100%\" fill=\"{self.back.escape()}\"/>" }
+    o += "<text x=\"{n(w / 2.0)}\" y=\"24\" text-anchor=\"middle\" font-size=\"17\">{self.title.escape()}</text>"
+    if self.kind_ == "pie" { return o + self.pie_() + "</svg>" }
+    let good = |v: f64| !v.is_nan() && abs(v) < 1e300
+    var ys: List<f64> = []
+    var xs: List<f64> = []
+    for s in self.series { ys.append(s.y.filter(good)); xs.append(s.x.filter(good)) }
+    let bars = self.kind_ == "bars"
+    var low = ys.min() ?? 0.0
+    var high = ys.max() ?? 1.0
+    if bars || low > 0.0 && low < (high - low) { low = min(low, 0.0) }
+    if bars { high = max(high, 0.0) }
+    if high == low { high = low + 1.0 }
+    let marks = Chart.ticks(low, high, 6)
+    let room = if self.series.any(|s| !s.name.is_empty()) { 26.0 } else { 0.0 }
+    let left = 58.0
+    let right = w - 18.0
+    let top = 42.0
+    let floor = h - 30.0 - room
+    let y = |v: f64| floor - (v - low) / (high - low) * (floor - top)
+    for t in marks { o += "<path d=\"M{n(left)} {n(y(t))}H{n(right)}\" stroke=\"{ink}\" stroke-opacity=\".16\"/><text x=\"{n(left - 8.0)}\" y=\"{n(y(t) + 4.0)}\" text-anchor=\"end\">{Chart.short_(t)}{self.unit.escape()}</text>" }
+    if bars {
+        let count = max(1, self.labels.len())
+        let each = (right - left) / f64(count)
+        let thick = each * 0.76 / f64(max(1, self.series.len()))
+        let skip = div_ceil(count, 14)
+        for i in 0..self.labels.len() {
+            for k in 0..self.series.len() {
+                let v = self.series[k].y.get(i) ?? 0.0
+                if !good(v) { continue }
+                let a = min(y(v), y(0.0))
+                o += "<rect x=\"{n(left + each * (f64(i) + 0.12) + thick * f64(k))}\" y=\"{n(a)}\" width=\"{n(max(0.5, thick - 1.5))}\" height=\"{n(max(0.5, abs(y(v) - y(0.0))))}\" fill=\"{color(k)}\"><title>{self.labels[i].escape()}: {v}</title></rect>"
+            }
+            if i % skip == 0 { o += "<text x=\"{n(left + each * (f64(i) + 0.5))}\" y=\"{n(floor + 18.0)}\" text-anchor=\"middle\">{Text.shorten(self.labels[i], 16).escape()}</text>" }
+        }
+    } else {
+        let x0 = xs.min() ?? 0.0
+        let x1 = max(xs.max() ?? 1.0, x0 + 1e-12)
+        let x = |v: f64| left + (v - x0) / (x1 - x0) * (right - left)
+        for t in Chart.ticks(x0, x1, 8) { o += "<text x=\"{n(x(t))}\" y=\"{n(floor + 18.0)}\" text-anchor=\"middle\">{Chart.short_(t)}</text>" }
+        for k in 0..self.series.len() {
+            let s = self.series[k]
+            var way = ""
+            var pen = false
+            for i in 0..min(s.x.len(), s.y.len()) {
+                if !good(s.x[i]) || !good(s.y[i]) { pen = false; continue }
+                if self.kind_ == "points" { o += "<circle cx=\"{n(x(s.x[i]))}\" cy=\"{n(y(s.y[i]))}\" r=\"3.2\" fill=\"{color(k)}\" fill-opacity=\".8\"/>" }
+                else { way += "{if pen { "L" } else { "M" }}{n(x(s.x[i]))} {n(y(s.y[i]))}"; pen = true }
+            }
+            if !way.is_empty() { o += "<path d=\"{way}\" fill=\"none\" stroke=\"{color(k)}\" stroke-width=\"2.4\" stroke-linejoin=\"round\"/>" }
+        }
+    }
+    if room > 0.0 {
+        var at = left
+        for k in 0..self.series.len() {
+            o += "<rect x=\"{n(at)}\" y=\"{n(h - 18.0)}\" width=\"11\" height=\"11\" fill=\"{color(k)}\"/><text x=\"{n(at + 17.0)}\" y=\"{n(h - 8.0)}\">{self.series[k].name.escape()}</text>"
+            at += 40.0 + f64(self.series[k].name.len()) * 7.2
+        }
+    }
+    o + "</svg>"
+}
+fn Chart.pie_(self) -> str {
+    let v = self.series[0].y.map(|x| if x > 0.0 && x < 1e300 { x } else { 0.0 })
+    let all = v.sum()
+    let r = min(self.width * 0.28, (self.height - 60.0) / 2.0)
+    let cx = r + 30.0
+    let cy = 42.0 + r
+    let full = 6.283185307179586
+    var o = ""
+    var at = 0.0
+    for i in 0..v.len() {
+        if v[i] == 0.0 || all == 0.0 { continue }
+        let part = v[i] / all
+        let to = at + part
+        let name = self.labels.get(i) ?? ""
+        let c = self.colors[i % self.colors.len()].escape()
+        let p = |a: f64| "{(cx + r * (a * full).sin()).fixed(2)} {(cy - r * (a * full).cos()).fixed(2)}"
+        o += if part > 0.99999 { "<circle cx=\"{cx}\" cy=\"{cy}\" r=\"{r}\" fill=\"{c}\"/>" } else { "<path d=\"M{cx} {cy}L{p(at)}A{r} {r} 0 {if part > 0.5 { 1 } else { 0 }} 1 {p(to)}Z\" fill=\"{c}\"/>" }
+        let y = 58.0 + f64(i) * 22.0
+        o += "<rect x=\"{(cx + r + 34.0).fixed(1)}\" y=\"{(y - 10.0).fixed(1)}\" width=\"11\" height=\"11\" fill=\"{c}\"/><text x=\"{(cx + r + 52.0).fixed(1)}\" y=\"{y.fixed(1)}\">{name.escape()} · {(part * 100.0).fixed(1)}%</text>"
+        at = to
+    }
+    o
+}
+
+/// A picture as dots; `dots` has four numbers for each one: red, green, blue, and how solid it is.
+struct Picture { width: i64, height: i64, dots: List<u8> }
+fn Picture.of(width: i64, height: i64) -> Picture { if width < 1 || height < 1 || width > 32768 || height > 32768 { panic("Picture.of: a size from 1 to 32768") }; Picture { width, height, dots: List.filled(width * height * 4, 255) } }
+fn Picture.at(self, x: i64, y: i64) -> List<u8> { let i = (y * self.width + x) * 4; self.dots.slice(i, i + 4) }
+fn Picture.put(mut self, x: i64, y: i64, dot: List<u8>) { if x >= 0 && y >= 0 && x < self.width && y < self.height { let i = (y * self.width + x) * 4; for k in 0..min(4, dot.len()) { self.dots[i + k] = dot[k] } } }
+fn Picture.four_(v: i64) -> List<u8> { [u8(v / 16777216 % 256), u8(v / 65536 % 256), u8(v / 256 % 256), u8(v % 256)] }
+fn Picture.num_(b: List<u8>, at: i64) -> i64 { i64(b[at]) * 16777216 + i64(b[at + 1]) * 65536 + i64(b[at + 2]) * 256 + i64(b[at + 3]) }
+/// The check at the end of a zlib stream.
+fn Picture.adler_(b: List<u8>) -> i64 { var a = 1; var s = 0; for x in b { a = (a + i64(x)) % 65521; s = (s + a) % 65521 }; s * 65536 + a }
+fn Picture.png(self) -> Bytes {
+    var raw: List<u8> = []
+    raw.reserve(self.height * (self.width * 4 + 1))
+    for y in 0..self.height { raw.push(0); for i in y * self.width * 4..(y + 1) * self.width * 4 { raw.push(self.dots[i]) } }
+    var out: List<u8> = [137, 80, 78, 71, 13, 10, 26, 10]
+    let piece = |name: str, data: List<u8>| { let body = Bytes.of(name).list().concat(data); Picture.four_(data.len()).concat(body).concat(Picture.four_(Hash.crc32(Bytes.from_list(body)))) }
+    out.append(piece("IHDR", Picture.four_(self.width).concat(Picture.four_(self.height)).concat([8, 6, 0, 0, 0])))
+    out.append(piece("IDAT", [120, 156].map(|x| u8(x)).concat(Bytes.from_list(raw).deflate().list()).concat(Picture.four_(Picture.adler_(raw)))))
+    out.append(piece("IEND", []))
+    Bytes.from_list(out)
+}
+/// Reads a PNG with up to 8 bits for each colour. Others, and JPEG, go through `Media` first.
+fn Picture.read(data: Bytes) -> Picture fails {
+    let b = data.list()
+    if b.len() < 45 || b.slice(0, 8) != [137, 80, 78, 71, 13, 10, 26, 10] { fail "this is no PNG" }
+    var at = 8
+    var w = 0
+    var h = 0
+    var kind = 0
+    var deep = 8
+    var packed: List<u8> = []
+    var colors: List<u8> = []
+    var clear: List<u8> = []
+    while at + 12 <= b.len() {
+        let n = Picture.num_(b, at)
+        if at + 12 + n > b.len() { fail "this PNG is cut off" }
+        let d = b.slice(at + 8, at + 8 + n)
+        match Bytes.from_list(b.slice(at + 4, at + 8)).text() ?? "" {
+            "IHDR" => {
+                if n != 13 { fail "a damaged PNG" }
+                w = Picture.num_(d, 0)
+                h = Picture.num_(d, 4)
+                kind = i64(d[9])
+                deep = i64(d[8])
+                if deep > 8 || deep < 8 && kind != 0 && kind != 3 || ![1, 2, 4, 8].contains(deep) || d[12] != 0 { fail "only PNG with up to 8 bits and without interlacing" }
+                if w < 1 || h < 1 || w > 32768 || h > 32768 || w * h > 100000000 { fail "this picture is too large" }
+            }
+            "IDAT" => packed.append(d)
+            "PLTE" => colors = d
+            "tRNS" => clear = d
+            "IEND" => break
+            _ => {}
+        }
+        at += 12 + n
+    }
+    let each = match kind { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => fail "an unknown kind of PNG" }
+    let row = (w * each * deep + 7) / 8
+    if packed.len() < 6 { fail "a PNG without a picture" }
+    let raw = Bytes.from_list(packed.slice(2, packed.len() - 4)).inflate((row + 1) * h)?.list()
+    if raw.len() != (row + 1) * h { fail "a damaged PNG" }
+    var line = List.filled(row, u8(0))
+    var p = Picture.of(w, h)
+    for y in 0..h {
+        let start = y * (row + 1)
+        let how = raw[start]
+        let above = line
+        for i in 0..row {
+            let x = i64(raw[start + 1 + i])
+            let a = if i >= each { i64(line[i - each]) } else { 0 }
+            let u = i64(above[i])
+            let c = if i >= each { i64(above[i - each]) } else { 0 }
+            let add = match how {
+                0 => 0
+                1 => a
+                2 => u
+                3 => (a + u) / 2
+                4 => { let e = a + u - c; let pa = abs(e - a); let pb = abs(e - u); let pc = abs(e - c); if pa <= pb && pa <= pc { a } else if pb <= pc { u } else { c } }
+                _ => fail "a damaged PNG"
+            }
+            line[i] = u8((x + add) % 256)
+        }
+        for x in 0..w {
+            let i = x * each
+            let o = (y * w + x) * 4
+            match kind {
+                0 | 3 if deep < 8 => {
+                    let most = shift_left(1, deep) - 1
+                    let c = bit_and(shift_right(i64(line[x * deep / 8]), 8 - deep - x * deep % 8), most)
+                    if kind == 0 { for k in 0..3 { p.dots[o + k] = u8(c * 255 / most) } }
+                    else { if c * 3 + 2 >= colors.len() { fail "a damaged PNG" }; for k in 0..3 { p.dots[o + k] = colors[c * 3 + k] }; if c < clear.len() { p.dots[o + 3] = clear[c] } }
+                }
+                0 | 4 => { for k in 0..3 { p.dots[o + k] = line[i] }; if kind == 4 { p.dots[o + 3] = line[i + 1] } }
+                3 => { let c = i64(line[i]); if c * 3 + 2 >= colors.len() { fail "a damaged PNG" }; for k in 0..3 { p.dots[o + k] = colors[c * 3 + k] }; if c < clear.len() { p.dots[o + 3] = clear[c] } }
+                _ => { for k in 0..each { p.dots[o + k] = line[i + k] } }
+            }
+        }
+    }
+    p
+}
+/// Another size; every new dot is the mean of the old ones under it.
+fn Picture.resize(self, width: i64, height: i64) -> Picture {
+    var p = Picture.of(width, height)
+    for y in 0..height {
+        let y0 = y * self.height / height
+        let y1 = max(y0 + 1, (y + 1) * self.height / height)
+        for x in 0..width {
+            let x0 = x * self.width / width
+            let x1 = max(x0 + 1, (x + 1) * self.width / width)
+            for k in 0..4 { var s = 0; for a in y0..y1 { for b in x0..x1 { s += i64(self.dots[(a * self.width + b) * 4 + k]) } }; p.dots[(y * width + x) * 4 + k] = u8(s / ((y1 - y0) * (x1 - x0))) }
+        }
+    }
+    p
+}
+fn Picture.crop(self, x: i64, y: i64, width: i64, height: i64) -> Picture fails {
+    if x < 0 || y < 0 || width < 1 || height < 1 || x + width > self.width || y + height > self.height { fail "this part is outside of the picture" }
+    var d: List<u8> = []
+    for r in y..y + height { d.append(self.dots.slice((r * self.width + x) * 4, (r * self.width + x + width) * 4)) }
+    Picture { width, height, dots: d }
+}
+/// How light every dot is, from 0 to 1.
+fn Picture.light(self) -> List<f64> { (0).until(self.width * self.height).map(|i| (f64(self.dots[i * 4]) * 0.299 + f64(self.dots[i * 4 + 1]) * 0.587 + f64(self.dots[i * 4 + 2]) * 0.114) / 255.0) }
+fn Picture.from_light(width: i64, height: i64, light: List<f64>) -> Picture { var p = Picture.of(width, height); for i in 0..min(light.len(), width * height) { let v = u8(i64((max(0.0, min(1.0, light[i])) * 255.0).round())); for k in 0..3 { p.dots[i * 4 + k] = v } }; p }
+fn Picture.gray(self) -> Picture { Picture.from_light(self.width, self.height, self.light()) }
+/// Where light changes quickly: the outlines (Sobel).
+fn Picture.edges(self) -> Picture {
+    let l = self.light()
+    let w = self.width
+    let h = self.height
+    let v = |x: i64, y: i64| l[max(0, min(h - 1, y)) * w + max(0, min(w - 1, x))]
+    var out: List<f64> = []
+    for y in 0..h { for x in 0..w {
+        let a = v(x + 1, y - 1) + 2.0 * v(x + 1, y) + v(x + 1, y + 1) - v(x - 1, y - 1) - 2.0 * v(x - 1, y) - v(x - 1, y + 1)
+        let b = v(x - 1, y + 1) + 2.0 * v(x, y + 1) + v(x + 1, y + 1) - v(x - 1, y - 1) - 2.0 * v(x, y - 1) - v(x + 1, y - 1)
+        out.push((a * a + b * b).sqrt() / 4.0)
+    } }
+    Picture.from_light(w, h, out)
+}
+fn Picture.blur(self, size: i64) -> Picture {
+    // one way and then the other: the same result as a square, much faster
+    let w = self.width
+    let h = self.height
+    let n = max(0, size)
+    var a = self
+    for y in 0..h { for k in 0..4 { var s = 0; for x in 0 - n..n + 1 { s += i64(self.dots[(y * w + max(0, min(w - 1, x))) * 4 + k]) }; for x in 0..w { a.dots[(y * w + x) * 4 + k] = u8(s / (2 * n + 1)); s += i64(self.dots[(y * w + min(w - 1, x + n + 1)) * 4 + k]) - i64(self.dots[(y * w + max(0, x - n)) * 4 + k]) } } }
+    var b = a
+    for x in 0..w { for k in 0..4 { var s = 0; for y in 0 - n..n + 1 { s += i64(a.dots[(max(0, min(h - 1, y)) * w + x) * 4 + k]) }; for y in 0..h { b.dots[(y * w + x) * 4 + k] = u8(s / (2 * n + 1)); s += i64(a.dots[(min(h - 1, y + n + 1) * w + x) * 4 + k]) - i64(a.dots[(max(0, y - n) * w + x) * 4 + k]) } } }
+    b
+}

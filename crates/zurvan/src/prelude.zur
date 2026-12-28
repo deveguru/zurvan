@@ -239,6 +239,11 @@ fn Response.text(body: str) -> Response { Response { status: 200, headers: ["con
 fn Response.html(page: Html) -> Response { Response { status: 200, headers: ["content-type": "text/html; charset=utf-8"], body: page.text } }
 fn Response.json<T>(value: T) -> Response { Response { status: 200, headers: ["content-type": "application/json"], body: Json.encode(value) } }
 fn Response.error(status: i64, message: str) -> Response { var r = Response.json(Reply_ { error: message }); r.status = status; r }
+/// The answer as it came, also when it is no text.
+fn Response.bytes(self) -> Bytes { if self.headers.has("%bytes") { Bytes.from_base64(self.body) ?? Bytes.of("") } else { Bytes.of(self.body) } }
+/// Sends a file or anything that is no text.
+fn Http.send_bytes(method: str, url: str, headers: Map<str, str>, body: Bytes) -> Response fails needs { Http } { var h = headers; h["%bytes"] = "1"; Http.send(method, url, h, body.base64())? }
+fn Http.load(url: str) -> Bytes fails needs { Http } { let r = Http.send("GET", url, [:], "")?; if r.status >= 400 { fail "{url}: status {r.status}" }; r.bytes() }
 /// Safe to put into a page: `<` and friends become harmless.
 fn str.escape(self) -> str { self.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;") }
 /// The visitor's side of an answer that goes on. `false`: the visitor has left.
@@ -467,6 +472,8 @@ extern fn f64.fixed(self, digits: i64) -> str
 extern fn f64.atan2(self, x: f64) -> f64
 extern fn f64.log10(self) -> f64
 struct Finished { code: i64, output: str, errors: str }
+/// A connection to another computer, by number; `Stream` makes it comfortable. `receive` gives an empty `Bytes` when the other side is done.
+service Tcp { fn open(host: str, port: i64, secure: bool) -> i64 fails  fn secure(line: i64, host: str) fails  fn send(line: i64, data: Bytes) fails  fn receive(line: i64, ms: i64) -> Bytes fails  fn close(line: i64) }
 service Process { fn run(program: str, args: List<str>) -> Finished fails }
 
 /// For the first program of a system (Zurvan OS). Linux only.

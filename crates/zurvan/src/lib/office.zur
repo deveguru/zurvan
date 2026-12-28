@@ -1,0 +1,247 @@
+// Sym, Proto, Word
+
+/// Formulas with letters: read, simplified, differentiated, worked out.
+enum Sym { SymNumber(f64), SymName(str), SymSum(List<Sym>), SymProduct(List<Sym>), SymPower(List<Sym>), SymCall(str, List<Sym>) }
+struct SymReader_ { words: List<str>, at: i64 }
+fn SymReader_.now(self) -> str { self.words.get(self.at) ?? "" }
+fn SymReader_.eat(mut self, w: str) -> bool { let r = self.now() == w; if r { self.at += 1 }; r }
+/// For example `2x^2 + sin(x)/3`.
+fn Sym.parse(text: str) -> Sym fails {
+    if Regex.test(r"[^\w\s+\-*/^().]", text) { fail "`{text}` has signs that are no formula" }
+    var r = SymReader_ { words: Regex.all(r"\d+(?:\.\d+)?|[A-Za-z_]\w*|[+\-*/^()]", text).map(|m| m.text), at: 0 }
+    let s = Sym.sum_(mut r, 0)?
+    if r.at != r.words.len() { fail "`{r.now()}` was not expected here" }
+    s.simple()
+}
+fn Sym.sum_(mut r: SymReader_, deep: i64) -> Sym fails {
+    if deep > 200 { fail "nested too deeply" }
+    var all = [Sym.product_(mut r, deep)?]
+    while r.now() == "+" || r.now() == "-" { let minus = r.eat("-"); if !minus { let _ = r.eat("+") }; let p = Sym.product_(mut r, deep)?; all.push(if minus { SymProduct([SymNumber(-1.0), p]) } else { p }) }
+    SymSum(all)
+}
+fn Sym.product_(mut r: SymReader_, deep: i64) -> Sym fails {
+    if r.eat("-") { return SymProduct([SymNumber(-1.0), Sym.product_(mut r, deep + 1)?]) }
+    var all = [Sym.power_(mut r, deep)?]
+    while true {
+        if r.eat("*") { all.push(Sym.power_(mut r, deep)?) }
+        else if r.eat("/") { all.push(SymPower([Sym.power_(mut r, deep)?, SymNumber(-1.0)])) }
+        else if Regex.test(r"^[\w(]", r.now()) { all.push(Sym.power_(mut r, deep)?) }
+        else { break }
+    }
+    SymProduct(all)
+}
+fn Sym.power_(mut r: SymReader_, deep: i64) -> Sym fails {
+    let b = Sym.atom_(mut r, deep)?
+    if r.eat("^") { let e = if r.eat("-") { SymProduct([SymNumber(-1.0), Sym.power_(mut r, deep + 1)?]) } else { Sym.power_(mut r, deep + 1)? }; return SymPower([b, e]) }
+    b
+}
+fn Sym.atom_(mut r: SymReader_, deep: i64) -> Sym fails {
+    let w = r.now()
+    r.at += 1
+    if w == "(" { let s = Sym.sum_(mut r, deep + 1)?; if !r.eat(")") { fail "`)` is missing" }; return s }
+    if let Some(n) = w.to_f64() { return SymNumber(n) }
+    if !Regex.test(r"^[A-Za-z_]", w) { fail if w.is_empty() { "the formula ends too early" } else { "`{w}` was not expected here" } }
+    if ["sin", "cos", "tan", "exp", "ln", "sqrt"].contains(w) { if !r.eat("(") { fail "`{w}` needs `(`" }; let s = Sym.sum_(mut r, deep + 1)?; if !r.eat(")") { fail "`)` is missing" }; return if w == "sqrt" { SymPower([s, SymNumber(0.5)]) } else { SymCall(w, [s]) } }
+    SymName(w)
+}
+fn Sym.key_(self) -> str { match self { SymNumber(n) => "0{n}", SymName(s) => "1{s}", SymPower(p) => "2{p[0].key_()}^{p[1].key_()}", SymCall(f, a) => "3{f}{a[0].key_()}", SymProduct(l) => "4{l.map(|x| x.key_())}", SymSum(l) => "5{l.map(|x| x.key_())}" } }
+/// Puts together what belongs together: `x + x` becomes `2x`.
+fn Sym.simple(self) -> Sym {
+    match self {
+        SymNumber(_) | SymName(_) => self
+        SymCall(f, a) => { let x = a[0].simple(); match x { SymNumber(n) => { let v = Sym.call_(f, n); if (f == "sin" || f == "tan" || f == "ln") && v == 0.0 || (f == "cos" || f == "exp") && v == 1.0 { SymNumber(v) } else { SymCall(f, [x]) } }, _ => SymCall(f, [x]) } }
+        SymPower(p) => {
+            let b = p[0].simple()
+            let e = p[1].simple()
+            if e == SymNumber(0.0) { return SymNumber(1.0) }
+            if e == SymNumber(1.0) { return b }
+            match b {
+                SymNumber(n) => { if let SymNumber(m) = e { let v = n.pow(m); if !v.is_nan() && v == v.round() && abs(v) < 1e15 || m == -1.0 && n != 0.0 && (1.0 / n) * n == 1.0 && abs(n) < 1e6 && v.fixed(6).to_f64() == Some(v) { return SymNumber(v) } }; SymPower([b, e]) }
+                SymPower(q) => { if let SymNumber(m) = e { if m == m.round() { return SymPower([q[0], SymProduct([q[1], e])]).simple() } }; SymPower([b, e]) }
+                SymProduct(l) => { if let SymNumber(m) = e { if m == m.round() { return SymProduct(l.map(|x| SymPower([x, e]))).simple() } }; SymPower([b, e]) }
+                _ => SymPower([b, e])
+            }
+        }
+        SymProduct(l) => {
+            var n = 1.0
+            var bases: List<Sym> = []
+            var powers: List<List<Sym>> = []
+            for x in Sym.flat_(l.map(|x| x.simple()), true) {
+                if let SymNumber(v) = x { n *= v; continue }
+                var b = x
+                var e = SymNumber(1.0)
+                if let SymPower(p) = x { b = p[0]; e = p[1] }
+                match bases.index_of(b) { Some(i) => powers[i].push(e), None => { bases.push(b); powers.push([e]) } }
+            }
+            if n == 0.0 { return SymNumber(0.0) }
+            var out: List<Sym> = []
+            for i in 0..bases.len() { let e = SymSum(powers[i]).simple(); let f = if powers[i].len() == 1 { if e == SymNumber(1.0) { bases[i] } else { SymPower([bases[i], e]) } } else { SymPower([bases[i], e]).simple() }; if let SymNumber(v) = f { n *= v } else { out.push(f) } }
+            out.sort_by(|x| x.key_())
+            if out.is_empty() { return SymNumber(n) }
+            if out.len() == 1 && n != 1.0 { if let SymSum(m) = out[0] { return SymSum(m.map(|x| SymProduct([SymNumber(n), x]))).simple() } }
+            if n != 1.0 { out = [SymNumber(n)].concat(out) }
+            if out.len() == 1 { out[0] } else { SymProduct(out) }
+        }
+        SymSum(l) => {
+            var n = 0.0
+            var parts: List<Sym> = []
+            var times: List<f64> = []
+            for x in Sym.flat_(l.map(|x| x.simple()), false) {
+                if let SymNumber(v) = x { n += v; continue }
+                var many = 1.0
+                var what = x
+                if let SymProduct(f) = x { if let SymNumber(v) = f[0] { many = v; what = if f.len() == 2 { f[1] } else { SymProduct(f.slice(1, f.len())) } } }
+                match parts.index_of(what) { Some(i) => times[i] += many, None => { parts.push(what); times.push(many) } }
+            }
+            var out: List<Sym> = []
+            for i in 0..parts.len() { if times[i] != 0.0 { out.push(if times[i] == 1.0 { parts[i] } else { match parts[i] { SymProduct(f) => SymProduct([SymNumber(times[i])].concat(f)), x => SymProduct([SymNumber(times[i]), x]) } }) } }
+            out.sort_by(|x| x.key_())
+            if n != 0.0 || out.is_empty() { out.push(SymNumber(n)) }
+            if out.len() == 1 { out[0] } else { SymSum(out) }
+        }
+    }
+}
+fn Sym.flat_(l: List<Sym>, times: bool) -> List<Sym> { var out: List<Sym> = []; for x in l { match x { SymProduct(m) => { if times { out.append(m) } else { out.push(x) } } SymSum(m) => { if times { out.push(x) } else { out.append(m) } } _ => out.push(x) } }; out }
+fn Sym.call_(f: str, x: f64) -> f64 { match f { "sin" => x.sin(), "cos" => x.cos(), "tan" => x.tan(), "exp" => x.exp(), _ => x.ln() } }
+/// How it changes when `by` changes.
+fn Sym.slope(self, by: str) -> Sym { self.d_(by).simple() }
+fn Sym.d_(self, by: str) -> Sym {
+    match self {
+        SymNumber(_) => SymNumber(0.0)
+        SymName(s) => SymNumber(if s == by { 1.0 } else { 0.0 })
+        SymSum(l) => SymSum(l.map(|x| x.d_(by)))
+        SymProduct(l) => SymSum((0).until(l.len()).map(|i| SymProduct((0).until(l.len()).map(|k| if i == k { l[k].d_(by) } else { l[k] }))))
+        SymPower(p) => match p[1] { SymNumber(n) => SymProduct([SymNumber(n), SymPower([p[0], SymNumber(n - 1.0)]), p[0].d_(by)]), _ => SymProduct([self, SymSum([SymProduct([p[1].d_(by), SymCall("ln", [p[0]])]), SymProduct([p[1], p[0].d_(by), SymPower([p[0], SymNumber(-1.0)])])])]) }
+        SymCall(f, a) => SymProduct([match f { "sin" => SymCall("cos", a), "cos" => SymProduct([SymNumber(-1.0), SymCall("sin", a)]), "tan" => SymPower([SymCall("cos", a), SymNumber(-2.0)]), "exp" => self, _ => SymPower([a[0], SymNumber(-1.0)]) }, a[0].d_(by)])
+    }
+}
+/// The number, when every letter has a value.
+fn Sym.at(self, values: Map<str, f64>) -> f64 fails {
+    Ok(match self {
+        SymNumber(n) => n
+        SymName(s) => values.get(s) ?? fail "`{s}` has no value"
+        SymSum(l) => { var t = 0.0; for x in l { t += x.at(values)? }; t }
+        SymProduct(l) => { var t = 1.0; for x in l { t *= x.at(values)? }; t }
+        SymPower(p) => p[0].at(values)?.pow(p[1].at(values)?)
+        SymCall(f, a) => Sym.call_(f, a[0].at(values)?)
+    })
+}
+fn Sym.text(self) -> str {
+    let round = |x: Sym| match x { SymSum(_) => "({x.text()})", _ => x.text() }
+    let tight = |x: Sym| match x { SymSum(_) | SymProduct(_) | SymPower(_) => "({x.text()})", SymNumber(n) => if n < 0.0 { "({x.text()})" } else { x.text() }, _ => x.text() }
+    match self {
+        SymNumber(n) => if n == n.round() && abs(n) < 1e15 { "{i64(n)}" } else { "{n}" }
+        SymName(s) => s
+        SymCall(f, a) => "{f}({a[0].text()})"
+        SymPower(p) => if p[1] == SymNumber(0.5) { "sqrt({p[0].text()})" } else if (match p[1] { SymNumber(n) => n < 0.0, _ => false }) { SymProduct([self]).text() } else { "{tight(p[0])}^{tight(p[1])}" }
+        SymSum(l) => { var s = l[0].text(); for x in l.slice(1, l.len()) { let t = x.text(); s += if t.starts_with("-") { " - {t.slice(1, t.len())}" } else { " + {t}" } }; s }
+        SymProduct(l) => {
+            var up: List<Sym> = []
+            var down: List<Sym> = []
+            for x in l { match x { SymPower(p) => { if let SymNumber(n) = p[1] { if n < 0.0 { down.push(SymPower([p[0], SymNumber(0.0 - n)]).simple()); continue } }; up.push(x) } _ => up.push(x) } }
+            var minus = ""
+            if let Some(SymNumber(n)) = up.first() { if n == -1.0 && up.len() > 1 { minus = "-"; up = up.slice(1, up.len()) } }
+            let a = if up.is_empty() { "1" } else { "*".join(up.map(round)) }
+            if down.is_empty() { minus + a } else { "{minus}{a}/{if down.len() == 1 { tight(down[0]) } else { "({"*".join(down.map(round))})" }}" }
+        }
+    }
+}
+
+// ---- Protobuf: the bytes, without a schema
+enum ProtoValue { ProtoWhole(i64), ProtoHalf(f64), ProtoData(Bytes) }
+struct ProtoField { number: i64, value: ProtoValue }
+fn Proto.whole_(mut out: List<u8>, value: i64) {
+    // ten bytes for a number below zero, as the format says
+    var v = value
+    for _ in 0..10 { let low = bit_and(v, 127); v = bit_and(shift_right(v, 7), 144115188075855871); if v == 0 { out.push(u8(low)); return }; out.push(u8(low + 128)) }
+}
+fn Proto.write(fields: List<ProtoField>) -> Bytes fails {
+    var out: List<u8> = []
+    for f in fields {
+        if f.number < 1 || f.number > 536870911 { fail "a field number from 1 to 536870911" }
+        match f.value {
+            ProtoWhole(n) => { Proto.whole_(mut out, f.number * 8); Proto.whole_(mut out, n) }
+            ProtoHalf(x) => { Proto.whole_(mut out, f.number * 8 + 1); out.append(Proto.eight_(x)) }
+            ProtoData(b) => { Proto.whole_(mut out, f.number * 8 + 2); Proto.whole_(mut out, b.len()); out.append(b.list()) }
+        }
+    }
+    Bytes.from_list(out)
+}
+/// The eight bytes of a decimal number (IEEE 754, the smallest first).
+fn Proto.eight_(x: f64) -> List<u8> {
+    var bits = List.filled(8, u8(0))
+    if x == 0.0 && !"{x}".starts_with("-") { return bits }
+    let minus = x < 0.0 || "{x}".starts_with("-")
+    var m = abs(x)
+    var e = 1023
+    if m.is_nan() { e = 2047; m = 1.5 } else if m > 1.7976931348623157e308 { e = 2047; m = 1.0 } else if m == 0.0 { e = 0; m = 1.0 } else { while m >= 2.0 { m /= 2.0; e += 1 }; while m < 1.0 && e > 1 { m *= 2.0; e -= 1 }; if m < 1.0 { e = 0; m += 1.0 } }
+    var f = i64((m - 1.0) * 4503599627370496.0)
+    for i in 0..6 { bits[i] = u8(f % 256); f /= 256 }
+    bits[6] = u8(f + e % 16 * 16)
+    bits[7] = u8(e / 16 + if minus { 128 } else { 0 })
+    bits
+}
+fn Proto.half_(b: List<u8>) -> f64 {
+    let e = i64(b[7]) % 128 * 16 + i64(b[6]) / 16
+    var f = i64(b[6]) % 16
+    var i = 5
+    while i >= 0 { f = f * 256 + i64(b[i]); i -= 1 }
+    let sign = if b[7] >= 128 { -1.0 } else { 1.0 }
+    let part = f64(f) / 4503599627370496.0
+    if e == 2047 { return if f == 0 { sign * 1e308 * 10.0 } else { (0.0 - 1.0).sqrt() } }
+    if e == 0 { sign * part * (2.0).pow(-1022.0) } else { sign * (1.0 + part) * (2.0).pow(f64(e - 1023)) }
+}
+fn Proto.read(data: Bytes) -> List<ProtoField> fails {
+    let b = data.list()
+    var at = 0
+    var out: List<ProtoField> = []
+    while at < b.len() {
+        var head = 0
+        var parts: List<i64> = []
+        for part in 0..2 {
+            if part == 1 && head % 8 == 1 { break }
+            var v = 0
+            var s = 0
+            while true { if at >= b.len() || s > 63 { fail "damaged Protobuf data" }; let x = i64(b[at]); at += 1; v = bit_or(v, wrap_shift_left(x % 128, s)); s += 7; if x < 128 { break } }
+            if part == 0 { head = v; if head < 8 { fail "damaged Protobuf data" }; if ![0, 1, 2].contains(head % 8) { if head % 8 == 5 && at + 4 <= b.len() { at += 4; break }; fail "a kind of field that is not known" } } else { parts.push(v) }
+        }
+        match head % 8 {
+            0 => out.push(ProtoField { number: head / 8, value: ProtoWhole(parts[0]) })
+            1 => { if at + 8 > b.len() { fail "damaged Protobuf data" }; out.push(ProtoField { number: head / 8, value: ProtoHalf(Proto.half_(b.slice(at, at + 8))) }); at += 8 }
+            2 => { let n = parts[0]; if n < 0 || n > b.len() - at { fail "damaged Protobuf data" }; out.push(ProtoField { number: head / 8, value: ProtoData(Bytes.from_list(b.slice(at, at + n))) }); at += n }
+            _ => {}
+        }
+    }
+    out
+}
+
+// ---- Word
+enum WordPart { WordTitle(i64, str), WordText(str), WordList(List<str>), WordTable(List<List<str>>) }
+/// A .docx file. `right`: written from right to left, for Persian and Arabic.
+fn Word.write(parts: List<WordPart>, right: bool) -> Bytes {
+    let run = |s: str, more: str| "<w:r><w:rPr>{more}{if right { "<w:rtl/>" } else { "" }}</w:rPr><w:t xml:space=\"preserve\">{s.escape()}</w:t></w:r>"
+    let par = |s: str, style: str, more: str| "<w:p><w:pPr>{style}{if right { "<w:bidi/>" } else { "" }}</w:pPr>{run(s, more)}</w:p>"
+    var body = ""
+    for p in parts {
+        body += match p {
+            WordTitle(n, s) => { let size = [40, 32, 26][max(0, min(2, n - 1))]; par(s, "<w:spacing w:before=\"240\" w:after=\"120\"/><w:outlineLvl w:val=\"{max(0, min(8, n - 1))}\"/>", "<w:b/><w:bCs/><w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>") }
+            WordText(s) => "".join(s.split("\n").map(|x| par(x, "<w:spacing w:after=\"120\"/>", "")))
+            WordList(l) => "".join(l.map(|x| par("•  {x}", "<w:ind w:start=\"360\"/>", "")))
+            WordTable(rows) => { let line = "".join(["top", "left", "bottom", "right", "insideH", "insideV"].map(|s| "<w:{s} w:val=\"single\" w:sz=\"4\" w:color=\"999999\"/>")); "<w:tbl><w:tblPr>{if right { "<w:bidiVisual/>" } else { "" }}<w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>{line}</w:tblBorders></w:tblPr>{"".join(rows.map(|r| "<w:tr>{"".join(r.map(|c| "<w:tc>{par(c, "", "")}</w:tc>"))}</w:tr>"))}</w:tbl>{par("", "", "")}" }
+        }
+    }
+    let ns = "http://schemas.openxmlformats.org"
+    let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
+    let f = |name: str, text: str| ZipFile { name, data: Bytes.of(head + text) }
+    Zip.write([
+        f("[Content_Types].xml", "<Types xmlns=\"{ns}/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"),
+        f("_rels/.rels", "<Relationships xmlns=\"{ns}/package/2006/relationships\"><Relationship Id=\"r1\" Type=\"{ns}/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"),
+        f("word/document.xml", "<w:document xmlns:w=\"{ns}/wordprocessingml/2006/main\"><w:body>{body}<w:sectPr>{if right { "<w:bidi/>" } else { "" }}</w:sectPr></w:body></w:document>")
+    ])
+}
+/// The readable text of a .docx file, one line for each paragraph.
+fn Word.text(data: Bytes) -> str fails {
+    let f = Zip.read(data, 200000000)?.find(|f| f.name == "word/document.xml") ?? fail "this is no Word file"
+    let x = f.data.text() ?? fail "a damaged Word file"
+    "\n".join(Regex.all(r"(?s)<w:p[ >].*?</w:p>|<w:p/>", x).map(|p| "".join(Regex.all(r"(?s)<w:t(?: [^>]*)?>(.*?)</w:t>|<w:(tab|br)/>", p.text).map(|t| if t.text == "<w:tab/>" { "\t" } else if t.text == "<w:br/>" { "\n" } else { Html.decode(t.groups[0]) }))))
+}

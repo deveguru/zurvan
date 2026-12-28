@@ -1,0 +1,133 @@
+// Charts, pictures, formulas, Protobuf, Word, MCP, crawling, payments, sound. Nothing here reaches the network.
+fn close(a: f64, b: f64) -> bool { abs(a - b) <= 1e-6 * max(1.0, max(abs(a), abs(b))) }
+test "charts" {
+    let x = [0.0, 1.0, 2.0, 3.0]
+    let c = Chart.lines("Sales <2026>", [Series { name: "a&b", x, y: [1.0, 5.0, 2.0, 8.0] }]).svg()
+    assert c.starts_with("<svg ") && c.ends_with("</svg>") && c.contains("Sales &lt;2026&gt;") && c.contains("a&amp;b") && !c.contains("<2026>")
+    let _ = Xml.parse(c)?
+    assert Regex.all("<rect ", Chart.bars("b", ["x", "y"], [Series { name: "", x: [], y: [3.0, -4.0] }]).svg()).len() == 2
+    assert Chart.ticks(0.0, 97.0, 5) == [0.0, 20.0, 40.0, 60.0, 80.0] && Chart.ticks(1.0, 1.0, 5) == [1.0]
+    let bad = Chart.lines("holes", [Series { name: "", x, y: [1.0, 0.0 / zero(), 3.0, 4.0] }]).svg()
+    assert !bad.contains("NaN") && !bad.contains("inf") && Regex.all(r#"d="(M[^"]*)" fill="none""#, bad)[0].groups[0].split("M").len() == 3
+    assert Chart.pie("p", ["a", "b"], [1.0, 3.0]).svg().contains("25.0%") && Chart.pie("one", ["a"], [1.0]).svg().contains("<circle")
+    assert Regex.all("<title>", Chart.spread("s", [1.0, 1.1, 2.0, 9.0], 4).svg()).len() == 4
+    let _ = Xml.parse(Chart.lines("empty", []).svg())?
+}
+test "a picture survives its file" (w: i64 in 1..12, h: i64 in 1..12, seed: i64) {
+    var p = Picture.of(w, h)
+    var r = Rng.of(seed)
+    for i in 0..p.dots.len() { p.dots[i] = u8(r.int(0, 255)) }
+    assert Picture.read(p.png())? == p
+    assert (Picture.read(p.png().slice(0, p.png().len() - 20)) catch _ { Picture.of(1, 1) }).dots == [255, 255, 255, 255]
+}
+test "changing a picture" {
+    var p = Picture.of(8, 8)
+    for y in 0..8 { for x in 0..4 { p.put(x, y, [0, 0, 0, 255]) } }
+    assert p.resize(2, 1).dots == [0, 0, 0, 255, 255, 255, 255, 255] && p.crop(3, 0, 2, 1)?.dots == [0, 0, 0, 255, 255, 255, 255, 255]
+    let e = p.edges()
+    assert e.at(3, 4)[0] == 255 && e.at(4, 4)[0] == 255 && e.at(1, 4)[0] == 0 && e.at(6, 4)[0] == 0
+    assert p.blur(1).at(4, 4)[0] == 170 && p.blur(0) == p && p.gray() == p
+}
+test "formulas" {
+    for w in [["x + x", "2*x"], ["2x^2*x", "2*x^3"], ["(x+1)-(x+1)", "0"], ["x/x", "1"], ["3 - 2", "1"], ["-(-x)", "x"], ["x*0 + y", "y"], ["2^3^2", "512"], ["1/x", "1/x"], ["-x^2", "-x^2"], ["sqrt(x)^2", "x"], ["a b / (c d)", "a*b/(c*d)"]] { assert Sym.parse(w[0])?.text() == w[1] }
+    assert Sym.parse("x^3 + 2x")?.slope("x").text() == Sym.parse("3x^2 + 2")?.text() && Sym.parse("sin(x)")?.slope("x").text() == "cos(x)" && Sym.parse("exp(2x)")?.slope("x").text() == "2*exp(2*x)"
+    for bad in ["", "x +", "(x", "x)", "2 ** 3", "sin x", "x $ y"] { assert (Sym.parse(bad) catch _ { SymName("bad") }) == SymName("bad") }
+}
+test "the slope is the slope" (k: i64 in 0..8, at: i64 in 1..40) {
+    let s = Sym.parse(["x^3 - 4x", "sin(x)*x", "exp(x/9)/x", "ln(x+2)^2", "sqrt(x^2+1)", "x^x", "tan(x/50)", "(x+1)(x-1)/(x^2+3)"][k])?
+    let x = f64(at) / 7.0 + 0.3
+    let h = 1e-5
+    let real = (s.at(["x": x + h])? - s.at(["x": x - h])?) / (2.0 * h)
+    assert abs(s.slope("x").at(["x": x])? - real) < 1e-4 * max(1.0, abs(real))
+    // written down and read again it is the same function
+    assert close(Sym.parse(s.slope("x").text())?.at(["x": x])?, s.slope("x").at(["x": x])?)
+}
+test "protobuf" (n: i64, f: f64, s: str) {
+    let all = [ProtoField { number: 1, value: ProtoWhole(n) }, ProtoField { number: 200, value: ProtoHalf(f) }, ProtoField { number: 3, value: ProtoData(Bytes.of(s)) }]
+    let r = Proto.read(Proto.write(all)?)?
+    assert r[0] == all[0] && r[2] == all[2]
+    if let ProtoHalf(g) = r[1].value { assert g == f || g.is_nan() && f.is_nan() }
+}
+test "protobuf as others write it" {
+    assert Proto.write([ProtoField { number: 1, value: ProtoWhole(150) }])?.hex() == "089601" && Proto.write([ProtoField { number: 2, value: ProtoData(Bytes.of("testing")) }])?.hex() == "120774657374696e67" && Proto.write([ProtoField { number: 1, value: ProtoWhole(-1) }])?.hex() == "08ffffffffffffffffff01"
+    assert Proto.write([ProtoField { number: 1, value: ProtoHalf(-2.5) }])?.hex() == "0900000000000004c0"
+    for bad in [[8], [18, 5, 1], [9, 1], [7], [8, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1]] { assert (Proto.read(Bytes.from_list(bad.map(|x| u8(x)))) catch _ { [ProtoField { number: 9, value: ProtoWhole(9) }] })[0].number == 9 }
+}
+test "word" {
+    let d = Word.write([WordTitle(1, "گزارش <ماه>"), WordText("one & two\nthree"), WordList(["a", "b"]), WordTable([["name", "price"], ["چای", "12"]])], true)
+    assert Word.text(d)? == "گزارش <ماه>\none & two\nthree\n•  a\n•  b\nname\nprice\nچای\n12\n"
+    assert (Word.text(Bytes.of("x")) catch _ { "bad" }) == "bad"
+}
+/// Finds a price.
+tool fn price_of(name: str) -> i64 fails { if name == "tea" { 120 } else { fail "no {name}" } }
+fn mcp(m: str) -> str { Mcp.answer("shop", [tool_price_of()], m) ?? "silent" }
+test "a server for tools" {
+    assert mcp(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#).contains(r#""protocolVersion":"2025-03-26""#)
+    assert mcp(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#) == "silent"
+    let l = mcp(r#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#)
+    assert l.contains(r#""id":"a""#) && l.contains("Finds a price.") && l.contains(r#""required":["name"]"#)
+    assert mcp(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"price_of","arguments":{"name":"tea"}}}"#) == r#"{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"120"}],"isError":false}}"#
+    assert mcp(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"price_of","arguments":{"name":"gold"}}}"#).contains(r#""isError":true"#)
+    assert mcp(r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rm"}}"#).contains("-32602") && mcp("oops").contains("-32700") && mcp(r#"{"id":1,"method":"x"}"#).contains("-32601")
+}
+test "asking a server for tools" {
+    // the other side is our own server; one answer comes as a stream
+    provide Http { send: |_, _, h, b| { let a = mcp(b); if b.contains("tools/call") { assert h["mcp-session-id"] == "s1"; Response { status: 200, headers: ["content-type": "text/event-stream"], body: "event: message\ndata: {a}\n\n" } } else { Response { status: 200, headers: ["content-type": "application/json", "mcp-session-id": "s1"], body: a } } } } {
+        let s = McpServer { url: "https://example.com/mcp", key: "k" }
+        assert s.tools()? == [McpTool { name: "price_of", about: "Finds a price." }] && s.call("price_of", r#"{"name":"tea"}"#)? == "120"
+        assert (s.call("price_of", r#"{"name":"x"}"#) catch e { e.message }) == "price_of: error: no x" || (s.call("price_of", r#"{"name":"x"}"#) catch e { e.message }) == "price_of: no x"
+    }
+}
+test "what robots may read" {
+    let r = "User-agent: *\nDisallow: /private\nAllow: /private/open\nDisallow: /*.pdf$\n\nUser-agent: BadBot\nUser-agent: Other\nDisallow: /\n"
+    assert Crawl.allowed(r, "zurvan", "/") && !Crawl.allowed(r, "zurvan", "/private/x") && Crawl.allowed(r, "zurvan", "/private/open/1") && !Crawl.allowed(r, "zurvan", "/a/b.pdf") && Crawl.allowed(r, "zurvan", "/a/b.pdf?x")
+    assert !Crawl.allowed(r, "badbot/1.0", "/") && !Crawl.allowed(r, "Other", "/a") && Crawl.allowed("", "zurvan", "/x")
+}
+test "crawling one site" {
+    let page = |links: List<str>| Response { status: 200, headers: ["content-type": "text/html"], body: "<title>t</title>" + "".join(links.map(|l| "<a href=\"{l}\">x</a>")) }
+    provide Clock { sleep_ms: |_| {}, now_ms: || 0 } { provide Http { send: |_, u, _, _| match u {
+        "https://a.ir/robots.txt" => Response { status: 200, headers: [:], body: "User-agent: *\nDisallow: /no" }
+        "https://a.ir/" => page(["b/c?x=1#top", "/no/way", "https://evil.com/", "mailto:x@y.z", "https://a.ir.evil.com/", "b/./../d"])
+        "https://a.ir/b/c?x=1" => page(["../e", "//a.ir/", "?y=2"])
+        "https://a.ir/d" | "https://a.ir/e" | "https://a.ir/b/c?y=2" => page(["/"])
+        _ => { panic("nobody should ask for {u}"); page([]) }
+    } } {
+        assert Crawl.site(CrawlPlan { start: "https://a.ir/", most: 10, wait_ms: 500, robot: "zurvan" })?.map(|p| p.url) == ["https://a.ir/", "https://a.ir/b/c?x=1", "https://a.ir/d", "https://a.ir/e", "https://a.ir/b/c?y=2"]
+        assert Crawl.site(CrawlPlan { start: "https://a.ir/", most: 2, wait_ms: 0, robot: "zurvan" })?.len() == 2
+    } }
+}
+test "paying" {
+    let z = ZarinPal { merchant: "m", test: true }
+    provide Http { send: |_, u, _, b| Response { status: 200, headers: [:], body: if u.ends_with("request.json") { assert u.starts_with("https://sandbox.zarinpal.com/") && b.contains(r#""amount":5000,"currency":"IRT""#); r#"{"data":{"code":100,"authority":"A1"},"errors":[]}"# } else if b.contains(r#""amount":5000"#) { r#"{"data":{"code":100,"ref_id":201},"errors":[]}"# } else { r#"{"data":[],"errors":{"code":-50,"message":"amounts differ"}}"# } } } {
+        let p = z.start(5000, "tea", "https://a.ir/back")?
+        assert p == Payment { id: "A1", url: "https://sandbox.zarinpal.com/pg/StartPay/A1" } && z.confirm("A1", 5000)? == 201
+        assert (z.confirm("A1", 1) catch e { panic_not(e.message) }) == -1 && (z.start(10, "", "") catch _ { p }) == p
+    }
+    let sign = Hash.hmac_sha256(Bytes.of("whsec"), Bytes.of("100.body")).hex()
+    assert Stripe.genuine("body", "t=100,v1=00,v1={sign}", "whsec", 200) && !Stripe.genuine("body", "t=100,v1={sign}", "whsec", 900) && !Stripe.genuine("bodY", "t=100,v1={sign}", "whsec", 200) && !Stripe.genuine("body", "", "whsec", 0)
+}
+fn panic_not(m: str) -> i64 { if m == "ZarinPal: amounts differ" { -1 } else { 0 } }
+test "sound goes as bytes" {
+    provide Http { send: |_, u, h, b| if u.ends_with("speech") { Response { status: 200, headers: ["%bytes": "1"], body: Bytes.from_list([255, 0, 1]).base64() } } else { let raw = Bytes.from_base64(b) ?? Bytes.of(""); assert h["%bytes"] == "1" && raw.find(Bytes.from_list([255, 254]), 0) != None; Response { status: 200, headers: [:], body: r#"{"text":"hello"}"# } } } {
+        let a = OpenAi.at("https://x/v1", "k")
+        assert a.speak("m", "v", "hi")?.list() == [255, 0, 1] && a.hear("m", "a\"b\r\n.mp3", Bytes.from_list([255, 254, 13]))? == "hello"
+    }
+}
+test "numbers of the program" {
+    // they are shared, so another run of this test may have counted already
+    let old = seen_()
+    Metrics.count("visits total", ["page": "/a\"b"], 1.0)
+    Metrics.count("visits total", ["page": "/a\"b"], 2.0)
+    Metrics.set("load", [:], 0.5)
+    assert seen_() == old + 3.0 && Metrics.text().starts_with("load 0.5\n")
+}
+fn seen_() -> f64 { match Metrics.text().lines().find(|l| l.starts_with("visits_total\{page=\"/a\\\"b\"\} ")) { Some(l) => (l.split(" ").last() ?? "").to_f64() ?? -1.0, None => 0.0 } }
+test "the internet archive" {
+    provide Http { send: |_, u, _, _| Response { status: 200, headers: [:], body: if u.contains("/cdx/") { assert u.contains("url=a.ir%2Fx") && u.contains("&from=2015&to=2016"); r#"[["timestamp","original","statuscode"],["20150131120500","http://a.ir/x","200"]]"# } else if u.contains("available") { if u.contains("none") { r#"{"archived_snapshots":{}}"# } else { r#"{"archived_snapshots":{"closest":{"status":"200","available":true,"url":"http://web.archive.org/web/20150131120500/http://a.ir/x","timestamp":"20150131120500"}}}"# } } else if u.contains("advancedsearch") { r#"{"response":{"docs":[{"identifier":"i1","title":"T","creator":["a","b"],"mediatype":"texts"}]}}"# } else { assert u == "https://web.archive.org/web/20150131120500id_/http://a.ir/x"; "old text" } } } {
+        let c = Archive.copies("a.ir/x", "2015", "2016", 5)?
+        assert c == [OldPage { time: "2015-01-31 12:05:00", url: "https://web.archive.org/web/20150131120500/http://a.ir/x", original: "http://a.ir/x", status: "200" }] && c[0].read()? == "old text"
+        assert (Archive.near("a.ir/x", "20150101")? ?? c[0]).url == c[0].url && Archive.near("none", "2015")? == None
+        assert Archive.search("x", 5)? == [ArchiveItem { id: "i1", title: "T", by: "a, b", kind: "texts" }]
+        assert (Archive.copies("a", "2015&x=1", "", 1) catch _ { [] }) == []
+    }
+}

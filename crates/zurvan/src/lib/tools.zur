@@ -1,0 +1,219 @@
+// Mcp, Crawl, ZarinPal, Stripe, Metrics
+
+/// Tools for any model that speaks MCP (the Model Context Protocol). `tool fn price_of` is handed over as `tool_price_of()`.
+struct McpAsk_ { id: i64?, method: str }
+struct McpTool { name: str, about: str }
+/// The answer to one message; `None` when none is wanted. For your own route: `Response.json` around it is not needed, it is JSON already.
+fn Mcp.answer(name: str, tools: List<Tool>, message: str) -> str? {
+    let m = Data.of_json(message) catch _ { return Some(r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"this is no JSON"}}"#) }
+    let id = match m.at("id") { Some(v) => v.json(), None => return None }
+    let ok = |r: str| Some("\{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{r}\}")
+    let bad = |code: i64, why: str| Some("\{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":\{\"code\":{code},\"message\":{Json.encode(why)}\}\}")
+    let get = |path: str| match m.at(path) { Some(v) => v.text() ?? "", None => "" }
+    match get("method") {
+        "initialize" => { let v = get("params.protocolVersion"); ok("\{\"protocolVersion\":{Json.encode(if v.is_empty() { "2025-06-18" } else { v })},\"capabilities\":\{\"tools\":\{\}\},\"serverInfo\":\{\"name\":{Json.encode(name)},\"version\":\"1\"\}\}") }
+        "ping" => ok("\{\}")
+        "tools/list" => ok("\{\"tools\":[{",".join(tools.map(|t| "\{\"name\":{Json.encode(t.name)},\"description\":{Json.encode(t.about)},\"inputSchema\":{t.schema}\}"))}]\}")
+        "tools/call" => match tools.find(|t| t.name == get("params.name")) {
+            Some(t) => {
+                let run = t.call
+                var wrong = false
+                let r = run(match m.at("params.arguments") { Some(a) => a.json(), None => "\{\}" }) catch e { wrong = true; e.message }
+                ok("\{\"content\":[\{\"type\":\"text\",\"text\":{Json.encode(r)}\}],\"isError\":{wrong}\}")
+            }
+            None => bad(-32602, "there is no tool called {get("params.name")}")
+        }
+        w => bad(-32601, "there is no `{w}` here")
+    }
+}
+/// Talks over the standard input and output, the way desktop programs start such a server. Print nothing else.
+fn Mcp.serve(name: str, tools: List<Tool>) needs { Console } { while let Some(l) = Console.read_line() { if l.trim().is_empty() { continue }; if let Some(a) = Mcp.answer(name, tools, l) { print(a) } } }
+/// A server somewhere else. `key` may be empty.
+struct McpServer { url: str, key: str }
+fn McpServer.ask_(self, method: str, params: str, session: str) -> Data fails needs { Http } {
+    var h = ["content-type": "application/json", "accept": "application/json, text/event-stream"]
+    if !self.key.is_empty() { h["authorization"] = "Bearer {self.key}" }
+    if !session.is_empty() { h["mcp-session-id"] = session }
+    let r = Http.send("POST", self.url, h, "\{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":{Json.encode(method)},\"params\":{params}\}")?
+    if r.status >= 400 { fail "the MCP server answered {r.status}" }
+    // the answer may come as one event of a stream
+    let text = if (r.headers.get("content-type") ?? "").starts_with("text/event-stream") { (Regex.all(r"(?m)^data: ?(.*)$", r.body).map(|m| m.groups[0]).find(|d| d.contains("\"result\"") || d.contains("\"error\""))) ?? fail "the MCP server gave no answer" } else { r.body }
+    var d = Data.of_json(text)?
+    if let Some(e) = d.at("error.message") { fail "MCP: {e.text() ?? "an error without words"}" }
+    let out = d.at("result") ?? fail "the MCP server gave no answer"
+    if method == "initialize" { return Words(r.headers.get("mcp-session-id") ?? "") }
+    out
+}
+fn McpServer.start_(self) -> str fails needs { Http } { let s = self.ask_("initialize", r#"{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"zurvan","version":"1"}}"#, "")?; s.text() ?? "" }
+fn McpServer.tools(self) -> List<McpTool> fails needs { Http } { let s = self.start_()?; let r = self.ask_("tools/list", "\{\}", s)?; (match r.at("tools") { Some(l) => l.list(), None => [] }).map(|t| McpTool { name: match t.at("name") { Some(n) => n.text() ?? "", None => "" }, about: match t.at("description") { Some(n) => n.text() ?? "", None => "" } }) }
+/// `arguments` is JSON. Fails when the tool says that it failed.
+fn McpServer.call(self, tool: str, arguments: str) -> str fails needs { Http } {
+    let s = self.start_()?
+    let r = self.ask_("tools/call", "\{\"name\":{Json.encode(tool)},\"arguments\":{Data.of_json(arguments)?.json()}\}", s)?
+    let text = "\n".join((match r.at("content") { Some(l) => l.list(), None => [] }).map(|c| match c.at("text") { Some(t) => t.text() ?? "", None => "" }))
+    if r.at("isError") == Some(Yes(true)) { fail "{tool}: {text}" }
+    text
+}
+
+/// What robots.txt allows. The longest rule that fits wins.
+fn Crawl.allowed(robots: str, robot: str, path: str) -> bool {
+    var mine = false
+    var named = false
+    var heads = false
+    var best = -1
+    var yes = true
+    let name = robot.lower()
+    let own = Regex.all(r"(?im)^\s*user-agent\s*:\s*(\S+)", robots).any(|m| m.groups[0] != "*" && name.contains(m.groups[0].lower()))
+    for l in robots.lines() {
+        let m = Regex.first(r"^\s*([A-Za-z-]+)\s*:\s*([^#]*)", l) ?? continue
+        let v = m.groups[1].trim()
+        match m.groups[0].lower() {
+            "user-agent" => { if !heads { mine = false }; heads = true; if (if own { v != "*" && name.contains(v.lower()) } else { v == "*" }) { mine = true; named = true } }
+            "allow" | "disallow" => {
+                heads = false
+                if !mine || v.is_empty() { continue }
+                let end = v.ends_with("$")
+                let rule = "^" + ".*".join((if end { v.slice(0, v.len() - 1) } else { v }).split("*").map(|p| Regex.replace(r"([\\.+?()\[\]\{\}|^$])", p, r"\$1"))) + if end { "$" } else { "" }
+                if v.len() >= best && Regex.test(rule, path) { let a = m.groups[0].lower() == "allow"; if v.len() > best || a { yes = a }; best = v.len() }
+            }
+            _ => heads = false
+        }
+    }
+    !named || yes
+}
+struct CrawlPlan { start: str, most: i64, wait_ms: i64, robot: str }
+/// Reads up to `most` pages of one site, politely: it follows robots.txt and waits between two pages.
+fn Crawl.site(plan: CrawlPlan) -> List<Page> fails needs { Http, Clock } {
+    let m = Regex.first(r"^(https?://[^/?#]+)", plan.start) ?? fail "expected an address like https://example.com"
+    let root = m.groups[0]
+    let r = Http.send("GET", "{root}/robots.txt", ["user-agent": plan.robot], "") catch _ { Response.text("") }
+    let rules = if r.status == 200 { r.body } else { "" }
+    var todo = [Crawl.clean_(plan.start, plan.start) ?? plan.start]
+    var seen: Map<str, bool> = [todo[0]: true]
+    var out: List<Page> = []
+    var at = 0
+    while at < todo.len() && out.len() < plan.most {
+        let url = todo[at]
+        at += 1
+        let path = url.slice(root.len(), url.len())
+        if !Crawl.allowed(rules, plan.robot, if path.is_empty() { "/" } else { path }) { continue }
+        if at > 1 { Clock.sleep_ms(plan.wait_ms) }
+        let a = Http.send("GET", url, ["user-agent": plan.robot], "") catch _ { continue }
+        if a.status != 200 || !(a.headers.get("content-type") ?? "").contains("html") { continue }
+        let p = Page { url, title: Html.title(a.body) ?? "", about: Html.meta(a.body, "description") ?? "", text: Html.to_text(a.body), links: Html.links(a.body) }
+        for l in p.links { if let Some(u) = Crawl.clean_(url, l.url) { if (u == root || u.starts_with("{root}/") || u.starts_with("{root}?")) && !seen.has(u) && seen.len() < plan.most * 50 { seen[u] = true; todo.push(u) } } }
+        out.push(p)
+    }
+    out
+}
+/// The whole address of a link on the page `base`, without the part after `#`.
+fn Crawl.clean_(base: str, link: str) -> str? {
+    let l = link.split("#")[0].trim()
+    let m = Regex.first(r"^(https?):(//[^/?#]+)([^?#]*)", base)?
+    let host = "{m.groups[0]}:{m.groups[1]}"
+    if Regex.test(r"(?i)^https?://", l) { return Some(l) }
+    if l.starts_with("//") { return Some("{m.groups[0]}:{l}") }
+    if Regex.test(r"(?i)^[a-z][a-z0-9+.-]*:", l) { return None }
+    if l.is_empty() { return Some(base.split("#")[0]) }
+    if l.starts_with("?") { return Some("{host}{m.groups[2]}{l}") }
+    let q = l.split("?")
+    let dir = if l.starts_with("/") { "" } else { Regex.replace(r"[^/]*$", m.groups[2], "") }
+    var parts: List<str> = []
+    let all = "{dir}{q[0]}".split("/")
+    for i in 0..all.len() { let p = all[i]; if p == ".." { let _ = parts.pop(); if i == all.len() - 1 { parts.push("") } } else if p == "." { if i == all.len() - 1 { parts.push("") } } else if i > 0 || !p.is_empty() { parts.push(p) } }
+    Some("{host}/{"/".join(parts)}{if q.len() > 1 { "?" + q[1] } else { "" }}")
+}
+
+/// Iranian payments by ZarinPal. Amounts in toman.
+struct ZarinPal { merchant: str, test: bool }
+struct Payment { id: str, url: str }
+fn ZarinPal.call_(self, path: str, body: str) -> Data fails needs { Http } {
+    let r = Http.send("POST", "https://{if self.test { "sandbox" } else { "payment" }}.zarinpal.com/pg/v4/payment/{path}.json", ["content-type": "application/json", "accept": "application/json"], body)?
+    let d = Data.of_json(r.body) catch _ { fail "ZarinPal answered {r.status}" }
+    if let Some(m) = d.at("errors.message") { fail "ZarinPal: {m.text() ?? "refused"}" }
+    d
+}
+/// Starts a payment: keep `id` with the order, then send the buyer to `url`.
+fn ZarinPal.start(self, toman: i64, about: str, back: str) -> Payment fails needs { Http } {
+    if toman < 1000 { fail "a payment of less than 1,000 toman is not possible" }
+    let d = self.call_("request", "\{\"merchant_id\":{Json.encode(self.merchant)},\"amount\":{toman},\"currency\":\"IRT\",\"description\":{Json.encode(about)},\"callback_url\":{Json.encode(back)}\}")?
+    let id = match d.at("data.authority") { Some(a) => a.text() ?? "", None => "" }
+    if id.is_empty() { fail "ZarinPal gave no payment number" }
+    Payment { id, url: "https://{if self.test { "sandbox" } else { "payment" }}.zarinpal.com/pg/StartPay/{id}" }
+}
+/// Asks whether the money came, with the amount of your own order, never one from the address. Gives the reference number.
+/// Asking again for a payment that was confirmed before gives the same number.
+fn ZarinPal.confirm(self, id: str, toman: i64) -> i64 fails needs { Http } {
+    let d = self.call_("verify", "\{\"merchant_id\":{Json.encode(self.merchant)},\"amount\":{toman},\"authority\":{Json.encode(id)}\}")?
+    let code = match d.at("data.code") { Some(c) => i64(c.number() ?? 0.0), None => 0 }
+    if code != 100 && code != 101 { fail "ZarinPal did not confirm the payment ({code})" }
+    match d.at("data.ref_id") { Some(r) => i64(r.number() ?? 0.0), None => 0 }
+}
+
+/// Payments by card with Stripe Checkout. Amounts in the smallest unit: 1250 is 12.50 dollars.
+struct Stripe { key_: str }
+fn Stripe.of(key: str) -> Stripe { Stripe { key_: key } }
+fn Stripe.start(self, amount: i64, currency: str, about: str, back: str, order: str) -> Payment fails needs { Http } {
+    let form = "&".join([["mode", "payment"], ["success_url", back], ["cancel_url", back], ["client_reference_id", order], ["line_items[0][quantity]", "1"], ["line_items[0][price_data][currency]", currency.lower()], ["line_items[0][price_data][unit_amount]", "{amount}"], ["line_items[0][price_data][product_data][name]", about]].map(|x| "{Url.encode(x[0])}={Url.encode(x[1])}"))
+    // the same order twice makes one payment
+    let r = Http.send("POST", "https://api.stripe.com/v1/checkout/sessions", ["authorization": "Bearer {self.key_}", "content-type": "application/x-www-form-urlencoded", "idempotency-key": "order-{order}-{amount}"], form)?
+    let d = Data.of_json(r.body) catch _ { fail "Stripe answered {r.status}" }
+    if r.status >= 400 { fail "Stripe: {match d.at("error.message") { Some(m) => m.text() ?? "refused", None => "refused" }}" }
+    Payment { id: match d.at("id") { Some(x) => x.text() ?? "", None => "" }, url: match d.at("url") { Some(x) => x.text() ?? "", None => "" } }
+}
+/// Is this message really from Stripe? `secret` is the one of the webhook, `now` in seconds; older than five minutes is refused.
+fn Stripe.genuine(body: str, signature: str, secret: str, now: i64) -> bool {
+    let parts = signature.split(",").map(|p| p.trim())
+    let t = (parts.find(|p| p.starts_with("t=")) ?? "t=").slice(2, 40)
+    let want = Hash.hmac_sha256(Bytes.of(secret), Bytes.of("{t}.{body}")).hex()
+    abs(now - (t.to_i64() ?? 0)) <= 300 && parts.any(|p| p.starts_with("v1=") && Hash.same(p.slice(3, p.len()), want))
+}
+
+/// Numbers about the running program, in the format of Prometheus. They are shared by all requests and start at zero.
+fn Metrics.name_(name: str, labels: Map<str, str>) -> str {
+    let n = Regex.replace(r"[^a-zA-Z0-9_:]", name, "_")
+    if labels.len() == 0 { return n }
+    "{n}\{{",".join(labels.keys().sorted().map(|k| "{Regex.replace("[^a-zA-Z0-9_]", k, "_")}=\"{labels[k].replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\""))}\}"
+}
+extern fn metric_(name: str, by: f64, set: bool)
+extern fn metrics_() -> str
+fn Metrics.count(name: str, labels: Map<str, str>, by: f64) { metric_(Metrics.name_(name, labels), by, false) }
+fn Metrics.set(name: str, labels: Map<str, str>, value: f64) { metric_(Metrics.name_(name, labels), value, true) }
+/// For `route GET "/metrics"`. Do not show it to everybody.
+fn Metrics.text() -> str { metrics_() }
+
+/// The Internet Archive: how pages looked, and what is kept there. Be sparing, it is a free service for everybody.
+struct OldPage { time: str, url: str, original: str, status: str }
+struct ArchiveItem { id: str, title: str, by: str, kind: str }
+fn Archive.time_(t: str) -> str { if t.len() < 14 { t } else { "{t.slice(0, 4)}-{t.slice(4, 6)}-{t.slice(6, 8)} {t.slice(8, 10)}:{t.slice(10, 12)}:{t.slice(12, 14)}" } }
+fn Archive.get_(url: str) -> str fails needs { Http } {
+    let r = Http.send("GET", url, ["user-agent": "zurvan"], "")?
+    if r.status == 429 { fail "the Internet Archive asks to slow down; try again later" }
+    if r.status >= 400 { fail "the Internet Archive answered {r.status}" }
+    r.body
+}
+/// The copies of a page, oldest first; `most` of them, one for each day at most. `from` and `to` are years or days like `2015` or `20150131`, or empty.
+fn Archive.copies(url: str, from: str, to: str, most: i64) -> List<OldPage> fails needs { Http } {
+    for d in [from, to] { if !Regex.test(r"^\d{0,14}$", d) { fail "`{d}` is no year or day like 20150131" } }
+    let more = (if from.is_empty() { "" } else { "&from={from}" }) + if to.is_empty() { "" } else { "&to={to}" }
+    let d = Data.of_json(Archive.get_("https://web.archive.org/cdx/search/cdx?url={Url.encode(url)}&output=json&fl=timestamp,original,statuscode&collapse=timestamp:8&limit={max(1, min(most, 10000))}{more}")?) catch _ { return [] }
+    let rows = d.list().map(|r| r.list().map(|c| c.text() ?? "")).filter(|r| r.len() == 3 && Regex.test(r"^\d+$", r[0]))
+    rows.map(|r| OldPage { time: Archive.time_(r[0]), url: "https://web.archive.org/web/{r[0]}/{r[1]}", original: r[1], status: r[2] })
+}
+/// The copy closest to a day like `20150131`.
+fn Archive.near(url: str, day: str) -> OldPage? fails needs { Http } {
+    let d = Data.of_json(Archive.get_("https://archive.org/wayback/available?url={Url.encode(url)}&timestamp={Url.encode(day)}")?)?
+    let s = |k: str| match d.at("archived_snapshots.closest.{k}") { Some(v) => v.text() ?? "", None => "" }
+    if s("url").is_empty() { return Ok(None) }
+    Ok(Some(OldPage { time: Archive.time_(s("timestamp")), url: s("url").replace("http://", "https://"), original: url, status: s("status") }))
+}
+/// The text of an old copy as it was, without the bar that the archive adds.
+fn OldPage.read(self) -> str fails needs { Http } { Archive.get_(Regex.replace(r"^(https://web\.archive\.org/web/\d+)/", self.url, "$\{1\}id_/"))? }
+/// Asks the archive to keep a page now.
+fn Archive.save(url: str) fails needs { Http } { if !Regex.test("^https?://", url) { fail "expected an address like https://example.com" }; let _ = Archive.get_("https://web.archive.org/save/{url}")? }
+/// Books, films, sound and programs of archive.org.
+fn Archive.search(what: str, most: i64) -> List<ArchiveItem> fails needs { Http } {
+    let d = Data.of_json(Archive.get_("https://archive.org/advancedsearch.php?q={Url.encode(what)}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=mediatype&rows={max(1, min(most, 1000))}&output=json")?)?
+    let words = |v: Data?| match v { Some(Words(s)) => s, Some(Many(l)) => ", ".join(l.map(|x| x.text() ?? "")), _ => "" }
+    (match d.at("response.docs") { Some(l) => l.list(), None => [] }).map(|x| ArchiveItem { id: words(x.at("identifier")), title: words(x.at("title")), by: words(x.at("creator")), kind: words(x.at("mediatype")) })
+}

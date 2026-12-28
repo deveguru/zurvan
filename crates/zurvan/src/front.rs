@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 macro_rules! libs { ($($n:literal)*) => { &[("std", include_str!("prelude.zur")), $(($n, include_str!(concat!("lib/", $n, ".zur")))),*] } }
 /// The standard library, written in Zurvan. The first file is always there, the others when a program uses one of their names.
-pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats" "site" "game" "browser"];
+pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats" "site" "game" "browser" "net" "draw" "office" "tools"];
 /// Names that a library file declares: types first, then everything callable.
 fn exports(src: &str) -> (HashSet<&str>, HashSet<&str>) {
     let (mut t, mut f) = (HashSet::new(), HashSet::new()); let id = |s: &str| s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());
@@ -22,7 +22,8 @@ pub fn compile_with(src: Vec<(String, String)>, packs: &[Pack]) -> Result<IProg,
     let ex: Vec<_> = LIBS.iter().map(|l| exports(l.1)).collect(); let mut take = vec![false; n]; take[0] = true; let mut again = true;
     while again { again = false; for i in 1..n { if !take[i] && !ex[i].0.iter().any(|t| own.contains(*t)) && ex[i].0.iter().chain(&ex[i].1).any(|x| used.contains(*x)) { take[i] = true; again = true; names(LIBS[i].1, &mut used) } } }
     let (mut items, mut errs): (Vec<(Item, bool)>, Vec<Diag>) = (vec![], vec![]);
-    for i in 0..root { if i < n && !take[i] { continue } match parse::parse(&files.0[i].1, i as u32) { Ok(v) => items.extend(v.into_iter().map(|x| (x, i < n))), Err(d) => errs.push(d) } }
+    for i in 0..root { if i < n && !take[i] { continue } match parse::parse(&files.0[i].1, i as u32) { // the program's own `Mail` takes the place of the library's functions with that name
+        Ok(v) => items.extend(v.into_iter().filter(|x| i >= n || !matches!(x, Item::Fn(FnD { recv: Some(r), .. }) if own.contains(r))).map(|x| (x, i < n))), Err(d) => errs.push(d) } }
     let mut rules = Rules::default(); let mut theirs: Vec<Vec<(Item, bool)>> = vec![]; let builtin: HashSet<String> = items.iter().filter_map(|i| if let (Item::Service { name, .. }, true) = i { Some(name.clone()) } else { None }).collect();
     for (p, r) in packs.iter().zip(&spans) {
         let (mut all, mut marks) = (vec![], vec![]); for i in r.clone() { rules.home.insert(i as u32, p.alias.clone()); match parse::marked(&files.0[i].1, i as u32) { Ok((v, m)) => { all.extend(v); marks.extend(m) } Err(d) => errs.push(d) } }

@@ -134,6 +134,12 @@ fn main() fails { serve(8080, app)? }
 
 The page reads the first with `new EventSource("/clock")` and talks to the second with `new WebSocket(...)`. When the visitor leaves, `send` gives `false`, `inbox` closes, and the work has ten seconds to end. Shared hosting has no WebSocket; use events there.
 
+## Packages
+
+`zurvan add https://example.com/shop.zpack`, or a folder, or a name from the signed list. Its names are used as `Shop.price(...)`, `Shop.Item { ... }` and `Shop.Size.Large(3)`. `zurvan packages` shows what each one may touch.
+
+To write one, put `{"name": "ali/shop", "version": "1.0.0"}` into `zurvan.json` and `pub` before what others may use; `zurvan pack` makes the file. A `pub closed struct Money { amount: i64 }` can be held by everybody but only made and opened by the package. What needs `Http`, `Fs`, `Db` or another service must be allowed: `zurvan add ali/shop --allow Http`.
+
 ## Shared hosting
 
 `zurvan deploy shop --to myhost` puts a program on a cPanel host without a terminal. The account is in `~/.zurvan/hosts.json`:

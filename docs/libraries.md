@@ -1,10 +1,10 @@
-# کتابخانه‌های زُروان: ۱۰۶۵ مورد
+# کتابخانه‌های زُروان: ۱۰۶۸ مورد
 
 این فهرست را `tools/scripts/catalog.py` از خود کد می‌سازد؛ دستی عوض نکنید. «آماده» یعنی آزمونش در `tests/` سبز است، نه اینکه همهٔ امکانات کتابخانهٔ معروف را دارد. «بخشی» یعنی کار می‌کند ولی کامل یا آزموده نیست، و «در نقشه» یعنی هنوز نیست.
 
 - **کتابخانه‌های خود زُروان:** ۲۰۴ (۱۹۹ آماده، ۵ بخشی) با ۸۰۲ تابع، در `crates/zurvan/src/lib/`.
 - **همهٔ مرورگر، با نوع:** ۳۱۴ بخش از تعریف‌های رسمی W3C و WHATWG (@webref/idl 3.88.3)، ۱۵۲۰۷ تابع، به‌صورت `Web.*`. برنامه فقط آنچه را نام می‌برد می‌گیرد.
-- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۷ (۱۸۹ آماده، ۲۲۹ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
+- **کتابخانه‌های معروف و جواب زُروان:** ۵۵۰ (۱۹۶ آماده، ۲۲۵ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
 
 ## کتابخانه‌های خود زُروان
 
@@ -219,17 +219,17 @@
 
 | بخش | کار | نمونه | وضعیت |
 |---|---|---|---|
-| html | صفحه و اجزای آن (213 نوع، 2684 تابع) | `Web.Window` | بخشی |
+| html | صفحه و اجزای آن (213 نوع، 2684 تابع) | `Web.Window` | آماده |
 | dom | درخت سند و رویدادها (45 نوع، 860 تابع) | `Web.Document` | آماده |
-| webgl2 | رسم سه‌بعدی (WebGL 2) (6 نوع، 793 تابع) | `Web.WebGL2RenderingContext` | بخشی |
+| webgl2 | رسم سه‌بعدی (WebGL 2) (6 نوع، 793 تابع) | `Web.WebGL2RenderingContext` | آماده |
 | SVG | طراحی برداری (SVG) (60 نوع، 520 تابع) | `Web.SVGElement` | بخشی |
-| webgpu | کارت گرافیک (WebGPU) (102 نوع، 467 تابع) | `Web.GPUSupportedLimits` | بخشی |
+| webgpu | کارت گرافیک (WebGPU) (102 نوع، 467 تابع) | `Web.GPUSupportedLimits` | آماده |
 | webgl1 | رسم سه‌بعدی (WebGL) (14 نوع، 466 تابع) | `Web.WebGLRenderingContext` | بخشی |
 | webnn | شبکهٔ عصبی در مرورگر (60 نوع، 464 تابع) | `Web.MLOpSupportLimits` | بخشی |
-| webaudio | صدا (Web Audio) (69 نوع، 351 تابع) | `Web.BaseAudioContext` | بخشی |
-| webrtc | تماس بین مرورگرها (WebRTC) (57 نوع، 338 تابع) | `Web.RTCPeerConnection` | بخشی |
+| webaudio | صدا (Web Audio) (69 نوع، 351 تابع) | `Web.BaseAudioContext` | آماده |
+| webrtc | تماس بین مرورگرها (WebRTC) (57 نوع، 338 تابع) | `Web.RTCPeerConnection` | آماده |
 | mediacapture-streams | دوربین و میکروفون (24 نوع، 281 تابع) | `Web.MediaTrackSettings` | بخشی |
-| webcodecs | رمزگذاری صدا و تصویر (41 نوع، 266 تابع) | `Web.VideoFrame` | بخشی |
+| webcodecs | رمزگذاری صدا و تصویر (41 نوع، 266 تابع) | `Web.VideoFrame` | آماده |
 | filter-effects | فیلترهای تصویر (27 نوع، 239 تابع) | `Web.SVGFEBlendElement` | بخشی |
 | webrtc-stats | آمار تماس (18 نوع، 223 تابع) | `Web.RTCInboundRtpStreamStats` | بخشی |
 | webauthn | ورود بی‌رمز (WebAuthn) (40 نوع، 214 تابع) | `Web.AuthenticationExtensionsClientInputs` | بخشی |
@@ -243,9 +243,9 @@
 | css-anchor-position | رابط مرورگر: css-anchor-position (2 نوع، 142 تابع) | `Web.CSSPositionTryDescriptors` | بخشی |
 | bluetooth | دستگاه‌های بلوتوث (24 نوع، 130 تابع) | `Web.BluetoothRemoteGATTCharacteristic` | بخشی |
 | speech-api | گفتار (19 نوع، 120 تابع) | `Web.SpeechRecognition` | بخشی |
-| webcrypto | رمزنگاری (31 نوع، 115 تابع) | `Web.JsonWebKey` | بخشی |
-| IndexedDB | پایگاه داده مرورگر (18 نوع، 114 تابع) | `Web.IDBObjectStore` | بخشی |
-| web-animations | انیمیشن (15 نوع، 112 تابع) | `Web.Animation` | بخشی |
+| webcrypto | رمزنگاری (31 نوع، 115 تابع) | `Web.JsonWebKey` | آماده |
+| IndexedDB | پایگاه داده مرورگر (18 نوع، 114 تابع) | `Web.IDBObjectStore` | آماده |
+| web-animations | انیمیشن (15 نوع، 112 تابع) | `Web.Animation` | آماده |
 | usb | دستگاه‌های USB (22 نوع، 109 تابع) | `Web.USBDevice` | بخشی |
 | webtransport | جریان سریع به سرور (19 نوع، 103 تابع) | `Web.WebTransport` | بخشی |
 | streams | جریان داده (24 نوع، 99 تابع) | `Web.ReadableStream` | بخشی |
@@ -262,7 +262,7 @@
 | css-paint-api | رابط مرورگر: css-paint-api (4 نوع، 73 تابع) | `Web.PaintRenderingContext2D` | بخشی |
 | css-font-loading | رابط مرورگر: css-font-loading (10 نوع، 68 تابع) | `Web.FontFace` | بخشی |
 | css-layout-api | رابط مرورگر: css-layout-api (14 نوع، 62 تابع) | `Web.LayoutConstraintsOptions` | بخشی |
-| wasm-js-api | وب‌اسمبلی (17 نوع، 60 تابع) | `Web.WebAssembly` | بخشی |
+| wasm-js-api | وب‌اسمبلی (17 نوع، 60 تابع) | `Web.WebAssembly` | آماده |
 | cssom-view | رابط مرورگر: cssom-view (14 نوع، 58 تابع) | `Web.VisualViewport` | بخشی |
 | web-based-payment-handler | رابط مرورگر: web-based-payment-handler (7 نوع، 54 تابع) | `Web.PaymentRequestEvent` | بخشی |
 | media-source | رابط مرورگر: media-source (8 نوع، 53 تابع) | `Web.SourceBuffer` | بخشی |
@@ -294,13 +294,13 @@
 | urlpattern | رابط مرورگر: urlpattern (5 نوع، 37 تابع) | `Web.URLPattern` | بخشی |
 | orientation-event | رابط مرورگر: orientation-event (8 نوع، 36 تابع) | `Web.DeviceMotionEvent` | بخشی |
 | fs | فایل‌های دستگاه (11 نوع، 36 تابع) | `Web.FileSystemSyncAccessHandle` | بخشی |
-| intersection-observer | آنچه دیده می‌شود (4 نوع، 36 تابع) | `Web.IntersectionObserver` | بخشی |
+| intersection-observer | آنچه دیده می‌شود (4 نوع، 36 تابع) | `Web.IntersectionObserver` | آماده |
 | webidl | رابط مرورگر: webidl (3 نوع، 35 تابع) | `Web.DOMException` | آماده |
 | presentation-api | رابط مرورگر: presentation-api (10 نوع، 35 تابع) | `Web.PresentationConnection` | بخشی |
 | WEBGL_draw_buffers | رابط مرورگر: WEBGL_draw_buffers (1 نوع، 35 تابع) | `Web.WEBGL_draw_buffers` | بخشی |
 | translation-api | رابط مرورگر: translation-api (9 نوع، 34 تابع) | `Web.Translator` | بخشی |
 | long-animation-frames | رابط مرورگر: long-animation-frames (2 نوع، 34 تابع) | `Web.PerformanceScriptTiming` | بخشی |
-| mediastream-recording | ضبط رسانه (4 نوع، 33 تابع) | `Web.MediaRecorder` | بخشی |
+| mediastream-recording | ضبط رسانه (4 نوع، 33 تابع) | `Web.MediaRecorder` | آماده |
 | gamepad | دستهٔ بازی (7 نوع، 31 تابع) | `Web.Gamepad` | بخشی |
 | webmidi | سازهای موسیقی (MIDI) (12 نوع، 30 تابع) | `Web.MIDIPort` | بخشی |
 | resource-timing | رابط مرورگر: resource-timing (1 نوع، 30 تابع) | `Web.PerformanceResourceTiming` | بخشی |
@@ -365,7 +365,7 @@
 | soft-navigations | رابط مرورگر: soft-navigations (2 نوع، 13 تابع) | `Web.PerformanceSoftNavigation` | بخشی |
 | magnetometer | رابط مرورگر: magnetometer (3 نوع، 13 تابع) | `Web.UncalibratedMagnetometer` | بخشی |
 | mediacapture-transform | رابط مرورگر: mediacapture-transform (4 نوع، 13 تابع) | `Web.VideoTrackGenerator` | بخشی |
-| resize-observer | تغییر اندازه (4 نوع، 13 تابع) | `Web.ResizeObserverEntry` | بخشی |
+| resize-observer | تغییر اندازه (4 نوع، 13 تابع) | `Web.ResizeObserverEntry` | آماده |
 | document-picture-in-picture | رابط مرورگر: document-picture-in-picture (4 نوع، 12 تابع) | `Web.DocumentPictureInPictureOptions` | بخشی |
 | mediacapture-automation | رابط مرورگر: mediacapture-automation (4 نوع، 12 تابع) | `Web.MockCaptureDeviceConfiguration` | بخشی |
 | element-timing | رابط مرورگر: element-timing (1 نوع، 12 تابع) | `Web.PerformanceElementTiming` | بخشی |
@@ -416,7 +416,7 @@
 | orientation-sensor | حسگر جهت (4 نوع، 6 تابع) | `Web.OrientationSensor` | بخشی |
 | captured-mouse-events | رابط مرورگر: captured-mouse-events (2 نوع، 6 تابع) | `Web.CapturedMouseEvent` | بخشی |
 | eyedropper-api | رابط مرورگر: eyedropper-api (3 نوع، 6 تابع) | `Web.ColorSelectionOptions` | بخشی |
-| compression | رابط مرورگر: compression (2 نوع، 6 تابع) | `Web.CompressionStream` | بخشی |
+| compression | رابط مرورگر: compression (2 نوع، 6 تابع) | `Web.CompressionStream` | آماده |
 | gyroscope | رابط مرورگر: gyroscope (2 نوع، 6 تابع) | `Web.Gyroscope` | بخشی |
 | fido-client-to-authenticator-protocol | رابط مرورگر: fido-client-to-authenticator-protocol (2 نوع، 6 تابع) | `Web.HMACGetSecretInput` | بخشی |
 | input-device-capabilities | رابط مرورگر: input-device-capabilities (2 نوع، 6 تابع) | `Web.InputDeviceCapabilities` | بخشی |
@@ -715,12 +715,12 @@
 | aiohttp | درخواست هم‌زمان | `par_map`, `spawn` | آماده |
 | websockets | اتصال زنده | `Response.socket` | آماده |
 | server-sent events | رویداد از سرور | `Response.events` | آماده |
-| webrtc (simple-peer) | تماس بین مرورگرها | `Web.RTCPeerConnection` | بخشی |
+| webrtc (simple-peer) | تماس بین مرورگرها | `Web.RTCPeerConnection` | آماده |
 | peerjs | اتصال نقطه‌به‌نقطه | `Web.RTCPeerConnection` | بخشی |
-| webgpu | کارت گرافیک از صفحه | `Web.GPU` | بخشی |
-| webcodecs | رمزگذاری صدا و تصویر در صفحه | `Web.VideoEncoder` | بخشی |
+| webgpu | کارت گرافیک از صفحه | `Web.GPU` | آماده |
+| webcodecs | رمزگذاری صدا و تصویر در صفحه | `Web.VideoEncoder` | آماده |
 | web audio | صدا در صفحه | `Web.AudioContext`, `Browser.tone` | بخشی |
-| indexeddb (dexie) | پایگاه داده مرورگر | `Web.IDBFactory`, `Browser.keep` | بخشی |
+| indexeddb (dexie) | پایگاه داده مرورگر | `Web.IDBFactory`, `Browser.keep` | آماده |
 | service worker | صفحهٔ آفلاین | `Pwa` | آماده |
 | web push | اعلان مرورگر | `Web.PushManager` | بخشی |
 | web bluetooth / usb / serial | دستگاه‌ها از صفحه | `Web.Bluetooth`, `Web.USB` | بخشی |
@@ -760,6 +760,8 @@
 | google maps / neshan | نقشه و نشانی | `Connector` | بخشی |
 | openstreetmap nominatim | نشانی از مکان | `Http` | بخشی |
 | lighthouse (SEO audit) | بررسی سئوی صفحه | `Seo.check` | آماده |
+| npm packages | هر بستهٔ npm در صفحه یا در Node | `zurvan add npm:NAME`, `Js.library` | آماده |
+| lit | کامپوننت‌های وب | `Js.library("lit")` | آماده |
 
 ## داده
 
@@ -1000,6 +1002,7 @@
 | readability | مقالهٔ اصلی صفحه | `Page.read` | بخشی |
 | summarizer | خلاصه‌سازی | `Ai` | بخشی |
 | keyword extraction | استخراج کلیدواژه | `Keywords` | آماده |
+| marked | مارک‌داون به HTML در صفحه | `Markdown.to_html`, `Js.library("marked")` | آماده |
 
 ## زمان
 

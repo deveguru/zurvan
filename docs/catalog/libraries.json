@@ -2314,7 +2314,7 @@
 "known": "html",
 "use": "The page and its parts (213 kinds, 2684 functions)",
 "use_fa": "صفحه و اجزای آن (213 نوع، 2684 تابع)",
-"state": "part",
+"state": "ready",
 "size": 2684,
 "file": ""
 },
@@ -2336,7 +2336,7 @@
 "known": "webgl2",
 "use": "3D drawing (WebGL 2) (6 kinds, 793 functions)",
 "use_fa": "رسم سه‌بعدی (WebGL 2) (6 نوع، 793 تابع)",
-"state": "part",
+"state": "ready",
 "size": 793,
 "file": ""
 },
@@ -2358,7 +2358,7 @@
 "known": "webgpu",
 "use": "The graphics card (102 kinds, 467 functions)",
 "use_fa": "کارت گرافیک (WebGPU) (102 نوع، 467 تابع)",
-"state": "part",
+"state": "ready",
 "size": 467,
 "file": ""
 },
@@ -2391,7 +2391,7 @@
 "known": "webaudio",
 "use": "Sound (69 kinds, 351 functions)",
 "use_fa": "صدا (Web Audio) (69 نوع، 351 تابع)",
-"state": "part",
+"state": "ready",
 "size": 351,
 "file": ""
 },
@@ -2402,7 +2402,7 @@
 "known": "webrtc",
 "use": "Calls between browsers (57 kinds, 338 functions)",
 "use_fa": "تماس بین مرورگرها (WebRTC) (57 نوع، 338 تابع)",
-"state": "part",
+"state": "ready",
 "size": 338,
 "file": ""
 },
@@ -2424,7 +2424,7 @@
 "known": "webcodecs",
 "use": "Encoding sound and video (41 kinds, 266 functions)",
 "use_fa": "رمزگذاری صدا و تصویر (41 نوع، 266 تابع)",
-"state": "part",
+"state": "ready",
 "size": 266,
 "file": ""
 },
@@ -2578,7 +2578,7 @@
 "known": "webcrypto",
 "use": "Encryption (31 kinds, 115 functions)",
 "use_fa": "رمزنگاری (31 نوع، 115 تابع)",
-"state": "part",
+"state": "ready",
 "size": 115,
 "file": ""
 },
@@ -2589,7 +2589,7 @@
 "known": "IndexedDB",
 "use": "A database in the browser (18 kinds, 114 functions)",
 "use_fa": "پایگاه داده مرورگر (18 نوع، 114 تابع)",
-"state": "part",
+"state": "ready",
 "size": 114,
 "file": ""
 },
@@ -2600,7 +2600,7 @@
 "known": "web-animations",
 "use": "Animations (15 kinds, 112 functions)",
 "use_fa": "انیمیشن (15 نوع، 112 تابع)",
-"state": "part",
+"state": "ready",
 "size": 112,
 "file": ""
 },
@@ -2787,7 +2787,7 @@
 "known": "wasm-js-api",
 "use": "WebAssembly (17 kinds, 60 functions)",
 "use_fa": "وب‌اسمبلی (17 نوع، 60 تابع)",
-"state": "part",
+"state": "ready",
 "size": 60,
 "file": ""
 },
@@ -3139,7 +3139,7 @@
 "known": "intersection-observer",
 "use": "Seeing what is in view (4 kinds, 36 functions)",
 "use_fa": "آنچه دیده می‌شود (4 نوع، 36 تابع)",
-"state": "part",
+"state": "ready",
 "size": 36,
 "file": ""
 },
@@ -3205,7 +3205,7 @@
 "known": "mediastream-recording",
 "use": "Recording media (4 kinds, 33 functions)",
 "use_fa": "ضبط رسانه (4 نوع، 33 تابع)",
-"state": "part",
+"state": "ready",
 "size": 33,
 "file": ""
 },
@@ -3920,7 +3920,7 @@
 "known": "resize-observer",
 "use": "Sizes that change (4 kinds, 13 functions)",
 "use_fa": "تغییر اندازه (4 نوع، 13 تابع)",
-"state": "part",
+"state": "ready",
 "size": 13,
 "file": ""
 },
@@ -4481,7 +4481,7 @@
 "known": "compression",
 "use": "The browser: compression (2 kinds, 6 functions)",
 "use_fa": "رابط مرورگر: compression (2 نوع، 6 تابع)",
-"state": "part",
+"state": "ready",
 "size": 6,
 "file": ""
 },
@@ -8456,7 +8456,7 @@
 "known": "webrtc (simple-peer)",
 "use": "Calls between browsers",
 "use_fa": "تماس بین مرورگرها",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8480,7 +8480,7 @@
 "known": "webgpu",
 "use": "The graphics card from the page",
 "use_fa": "کارت گرافیک از صفحه",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8492,7 +8492,7 @@
 "known": "webcodecs",
 "use": "Video and sound frames in the page",
 "use_fa": "رمزگذاری صدا و تصویر در صفحه",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8516,7 +8516,7 @@
 "known": "indexeddb (dexie)",
 "use": "A database in the browser",
 "use_fa": "پایگاه داده مرورگر",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -12320,6 +12320,42 @@
 "known": "lighthouse (SEO audit)",
 "use": "Checking a page for search engines",
 "use_fa": "بررسی سئوی صفحه",
+"state": "ready",
+"note": "",
+"size": 0,
+"file": ""
+},
+{
+"kind": "known",
+"group": "web",
+"name": "zurvan add npm:NAME, Js.library",
+"known": "npm packages",
+"use": "Any package of npm in a page or in Node",
+"use_fa": "هر بستهٔ npm در صفحه یا در Node",
+"state": "ready",
+"note": "",
+"size": 0,
+"file": ""
+},
+{
+"kind": "known",
+"group": "web",
+"name": "Js.library(\"lit\")",
+"known": "lit",
+"use": "Web components",
+"use_fa": "کامپوننت‌های وب",
+"state": "ready",
+"note": "",
+"size": 0,
+"file": ""
+},
+{
+"kind": "known",
+"group": "text",
+"name": "Markdown.to_html, Js.library(\"marked\")",
+"known": "marked",
+"use": "Markdown into HTML in the page",
+"use_fa": "مارک‌داون به HTML در صفحه",
 "state": "ready",
 "note": "",
 "size": 0,

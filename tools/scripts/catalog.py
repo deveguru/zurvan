@@ -62,12 +62,12 @@ def web():
     for l in t[1:]:
         if l.startswith('#'): p = l[1:].split(' '); now = by[p[2]]; now['things'].append([p[0], 0])
         elif l and now is not None: now['fns'] += 1; now['things'][-1][1] += 1
-    js = rd('tests/js.zur'); out = []
+    js = rd('tests/js.zur') + rd('tests/browser.zur'); out = []  # browser.zur runs in a real Chrome: web.Name there is a kind it used
     for s, v in sorted(by.items(), key=lambda x: -x[1]['fns']):
         # the kinds with the most functions are the ones people look for: RTCPeerConnection, not RTCError
         main = [n for n, _ in sorted(v['things'], key=lambda t: (-t[1], t[0]))[:4]]; v['things'] = [n for n, _ in v['things']]; en, fa = SPEC.get(s, (f'The browser: {s}', f'رابط مرورگر: {s}'))
         out.append({'kind': 'web', 'group': 'browser', 'name': ', '.join(f'Web.{n}' for n in main), 'known': s, 'use': f'{en} ({len(v["things"])} kinds, {v["fns"]} functions)', 'use_fa': f'{fa} ({len(v["things"])} نوع، {v["fns"]} تابع)',
-                    'state': 'ready' if any(re.search(rf'Web\.{n}\b', js) for n in v['things']) else 'part', 'size': v['fns'], 'file': ''})
+                    'state': 'ready' if any(re.search(rf'\b[Ww]eb\.{n}\b', js) for n in v['things']) else 'part', 'size': v['fns'], 'file': ''})
     return out, version
 def known():
     out = []

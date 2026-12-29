@@ -1,0 +1,55 @@
+// Libraries of npm in a real browser (tests/browser.py adds them with `zurvan add npm:` and opens the page): lit draws a template into
+// the page, marked writes HTML from Markdown, three.js draws a red box with WebGL and the middle of the picture is read back.
+const CHECKS: List<str> = ["lit", "marked", "three"]
+struct S { got: Map<str, str>, sent: bool }
+fn ok(name: str, detail: str) { App.tell(name, "ok: {detail}") }
+fn no(name: str, detail: str) { App.tell(name, "no: {detail}") }
+
+fn start() {
+    let web = Js.window()
+    let lit = Js.library("lit")
+    let place = web.document.createElement("div")
+    web.document.body.appendChild(place)
+    let strings = web.Array.of("<b class='n'>", "</b> و بیداری")
+    strings.raw = strings
+    let _ = lit.render(lit.html(strings, "سکوت"), place)
+    let b = place.querySelector("b.n")
+    if !b.is_none() && place.textContent.as_text().contains("سکوت و بیداری") { ok("lit", "a template of lit in the page") } else { no("lit", place.innerHTML.as_text()) }
+    let html = Js.library("marked").marked.parse("# زروان\n\n**بیداری**").as_text()
+    if html.contains("<h1") && html.contains("<strong>بیداری</strong>") { ok("marked", "Markdown into HTML") } else { no("marked", html) }
+    let three = Js.library("three")
+    let c = web.document.createElement("canvas")
+    c.width = 64
+    c.height = 64
+    let how = Js.object()
+    how.canvas = c
+    how.preserveDrawingBuffer = true
+    let r = three.WebGLRenderer.new(how)
+    r.setSize(64, 64, false)
+    let scene = three.Scene.new()
+    scene.background = three.Color.new(0)
+    let cam = three.PerspectiveCamera.new(50, 1, 0.1, 10)
+    cam.position.z = 3
+    let look = Js.object()
+    look.color = 16711680
+    let _ = scene.add(three.Mesh.new(three.BoxGeometry.new(1, 1, 1), three.MeshBasicMaterial.new(look)))
+    r.render(scene, cam)
+    let gl = r.getContext()
+    let px = web.Uint8Array.new(4)
+    gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+    if px[0].as_int() > 200 && px[1].as_int() < 30 && px[2].as_int() < 30 { ok("three", "three.js {three.REVISION.as_text()} drew a red box with WebGL") } else { no("three", "{px[0].as_int()},{px[1].as_int()},{px[2].as_int()}") }
+}
+fn view(s: S) -> El { El.of("pre").id("out").say(Json.encode(s.got)) }
+fn change(s: S, e: Event) -> S needs { Browser } {
+    if e.kind == "timer" && e.id == "go" { start(); return s }
+    if e.kind != "told" { return s }
+    var got = s.got
+    got[e.id] = (Json.decode(e.value) catch _ { e.value })
+    let all = CHECKS.all(|c| got.has(c))
+    if all && !s.sent { Browser.fetch("sent", "POST", "/result", Json.encode(got)) }
+    S { got, sent: s.sent || all }
+}
+fn main() needs { Browser } {
+    Browser.after("go", 0)
+    App.run(S { got: [:], sent: false }, view, change)
+}

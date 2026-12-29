@@ -223,12 +223,12 @@ web	httpx / got / ky	Web requests	درخواست وب	`Http`	ready
 web	aiohttp	Many requests at once	درخواست هم‌زمان	`par_map`, `spawn`	ready
 web	websockets	Live connections	اتصال زنده	`Response.socket`	ready
 web	server-sent events	Answers that go on	رویداد از سرور	`Response.events`	ready
-web	webrtc (simple-peer)	Calls between browsers	تماس بین مرورگرها	`Web.RTCPeerConnection`	part
+web	webrtc (simple-peer)	Calls between browsers	تماس بین مرورگرها	`Web.RTCPeerConnection`	ready
 web	peerjs	Easy peer connections	اتصال نقطه‌به‌نقطه	`Web.RTCPeerConnection`	part
-web	webgpu	The graphics card from the page	کارت گرافیک از صفحه	`Web.GPU`	part
-web	webcodecs	Video and sound frames in the page	رمزگذاری صدا و تصویر در صفحه	`Web.VideoEncoder`	part
+web	webgpu	The graphics card from the page	کارت گرافیک از صفحه	`Web.GPU`	ready
+web	webcodecs	Video and sound frames in the page	رمزگذاری صدا و تصویر در صفحه	`Web.VideoEncoder`	ready
 web	web audio	Sound in the page	صدا در صفحه	`Web.AudioContext`, `Browser.tone`	part
-web	indexeddb (dexie)	A database in the browser	پایگاه داده مرورگر	`Web.IDBFactory`, `Browser.keep`	part
+web	indexeddb (dexie)	A database in the browser	پایگاه داده مرورگر	`Web.IDBFactory`, `Browser.keep`	ready
 web	service worker	Pages that work offline	صفحهٔ آفلاین	`Pwa`	ready
 web	web push	Messages to the browser	اعلان مرورگر	`Web.PushManager`	part
 web	web bluetooth / usb / serial	Devices from the page	دستگاه‌ها از صفحه	`Web.Bluetooth`, `Web.USB`	part
@@ -546,3 +546,6 @@ sys	clipboard	Copy and paste	کپی و چسباندن	`Browser.copy`	part
 sys	notifications	Messages of the system	اعلان سیستم	`Web.Notification`	part
 data	struct (python) / DataView	Numbers as their bytes	عدد به بایت	`Float`	ready
 web	lighthouse (SEO audit)	Checking a page for search engines	بررسی سئوی صفحه	`Seo.check`	ready
+web	npm packages	Any package of npm in a page or in Node	هر بستهٔ npm در صفحه یا در Node	`zurvan add npm:NAME`, `Js.library`	ready
+web	lit	Web components	کامپوننت‌های وب	`Js.library("lit")`	ready
+text	marked	Markdown into HTML in the page	مارک‌داون به HTML در صفحه	`Markdown.to_html`, `Js.library("marked")`	ready

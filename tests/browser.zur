@@ -1,0 +1,306 @@
+// The whole web in a real browser: tests/browser.py builds this page, opens it in Chrome without a window (a made-up camera and
+// microphone, WebGPU on the processor) and reads what every check says. Each check tells its answer to the app; when all have
+// answered, the page sends them to the server it came from.
+const CHECKS: List<str> = ["dom", "mutation", "canvas", "webgl", "crypto", "sign", "intl", "compress", "indexeddb", "audio", "camera", "picture", "record", "webrtc", "rtc-media", "webgpu", "webcodecs", "worker", "channel", "animation", "fetch", "locks", "storage", "observers", "wasm", "typed"]
+
+struct S { got: Map<str, str>, sent: bool }
+fn ok(name: str, detail: str) { App.tell(name, "ok: {detail}") }
+fn no(name: str, detail: str) { App.tell(name, "no: {detail}") }
+fn why(e: Js) -> str { Js.window().String(e).as_text() }
+
+fn dom() {
+    let web = Js.window()
+    let d = web.document
+    let div = d.createElement("div")
+    div.id = "box"
+    div.innerHTML = "<p class='a'>سلام</p><p>دو</p>"
+    d.body.appendChild(div)
+    let a = d.querySelectorAll("#box p").length.as_int() == 2 && d.querySelector("#box .a").textContent.as_text() == "سلام"
+    let x = web.DOMParser.new().parseFromString("<r><i n='1'/></r>", "application/xml")
+    let b = x.documentElement.firstChild.getAttribute("n").as_text() == "1" && web.XMLSerializer.new().serializeToString(x).as_text().contains("<i n=\"1\"/>")
+    let r = d.createRange()
+    r.selectNodeContents(div)
+    let c = r.toString().as_text() == "سلامدو" && Js.is(div, web.HTMLDivElement) && Js.is(r, web.Range)
+    if a && b && c { ok("dom", "elements, XML and ranges") } else { no("dom", "{a} {b} {c}") }
+    let seen = web.MutationObserver.new(|changes, o| { ok("mutation", "{changes.length.as_int()} change"); o.disconnect() })
+    let what = Js.object()
+    what.childList = true
+    seen.observe(div, what)
+    let _ = div.appendChild(d.createElement("span"))
+}
+fn canvas() {
+    let web = Js.window()
+    let c = web.document.createElement("canvas")
+    c.width = 4
+    c.height = 4
+    let g = c.getContext("2d")
+    g.fillStyle = "#123456"
+    g.fillRect(0, 0, 4, 4)
+    let p = g.getImageData(1, 1, 1, 1).data
+    if p[0].as_int() == 18 && p[1].as_int() == 52 && p[2].as_int() == 86 && Js.is(g, web.CanvasRenderingContext2D) { ok("canvas", "#123456 read back") } else { no("canvas", "{p[0].as_int()},{p[1].as_int()},{p[2].as_int()}") }
+    let c2 = web.document.createElement("canvas")
+    let gl = c2.getContext("webgl2")
+    if gl.is_none() { no("webgl", "no WebGL 2") } else {
+        gl.clearColor(0.0, 0.5, 1.0, 1.0)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+        let px = web.Uint8Array.new(4)
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px)
+        let g2 = px[1].as_int()
+        if px[0].as_int() == 0 && g2 > 120 && g2 < 135 && px[2].as_int() == 255 && Js.is(gl, web.WebGL2RenderingContext) { ok("webgl", "{gl.getParameter(gl.VERSION).as_text()}") } else { no("webgl", "{px[0].as_int()},{g2},{px[2].as_int()}") }
+    }
+}
+fn crypto() {
+    let web = Js.window()
+    let hex = |b: Js| web.Array.from(web.Uint8Array.new(b), |x| x.toString(16).padStart(2, "0")).join("").as_text()
+    web.crypto.subtle.digest("SHA-256", web.TextEncoder.new().encode("abc")).then(|b| {
+        let h = hex(b)
+        if h == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" { ok("crypto", "SHA-256") } else { no("crypto", h) }
+    }, |e| no("crypto", why(e)))
+    let how = Js.object()
+    how.name = "ECDSA"
+    how.namedCurve = "P-256"
+    let _ = web.crypto.subtle.generateKey(how, true, ["sign", "verify"]).then(|k| {
+        let alg = Js.object()
+        alg.name = "ECDSA"
+        alg.hash = "SHA-256"
+        let data = web.TextEncoder.new().encode("سکوت")
+        web.crypto.subtle.sign(alg, k.privateKey, data).then(|s| web.crypto.subtle.verify(alg, k.publicKey, s, data)).then(|good| if good.as_bool() && Js.is(k.privateKey, web.CryptoKey) { ok("sign", "ECDSA P-256 signed and checked") } else { no("sign", "not checked") }, |e| no("sign", why(e)))
+    }, |e| no("sign", why(e)))
+}
+fn intl() {
+    let web = Js.window()
+    let n = web.Intl.NumberFormat.new("fa-IR").format(1234.5).as_text()
+    let how = Js.object()
+    how.year = "numeric"
+    how.month = "long"
+    how.timeZone = "UTC"
+    let day = web.Intl.DateTimeFormat.new("fa-IR-u-ca-persian", how).format(web.Date.new(web.Date.UTC(2026, 11, 30))).as_text()
+    if n == "۱٬۲۳۴٫۵" && day.contains("۱۴۰۵") && day.contains("دی") { ok("intl", "{n}, {day}") } else { no("intl", "{n} | {day}") }
+}
+fn compress() {
+    let web = Js.window()
+    let text = "سکوت و بیداری. ".repeat(200)
+    let z = web.Blob.new([text]).stream().pipeThrough(web.CompressionStream.new("gzip"))
+    let _ = web.Response.new(z).arrayBuffer().then(|packed| {
+        let small = packed.byteLength.as_int()
+        web.Response.new(web.Blob.new([packed]).stream().pipeThrough(web.DecompressionStream.new("gzip"))).text().then(|back| if back.as_text() == text { ok("compress", "gzip {small} bytes and back") } else { no("compress", "not the same text") })
+    }, |e| no("compress", why(e)))
+}
+fn indexeddb() {
+    let web = Js.window()
+    let open = web.indexedDB.open("zurvan-test", 1)
+    open.addEventListener("upgradeneeded", |e| { let _ = open.result.createObjectStore("things") })
+    open.addEventListener("error", |e| no("indexeddb", why(open.error)))
+    let _ = open.addEventListener("success", |e| {
+        let db = open.result
+        let tx = db.transaction("things", "readwrite")
+        tx.objectStore("things").put(["n": 7], "k")
+        tx.addEventListener("complete", |x| {
+            let g = db.transaction("things").objectStore("things").get("k")
+            g.addEventListener("success", |y| if g.result.n.as_int() == 7 && Js.is(db, web.IDBDatabase) { ok("indexeddb", "kept and read") } else { no("indexeddb", "another value") })
+        })
+    })
+}
+fn audio() {
+    let web = Js.window()
+    let ac = web.OfflineAudioContext.new(1, 4410, 44100)
+    let o = ac.createOscillator()
+    o.frequency.value = 440
+    o.connect(ac.destination)
+    o.start()
+    let _ = ac.startRendering().then(|buf| {
+        let top = web.Math.max.apply(Js.none(), buf.getChannelData(0)).as_number()
+        if buf.length.as_int() == 4410 && top > 0.9 && Js.is(buf, web.AudioBuffer) { ok("audio", "a tone of 440 Hz, loudest {top}") } else { no("audio", "{buf.length.as_int()} {top}") }
+    }, |e| no("audio", why(e)))
+}
+fn wire(a: Js, b: Js) {
+    a.addEventListener("icecandidate", |e| b.addIceCandidate(e.candidate))
+    b.addEventListener("icecandidate", |e| a.addIceCandidate(e.candidate))
+    let _ = a.createOffer().then(|o| a.setLocalDescription(o).then(|x| b.setRemoteDescription(o))).then(|x| b.createAnswer()).then(|ans| b.setLocalDescription(ans).then(|x| a.setRemoteDescription(ans)))
+}
+fn webrtc() {
+    let web = Js.window()
+    let a = web.RTCPeerConnection.new()
+    let b = web.RTCPeerConnection.new()
+    b.addEventListener("datachannel", |e| { e.channel.addEventListener("message", |m| ok("webrtc", "a data channel says {m.data.as_text()}")) })
+    let ch = a.createDataChannel("zurvan")
+    ch.addEventListener("open", |e| ch.send("سکوت و بیداری"))
+    if !Js.is(ch, web.RTCDataChannel) { no("webrtc", "no data channel") }
+    wire(a, b)
+}
+fn camera() {
+    let web = Js.window()
+    let want = Js.object()
+    let size = Js.object()
+    size.width = 320
+    size.height = 240
+    want.video = size
+    want.audio = true
+    let _ = web.navigator.mediaDevices.getUserMedia(want).then(|st| {
+        let kinds = st.getTracks().map(|t| t.kind).join(",").as_text()
+        let s = st.getVideoTracks()[0].getSettings()
+        ok("camera", "{kinds} {s.width.as_int()}x{s.height.as_int()}")
+        let v = web.document.createElement("video")
+        v.muted = true
+        v.srcObject = st
+        v.play().then(|x| web.setTimeout(|| {
+            let c = web.document.createElement("canvas")
+            c.width = 32
+            c.height = 24
+            let g = c.getContext("2d")
+            g.drawImage(v, 0, 0, 32, 24)
+            let light = g.getImageData(0, 0, 32, 24).data.reduce(|all, x| all.as_number() + x.as_number(), 0).as_number()
+            if light > 32.0 * 24.0 * 255.0 { ok("picture", "a picture of the camera, light {light}") } else { no("picture", "dark: {light}") }
+        }, 400), |e| no("picture", why(e)))
+        let rec = web.MediaRecorder.new(st)
+        rec.addEventListener("dataavailable", |e| if e.data.size.as_int() > 0 { ok("record", "{e.data.size.as_int()} bytes of {e.data.type.as_text()}") } else { no("record", "empty") })
+        rec.start()
+        web.setTimeout(|| rec.stop(), 600)
+        let a = web.RTCPeerConnection.new()
+        let b = web.RTCPeerConnection.new()
+        b.addEventListener("track", |e| ok("rtc-media", "the other side gets {e.track.kind.as_text()}"))
+        a.addTrack(st.getVideoTracks()[0], st)
+        wire(a, b)
+    }, |e| { no("camera", why(e)); no("picture", "no camera"); no("record", "no camera"); no("rtc-media", "no camera") })
+}
+fn webgpu() {
+    let web = Js.window()
+    if web.navigator.gpu.is_none() { no("webgpu", "navigator.gpu is not there"); return }
+    let _ = web.navigator.gpu.requestAdapter().then(|ad| if ad.is_none() { no("webgpu", "no adapter"); Js.none() } else { ad.requestDevice() }).then(|dev| {
+        if dev.is_none() { return Js.none() }
+        let code = "@group(0) @binding(0) var<storage, read_write> d: array<f32>; @compute @workgroup_size(4) fn main(@builtin(global_invocation_id) i: vec3u) \{ d[i.x] = d[i.x] * 2.0; \}"
+        let src = Js.object()
+        src.code = code
+        let m = dev.createShaderModule(src)
+        let step = Js.object()
+        step.module = m
+        step.entryPoint = "main"
+        let how = Js.object()
+        how.layout = "auto"
+        how.compute = step
+        let pipe = dev.createComputePipeline(how)
+        let size = Js.object()
+        size.size = 16
+        size.usage = 140
+        let data = dev.createBuffer(size)
+        let back = Js.object()
+        back.size = 16
+        back.usage = 9
+        let read = dev.createBuffer(back)
+        dev.queue.writeBuffer(data, 0, web.Float32Array.of(1.0, 2.0, 3.0, 4.0))
+        let res = Js.object()
+        res.buffer = data
+        let one = Js.object()
+        one.binding = 0
+        one.resource = res
+        let bg = Js.object()
+        bg.layout = pipe.getBindGroupLayout(0)
+        bg.entries = web.Array.of(one)
+        let group = dev.createBindGroup(bg)
+        let enc = dev.createCommandEncoder()
+        let pass = enc.beginComputePass()
+        pass.setPipeline(pipe)
+        pass.setBindGroup(0, group)
+        pass.dispatchWorkgroups(1)
+        pass.end()
+        enc.copyBufferToBuffer(data, 0, read, 0, 16)
+        dev.queue.submit(web.Array.of(enc.finish()))
+        read.mapAsync(1).then(|x| {
+            let out = web.Array.from(web.Float32Array.new(read.getMappedRange())).join(",").as_text()
+            if out == "2,4,6,8" && Js.is(dev, web.GPUDevice) { ok("webgpu", "a shader doubled 1,2,3,4 into {out}") } else { no("webgpu", out) }
+        })
+    }).then(|x| x, |e| no("webgpu", why(e)))
+}
+fn webcodecs() {
+    let web = Js.window()
+    let init = Js.object()
+    init.output = Js.back2(|chunk, meta| { ok("webcodecs", "VP8 {chunk.type.as_text()} frame of {chunk.byteLength.as_int()} bytes"); Js.none() })
+    init.error = Js.back1(|e| { no("webcodecs", why(e)); Js.none() })
+    let enc = web.VideoEncoder.new(init)
+    let cfg = Js.object()
+    cfg.codec = "vp8"
+    cfg.width = 64
+    cfg.height = 64
+    enc.configure(cfg)
+    let c = web.document.createElement("canvas")
+    c.width = 64
+    c.height = 64
+    let g = c.getContext("2d")
+    g.fillStyle = "#d4af37"
+    g.fillRect(0, 0, 64, 64)
+    let at = Js.object()
+    at.timestamp = 0
+    let f = web.VideoFrame.new(c, at)
+    let key = Js.object()
+    key.keyFrame = true
+    enc.encode(f, key)
+    f.close()
+    let _ = enc.flush().then(|x| x, |e| no("webcodecs", why(e)))
+}
+fn worker() {
+    let web = Js.window()
+    let kind = Js.object()
+    kind.type = "text/javascript"
+    let w = web.Worker.new(web.URL.createObjectURL(web.Blob.new(["onmessage = e => postMessage(e.data * 2)"], kind)))
+    w.addEventListener("message", |e| if e.data.as_int() == 42 { ok("worker", "a worker answered 42") } else { no("worker", e.data.as_text()) })
+    w.postMessage(21)
+    let mc = web.MessageChannel.new()
+    mc.port2.addEventListener("message", |e| {
+        let b1 = web.BroadcastChannel.new("zurvan")
+        let b2 = web.BroadcastChannel.new("zurvan")
+        b2.addEventListener("message", |m| ok("channel", "MessageChannel {e.data.as_text()}, BroadcastChannel {m.data.as_text()}"))
+        b1.postMessage("دو")
+    })
+    mc.port2.start()
+    let _ = mc.port1.postMessage("یک")
+}
+fn animation() {
+    let web = Js.window()
+    let el = web.document.createElement("div")
+    web.document.body.appendChild(el)
+    let a = el.animate([["opacity": 0], ["opacity": 1]], 60)
+    let _ = a.finished.then(|x| if Js.is(a, web.Animation) { ok("animation", "played to the end") } else { no("animation", "?") }, |e| no("animation", why(e)))
+}
+fn more() {
+    let web = Js.window()
+    web.fetch("/ping").then(|r| r.text()).then(|t| if t.as_text() == "pong" { ok("fetch", "the server said pong") } else { no("fetch", t.as_text()) }, |e| no("fetch", why(e)))
+    web.navigator.locks.request("zurvan", |l| { ok("locks", "held {l.name.as_text()}"); Js.none() })
+    web.localStorage.setItem("z", "۷")
+    web.navigator.storage.estimate().then(|e| if web.localStorage.getItem("z").as_text() == "۷" && e.quota.as_number() > 0.0 { ok("storage", "local storage and a quota") } else { no("storage", "?") }, |e| no("storage", why(e)))
+    let el = web.document.createElement("div")
+    el.style.width = "50px"
+    el.style.height = "20px"
+    web.document.body.appendChild(el)
+    let ro = web.ResizeObserver.new(|list, o| {
+        let w = list[0].contentRect.width.as_int()
+        o.disconnect()
+        let io = web.IntersectionObserver.new(|l2, o2| { o2.disconnect(); ok("observers", "resize {w}px, seen {l2[0].isIntersecting.as_bool()}") })
+        io.observe(el)
+    })
+    ro.observe(el)
+    let code = web.Uint8Array.from(web.atob("AGFzbQEAAAABBwFgAn9/AX8DAgEABwcBA2FkZAAACgkBBwAgACABags="), |c| c.charCodeAt(0))
+    web.WebAssembly.instantiate(code).then(|r| { let n = r.instance.exports.add(40, 2).as_int(); if n == 42 { ok("wasm", "WebAssembly added 40 and 2") } else { no("wasm", "{n}") } }, |e| no("wasm", why(e)))
+    let u = Web.URL.new("https://zurvan.guru/fa?a=۱")
+    let t = Web.TextDecoder.new()
+    let p = Web.DOMParser.new()
+    let good = u.searchParams().get("a") == Some("۱") && t.encoding() == "utf-8" && match p.parseFromString(Js.of("<b>x</b>"), "text/html").body() { Some(b) => b.textContent() == Some("x"), None => false }
+    if good { ok("typed", "URL, TextDecoder and DOMParser, checked before running") } else { no("typed", "?") }
+}
+
+fn start() { dom(); canvas(); crypto(); intl(); compress(); indexeddb(); audio(); webrtc(); camera(); webgpu(); webcodecs(); worker(); animation(); more() }
+fn view(s: S) -> El { El.of("pre").id("out").say(Json.encode(s.got)) }
+fn change(s: S, e: Event) -> S needs { Browser } {
+    if e.kind == "timer" && e.id == "go" { start(); return s }
+    if e.kind == "timer" && e.id == "late" && !s.sent { Browser.fetch("sent", "POST", "/result", Json.encode(s.got)); return S { got: s.got, sent: true } }
+    if e.kind != "told" { return s }
+    var got = s.got
+    got[e.id] = (Json.decode(e.value) catch _ { e.value })
+    let all = CHECKS.all(|c| got.has(c))
+    if all && !s.sent { Browser.fetch("sent", "POST", "/result", Json.encode(got)) }
+    S { got, sent: s.sent || all }
+}
+fn main() needs { Browser } {
+    Browser.after("go", 0)
+    Browser.after("late", 20000)
+    App.run(S { got: [:], sent: false }, view, change)
+}

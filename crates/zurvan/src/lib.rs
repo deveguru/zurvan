@@ -31,4 +31,5 @@ pub mod check; pub mod expand; pub mod fmt; pub mod front; pub mod lex; pub mod 
 #[cfg(all(feature = "full", not(target_arch = "wasm32")))] pub mod live;
 #[cfg(not(target_arch = "wasm32"))] pub mod task;
 #[cfg(all(feature = "full", not(target_arch = "wasm32")))] pub mod update;
+#[cfg(not(target_arch = "wasm32"))] pub mod engine;
 #[cfg(not(target_arch = "wasm32"))] pub mod x64;

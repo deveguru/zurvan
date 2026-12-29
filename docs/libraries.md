@@ -1,10 +1,10 @@
-# کتابخانه‌های زُروان: ۱۰۲۱ مورد
+# کتابخانه‌های زُروان: ۱۰۵۴ مورد
 
 این فهرست را `tools/scripts/catalog.py` از خود کد می‌سازد؛ دستی عوض نکنید. «آماده» یعنی آزمونش در `tests/` سبز است، نه اینکه همهٔ امکانات کتابخانهٔ معروف را دارد. «بخشی» یعنی کار می‌کند ولی کامل یا آزموده نیست، و «در نقشه» یعنی هنوز نیست.
 
-- **کتابخانه‌های خود زُروان:** ۱۶۲ (۱۴۸ آماده، ۱۴ بخشی) با ۶۷۴ تابع، در `crates/zurvan/src/lib/`.
+- **کتابخانه‌های خود زُروان:** ۱۹۴ (۱۸۶ آماده، ۸ بخشی) با ۷۵۷ تابع، در `crates/zurvan/src/lib/`.
 - **همهٔ مرورگر، با نوع:** ۳۱۴ بخش از تعریف‌های رسمی W3C و WHATWG (@webref/idl 3.88.3)، ۱۵۲۰۷ تابع، به‌صورت `Web.*`. برنامه فقط آنچه را نام می‌برد می‌گیرد.
-- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۵ (۱۳۴ آماده، ۲۳۷ بخشی، ۱۷۴ در نقشه). فهرست در `docs/catalog/known.tsv` است.
+- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۶ (۱۶۲ آماده، ۲۴۵ بخشی، ۱۳۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
 
 ## کتابخانه‌های خود زُروان
 
@@ -18,7 +18,7 @@
 | `Judge` | یادگیری ماشین | ۶ | آماده |
 | `KMeans` | یادگیری ماشین | ۲ | آماده |
 | `Knn` | یادگیری ماشین | ۱ | آماده |
-| `Layer` | لایهٔ شبکهٔ عصبی | ۱ | بخشی |
+| `Layer` | لایهٔ شبکهٔ عصبی | ۱ | آماده |
 | `Linear` | یادگیری ماشین | ۲ | آماده |
 | `Logistic` | یادگیری ماشین | ۳ | آماده |
 | `Ml` | ابزارهای یادگیری ماشین | ۴ | آماده |
@@ -42,7 +42,7 @@
 | `Key` | آدرس و کلید بیت‌کوین و سولانا، واژه‌های بازیابی | ۷ | آماده |
 | `Rlp` | رمزگذاری RLP | ۱ | بخشی |
 | `Rpc` | زنجیره‌های سازگار با اتریوم: کلید، آدرس، تراکنش، قرارداد | ۷ | آماده |
-| `Solana` | آدرس و کلید بیت‌کوین و سولانا، واژه‌های بازیابی | ۱ | بخشی |
+| `Solana` | آدرس و کلید بیت‌کوین و سولانا، واژه‌های بازیابی | ۱ | آماده |
 | `Words` | آدرس و کلید بیت‌کوین و سولانا، واژه‌های بازیابی | ۴ | آماده |
 | `Ai` | مدل، بردار و عکس با لمورا | ۲ | آماده |
 | `AiMsg` | پیام‌های گفتگو با مدل | ۲ | آماده |
@@ -62,25 +62,42 @@
 | `Socket` | اتصال WebSocket | ۲ | آماده |
 | `Sql` | پایگاه دادهٔ فایلی | ۵ | آماده |
 | `Task` | کار هم‌زمان | ۲ | آماده |
-| `TestDb` | پایگاه دادهٔ آزمون | ۳ | بخشی |
+| `TestDb` | پایگاه دادهٔ آزمون | ۳ | آماده |
 | `Topic` | ارتباط زنده | ۲ | آماده |
-| `Url` | یکسان‌سازی نشانی | ۲ | بخشی |
+| `Url` | یکسان‌سازی نشانی | ۲ | آماده |
 | `Cache` | کش | ۳ | آماده |
+| `Cbor` | CBOR | ۲ | آماده |
 | `Data` | پرس‌وجو در JSON | ۶ | آماده |
+| `Float` | عدد به بایت | ۸ | آماده |
 | `Graph` | گراف | ۶ | آماده |
 | `Heap` | صف اولویت | ۴ | آماده |
+| `MsgPack` | دادهٔ باینری فشرده | ۲ | آماده |
 | `Qr` | QR | ۲ | آماده |
 | `Queue` | صف و مجموعه | ۶ | آماده |
+| `Safetensors` | وزن‌های مدل | ۳ | آماده |
 | `Set` | صف و مجموعه | ۹ | آماده |
 | `Table` | جدول | ۸ | آماده |
+| `Tar` | فایل tar | ۲ | آماده |
+| `Tensor` | A tensor as the weights of models keep it: | ۱ | آماده |
 | `Toml` | TOML | ۱ | آماده |
 | `Xlsx` | اکسل | ۲ | آماده |
 | `Xml` | XML | ۵ | آماده |
 | `Yaml` | YAML | ۱ | آماده |
 | `Zip` | فایل zip | ۲ | آماده |
+| `Bloom` | فیلتر بلوم | ۳ | آماده |
 | `Bpe` | شمارش توکن | ۸ | آماده |
 | `Corpus` | حذف تکراری از داده | ۹ | آماده |
 | `MinHash` | MinHash برای متن تکراری | ۳ | آماده |
+| `SimHash` | SimHash | ۲ | آماده |
+| `Blender` | سطح، حجم، OBJ و STL | ۶ | آماده |
+| `Engine` | The program of an engine: | ۱ | بخشی |
+| `Godot` | موتور کامل بازی | ۳ | آماده |
+| `Llama` | مدل زبانی روی پردازنده | ۱ | بخشی |
+| `LlamaPlan` | What a model on this computer (a GGUF file) writes after `prompt`, with llama.cpp on the processor; the same `seed` gives the same text. | ۱ | بخشی |
+| `Office` | فایل‌های اداری باز | ۱ | بخشی |
+| `Pandoc` | کتاب الکترونیکی | ۳ | آماده |
+| `RenderPlan` | How a picture is made: | ۱ | آماده |
+| `Whisper` | گفتار به متن محلی | ۱ | بخشی |
 | `App` | رابط کاربری | ۱ | آماده |
 | `Body` | برخورد و حرکت | ۲ | آماده |
 | `Ease` | حس حرکت | ۵ | آماده |
@@ -91,12 +108,13 @@
 | `Noise` | زمین و بافت تصادفی | ۳ | آماده |
 | `Rect` | مستطیل و برخورد | ۲ | آماده |
 | `Stage` | بازی دوبعدی | ۱ | آماده |
-| `Thing3` | صحنهٔ سه‌بعدی در مرورگر | ۱ | آماده |
+| `Thing3` | صدای بازی | ۱ | آماده |
 | `Three` | واقعیت مجازی و افزوده، دست و کنترلر | ۳ | آماده |
 | `Turn` | بردار و چرخش | ۵ | آماده |
 | `Vec2` | بردار و چرخش | ۹ | آماده |
 | `Vec3` | بردار و چرخش | ۹ | آماده |
 | `World` | برخورد و حرکت | ۳ | آماده |
+| `Barcode` | خواندن بارکد | ۳ | آماده |
 | `Chart` | نمودار | ۷ | آماده |
 | `Picture` | تصویر | ۱۲ | آماده |
 | `Complex` | عدد مختلط | ۴ | آماده |
@@ -104,7 +122,9 @@
 | `Decimal` | عدد دقیق پول | ۷ | آماده |
 | `Dist` | حل معادله و بهینه‌سازی | ۳ | آماده |
 | `Fft` | حل معادله و بهینه‌سازی | ۳ | آماده |
+| `Fraction` | کسر دقیق | ۱۱ | آماده |
 | `Geo` | فاصله روی زمین | ۱ | آماده |
+| `Humanize` | نمایش انسانی عدد | ۳ | آماده |
 | `Hypothesis` | حل معادله و بهینه‌سازی | ۲ | آماده |
 | `Math` | نمایش انسانی عدد | ۷ | آماده |
 | `Matrix` | ماتریس و بردار | ۱۰ | آماده |
@@ -112,7 +132,8 @@
 | `Rng` | عدد تصادفی | ۹ | آماده |
 | `Solve` | حل معادله و بهینه‌سازی | ۵ | آماده |
 | `Stats` | آمار | ۸ | آماده |
-| `Vector` | ماتریس و بردار | ۳ | بخشی |
+| `Units` | عدد با یکا | ۱ | آماده |
+| `Vector` | ماتریس و بردار | ۳ | آماده |
 | `Pdf` | ساختن PDF و خواندن متنش | ۲ | آماده |
 | `Proto` | Protobuf | ۲ | آماده |
 | `Shape` | شکل در سند | ۱ | آماده |
@@ -122,25 +143,35 @@
 | `Args` | خط فرمان | ۱ | آماده |
 | `Log` | گزارش | ۳ | آماده |
 | `Mail` | ارسال ایمیل | ۱ | آماده |
-| `Media` | ویدیو و صدا | ۶ | بخشی |
-| `Redis` | Redis | ۱۱ | بخشی |
+| `Media` | ویدیو و صدا | ۶ | آماده |
+| `Redis` | Redis | ۱۱ | آماده |
 | `RedisReply` | پاسخ Redis | ۳ | بخشی |
 | `Retry` | تلاش دوباره | ۱ | آماده |
 | `Settings` | تنظیمات | ۱ | آماده |
-| `Stream` | جریان شبکه | ۷ | بخشی |
+| `Stream` | جریان شبکه | ۷ | آماده |
 | `Version` | نسخه | ۲ | آماده |
 | `Wav` | فایل صدا | ۲ | آماده |
+| `Ansi` | رنگ در ترمینال | ۳ | آماده |
 | `Csv` | CSV | ۴ | آماده |
+| `Emoji` | ایموجی | ۳ | آماده |
+| `English` | واژه به عدد | ۳ | آماده |
 | `Html` | استخراج از صفحه | ۵ | آماده |
+| `Keywords` | استخراج کلیدواژه | ۱ | آماده |
 | `Markdown` | مارک‌داون به صفحه | ۱ | آماده |
-| `Persian` | فارسی | ۹ | آماده |
+| `Persian` | فارسی | ۱۰ | آماده |
+| `Readability` | سنجش خوانایی | ۲ | آماده |
 | `Template` | قالب | ۱ | آماده |
 | `Text` | شباهت متن | ۱۰ | آماده |
+| `UserAgent` | تشخیص مرورگر | ۱ | آماده |
 | `Cron` | زمان‌بندی | ۲ | آماده |
 | `Date` | تاریخ | ۹ | آماده |
 | `DateTime` | تاریخ | ۶ | آماده |
 | `Duration` | مدت زمان | ۱ | آماده |
+| `Hijri` | تقویم قمری | ۴ | آماده |
+| `Holidays` | تعطیلات | ۱ | آماده |
+| `Ical` | فایل تقویم | ۲ | آماده |
 | `Jalali` | تاریخ شمسی | ۸ | آماده |
+| `VCard` | کارت تماس | ۲ | آماده |
 | `Archive` | آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها | ۴ | آماده |
 | `Check` | بررسی ایمیل و نشانی | ۲ | آماده |
 | `Connector` | هر سرویس با آدرس، از روی توصیف: پیامک، ترب، باسلام، مدل‌ها، پیام‌رسان‌ها | ۳ | آماده |
@@ -148,11 +179,12 @@
 | `Csrf` | فرم و بررسی آن | ۲ | آماده |
 | `Css` | ساخت CSS | ۵ | آماده |
 | `Feed` | خوراک RSS | ۲ | آماده |
-| `Fetch` | خزیدن یک یا چند سایت، و گرفتن انبوه فایل | ۱ | بخشی |
+| `Fetch` | خزیدن یک یا چند سایت، و گرفتن انبوه فایل | ۱ | آماده |
 | `Field` | فرم و بررسی آن | ۵ | آماده |
 | `Form` | فرم و بررسی آن | ۲ | آماده |
 | `Gateway` | پرداخت با هر درگاه، از روی یک توصیف JSON | ۳ | آماده |
 | `GitHub` | جستجو و خواندن پروژه‌های GitHub | ۹ | آماده |
+| `IndexNow` | اطلاع به موتور جستجو | ۱ | آماده |
 | `Jobs` | صف کار پس‌زمینه | ۴ | آماده |
 | `Jwt` | توکن امضاشده | ۲ | آماده |
 | `Lang` | چندزبانگی | ۲ | آماده |
@@ -163,12 +195,12 @@
 | `Migrate` | مهاجرت پایگاه داده | ۱ | آماده |
 | `OldPage` | آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها | ۱ | آماده |
 | `Page` | استخراج از صفحه | ۱ | آماده |
-| `Pwa` | برنامهٔ قابل نصب و بدون شبکه | ۲ | بخشی |
+| `Pwa` | برنامهٔ قابل نصب و بدون شبکه | ۲ | آماده |
 | `Request` | بارگذاری فایل | ۲ | آماده |
 | `Seo` | برچسب‌های موتور جستجو | ۳ | آماده |
 | `Session` | نشست | ۳ | آماده |
 | `Site` | صفحه از سرور و مرورگر | ۴ | آماده |
-| `Sitemap` | نقشهٔ سایت | ۱ | بخشی |
+| `Sitemap` | نقشهٔ سایت | ۱ | آماده |
 | `Totp` | کد دومرحله‌ای | ۴ | آماده |
 | `Uuid` | شناسه | ۲ | آماده |
 | `Webhook` | پرداخت با هر درگاه، از روی یک توصیف JSON | ۱ | آماده |
@@ -516,7 +548,7 @@
 | tensorflow / keras | تنسور و لایه | `Net` | بخشی |
 | jax | آرایه با مشتق خودکار |  | در نقشه |
 | onnxruntime | اجرای مدل ONNX |  | در نقشه |
-| llama.cpp / ggml | مدل زبانی روی پردازنده |  | در نقشه |
+| llama.cpp / ggml | مدل زبانی روی پردازنده | `Llama` | بخشی |
 | vllm | سرو مدل زبانی | `Ai` | بخشی |
 | ollama | مدل محلی | `OpenAi` | بخشی |
 | cuda / cupy | برنامه روی کارت NVIDIA |  | در نقشه |
@@ -538,7 +570,7 @@
 | mediapipe | چهره، دست و بدن |  | در نقشه |
 | diffusers | ساخت تصویر با مدل | `OpenAi.image` | بخشی |
 | coqui-tts / piper | گفتار از متن محلی | `OpenAi.speak` | بخشی |
-| faster-whisper | گفتار به متن محلی | `OpenAi.hear` | بخشی |
+| faster-whisper | گفتار به متن محلی | `Whisper`, `OpenAi.hear` | بخشی |
 | gymnasium | محیط یادگیری تقویتی |  | در نقشه |
 | stable-baselines3 | یادگیری تقویتی |  | در نقشه |
 | shap / lime | توضیح تصمیم مدل |  | در نقشه |
@@ -582,7 +614,7 @@
 | datasets (HF) | مجموعه‌داده تکه‌تکه | `Corpus.shards`, `Corpus.read_lines` | بخشی |
 | jsonlines | JSONL | `Corpus.lines`, `Corpus.read_lines` | آماده |
 | pyarrow / parquet | Parquet و ستون‌ها |  | در نقشه |
-| safetensors | وزن‌های مدل |  | در نقشه |
+| safetensors | وزن‌های مدل | `Safetensors` | آماده |
 | webdataset | داده در فایل tar |  | در نقشه |
 | label-studio | برچسب‌گذاری دستی |  | در نقشه |
 | snorkel | برچسب با قاعده |  | در نقشه |
@@ -593,9 +625,9 @@
 | parsivar / dadmatools | ابزار زبان فارسی | `Persian`, `Corpus.persian` | بخشی |
 | gensim | موضوع و بردار واژه |  | در نقشه |
 | rapidfuzz | شباهت سریع متن | `Text.likeness` | بخشی |
-| unidecode | آوانویسی لاتین |  | در نقشه |
-| emoji | ایموجی |  | در نقشه |
-| textstat | سنجش خوانایی |  | در نقشه |
+| unidecode | آوانویسی لاتین | `Text.latin` | بخشی |
+| emoji | ایموجی | `Emoji` | آماده |
+| textstat | سنجش خوانایی | `Readability` | آماده |
 | argilla | بازبینی داده |  | در نقشه |
 | distilabel | ساخت داده با مدل | `Ai` | بخشی |
 | lm-eval-harness | سنجش مدل زبانی | `Judge` | بخشی |
@@ -604,8 +636,8 @@
 | fineweb rules | قواعد FineWeb | `Corpus.quality` | بخشی |
 | perplexity filter (kenlm) | حذف متن نامعمول |  | در نقشه |
 | toxicity filters | حذف متن آزارنده |  | در نقشه |
-| simhash | SimHash |  | در نقشه |
-| bloom filter | فیلتر بلوم |  | در نقشه |
+| simhash | SimHash | `SimHash` | آماده |
+| bloom filter | فیلتر بلوم | `Bloom` | آماده |
 
 ## وب
 
@@ -699,13 +731,13 @@
 | nodemailer smtp | ارسال ایمیل | `MailServer` | آماده |
 | robots.txt parser | قواعد ربات سایت | `Crawl` | آماده |
 | url-normalize | یکسان‌سازی نشانی | `Url` | بخشی |
-| user-agents | تشخیص مرورگر |  | در نقشه |
+| user-agents | تشخیص مرورگر | `UserAgent` | آماده |
 | geoip | موقعیت بازدیدکننده |  | در نقشه |
 | captcha (hcaptcha) | تشخیص انسان |  | در نقشه |
 | image cdn | تصویر در اندازهٔ درست | `Image` | بخشی |
 | amp / open graph | کارت پیوند | `Seo` | آماده |
 | schema.org | داده ساخت‌یافته | `Seo.facts` | آماده |
-| indexnow | اطلاع به موتور جستجو |  | در نقشه |
+| indexnow | اطلاع به موتور جستجو | `IndexNow` | آماده |
 | web vitals | سرعت حس‌شدهٔ صفحه | `Web.PerformanceObserver` | بخشی |
 | wappalyzer marks | شناخته شدن سایت زروان | `x-powered-by` | آماده |
 | shopify / woocommerce api | فروشگاه‌های دیگر | `Connector` | بخشی |
@@ -757,8 +789,8 @@
 | dbt | تبدیل جدول‌ها | `Migrate` | بخشی |
 | great-expectations | قاعده برای داده | `Check`, `Form` | بخشی |
 | faker | دادهٔ ساختگی | `Rng` | بخشی |
-| msgpack | دادهٔ باینری فشرده |  | در نقشه |
-| cbor | CBOR |  | در نقشه |
+| msgpack | دادهٔ باینری فشرده | `MsgPack` | آماده |
+| cbor | CBOR | `Cbor` | آماده |
 | avro | Avro |  | در نقشه |
 | hdf5 / h5py | آرایهٔ بزرگ در فایل |  | در نقشه |
 | netcdf | داده علمی |  | در نقشه |
@@ -769,10 +801,10 @@
 | d3.js | نمایش داده در صفحه | `Chart`, `Js.load` | بخشی |
 | plotly / echarts | نمودار تعاملی | `Chart` | بخشی |
 | seaborn / altair | نمودار آماری | `Chart` | بخشی |
-| ics / icalendar | فایل تقویم |  | در نقشه |
-| vcard | کارت تماس |  | در نقشه |
-| epub | کتاب الکترونیکی |  | در نقشه |
-| ods / odf | فایل‌های اداری باز |  | در نقشه |
+| ics / icalendar | فایل تقویم | `Ical` | آماده |
+| vcard | کارت تماس | `VCard` | آماده |
+| epub | کتاب الکترونیکی | `Pandoc.convert` | بخشی |
+| ods / odf | فایل‌های اداری باز | `Office.convert`, `Pandoc.convert` | بخشی |
 | markdown-it / remark | Markdown پیشرفته | `Markdown` | بخشی |
 | ini / configparser | تنظیمات INI | `Settings` | بخشی |
 | xpath / css selectors | یافتن بخش سند | `Html`, `Xml` | بخشی |
@@ -789,6 +821,7 @@
 | change data capture | دنبال کردن تغییر جدول |  | در نقشه |
 | spreadsheet formulas (formula.js) | فرمول اکسل | `Xlsx` | بخشی |
 | pdfplumber | جدول از PDF | `Pdf` | بخشی |
+| struct (python) / DataView | عدد به بایت | `Float` | آماده |
 
 ## محاسبات و علم
 
@@ -815,8 +848,8 @@
 | ortools | برنامه‌ریزی و مسیر | `Graph` | بخشی |
 | numba | حلقهٔ سریع | `zurvan build` | آماده |
 | mpmath | عدد با دقت بالا | `Big` | بخشی |
-| fractions | کسر دقیق |  | در نقشه |
-| units / pint | عدد با یکا |  | در نقشه |
+| fractions | کسر دقیق | `Fraction` | آماده |
+| units / pint | عدد با یکا | `Units` | آماده |
 | astropy | نجوم | `Science` | بخشی |
 | biopython | توالی زیستی |  | در نقشه |
 | rdkit | شیمی |  | در نقشه |
@@ -842,19 +875,19 @@
 
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
-| three.js | صحنهٔ سه‌بعدی در مرورگر | `Three`, `Scene3`, `Thing3` | بخشی |
+| three.js | صحنهٔ سه‌بعدی در مرورگر | `Three`, `zurvan engine add three` | آماده |
 | pygame / phaser | بازی دوبعدی | `Stage`, `Draw`, `Input` | بخشی |
 | box2d / pymunk | برخورد و حرکت | `World`, `Body` | بخشی |
 | glm | بردار و چرخش | `Vec2`, `Vec3`, `Turn` | آماده |
 | pathfinding | کوتاه‌ترین راه | `Grid.path` | آماده |
 | noise | زمین و بافت تصادفی | `Noise` | آماده |
 | gsap (easing) | حس حرکت | `Ease` | بخشی |
-| trimesh | سطح، حجم، OBJ و STL | `Mesh` | بخشی |
+| trimesh | سطح، حجم، OBJ و STL | `Mesh`, `Blender.info` | بخشی |
 | WTForms | فرم و بررسی آن | `Form`, `Field`, `Csrf` | آماده |
 | next-seo | برچسب‌های موتور جستجو | `Seo` | آماده |
 | workbox | برنامهٔ قابل نصب و بدون شبکه | `Pwa` | بخشی |
 | styled-components | ساخت CSS | `Css` | بخشی |
-| godot | موتور کامل بازی |  | در نقشه |
+| godot | موتور کامل بازی | `Godot` | آماده |
 | bevy | موتور بازی ECS | `World` | بخشی |
 | babylon.js | صحنهٔ سه‌بعدی | `Js.load` | بخشی |
 | pixi.js | دوبعدی سریع | `Stage` | بخشی |
@@ -863,7 +896,7 @@
 | howler.js | صدای بازی | `Thing3`, `Browser.tone` | بخشی |
 | tiled | نقشهٔ کاشی | `Grid` | بخشی |
 | aseprite | تصویر پیکسلی | `Image` | بخشی |
-| gltf-transform | ویرایش مدل سه‌بعدی | `Mesh` | بخشی |
+| gltf-transform | ویرایش مدل سه‌بعدی | `Blender.convert`, `Mesh` | بخشی |
 | aframe | واقعیت مجازی با HTML | `Three.run_xr` | بخشی |
 | colyseus | بازی چندنفره | `Response.socket`, `Topic` | بخشی |
 | yuka | رفتار شخصیت بازی | `Graph` | بخشی |
@@ -884,7 +917,7 @@
 
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
-| ffmpeg-python | ویدیو و صدا | `Media` | بخشی |
+| ffmpeg-python | ویدیو و صدا | `Media` | آماده |
 | pillow | تصویر | `Picture`, `Media.resize` | بخشی |
 | opencv | بینایی | `Picture.edges`, `Picture.blur` | بخشی |
 | wave | فایل صدا | `Wav` | آماده |
@@ -906,7 +939,7 @@
 | tone.js | موسیقی در مرورگر | `Web.AudioContext` | بخشی |
 | obs websocket | ضبط و پخش زنده |  | در نقشه |
 | screen capture | ضبط صفحه | `Web.MediaDevices` | بخشی |
-| barcode (zxing) | خواندن بارکد |  | در نقشه |
+| barcode (zxing) | خواندن بارکد | `Barcode` | بخشی |
 | blurhash | پیش‌نمایش محو |  | در نقشه |
 | fonttools | کار با فونت | `FontFile` | بخشی |
 | av1 / webm | ویدیوی نوین | `Media` | بخشی |
@@ -937,12 +970,12 @@
 | spellchecker | غلط‌یابی |  | در نقشه |
 | mustache / handlebars | قالب بی‌منطق | `Template` | آماده |
 | nunjucks / ejs | قالب با منطق | `El` | بخشی |
-| pinyin / romanize | نوشتن با حروف لاتین |  | در نقشه |
+| pinyin / romanize | نوشتن با حروف لاتین | `Text.latin` | بخشی |
 | lunr / fuse.js | جستجو در صفحه | `Text.closest` | بخشی |
-| word2number | واژه به عدد |  | در نقشه |
-| inflect / pluralize | جمع واژه |  | در نقشه |
-| humanize | نمایش انسانی عدد | `Math.grouped` | بخشی |
-| ansi colors (chalk) | رنگ در ترمینال |  | در نقشه |
+| word2number | واژه به عدد | `Persian.number`, `English.number` | آماده |
+| inflect / pluralize | جمع واژه | `English.plural` | آماده |
+| humanize | نمایش انسانی عدد | `Humanize`, `Math.grouped` | آماده |
+| ansi colors (chalk) | رنگ در ترمینال | `Ansi` | آماده |
 | rich / ink | جدول در ترمینال | `Table` | بخشی |
 | readline / prompt | پرسش در ترمینال | `Console.read_line` | آماده |
 | jsdiff | تفاوت دو متن | `Text.diff` | آماده |
@@ -952,10 +985,10 @@
 | bidi (unicode) | راست‌به‌چپ و چپ‌به‌راست | `Site` | بخشی |
 | unicode normalization | یکسان‌سازی یونیکد | `Corpus.clean` | بخشی |
 | grapheme splitter | نویسه‌های دیداری |  | در نقشه |
-| html to markdown | HTML به Markdown |  | در نقشه |
+| html to markdown | HTML به Markdown | `Pandoc.text` | آماده |
 | readability | مقالهٔ اصلی صفحه | `Page.read` | بخشی |
 | summarizer | خلاصه‌سازی | `Ai` | بخشی |
-| keyword extraction | استخراج کلیدواژه |  | در نقشه |
+| keyword extraction | استخراج کلیدواژه | `Keywords` | آماده |
 
 ## زمان
 
@@ -967,8 +1000,8 @@
 | celery | صف کار پس‌زمینه | `Jobs` | آماده |
 | luxon / dayjs | تاریخ و منطقهٔ زمانی | `DateTime` | بخشی |
 | pytz / zoneinfo | منطقهٔ زمانی |  | در نقشه |
-| hijri / umalqura | تقویم قمری |  | در نقشه |
-| holidays | تعطیلات |  | در نقشه |
+| hijri / umalqura | تقویم قمری | `Hijri` | بخشی |
+| holidays | تعطیلات | `Holidays.iran` | بخشی |
 | schedule / node-cron | کار زمان‌بندی‌شده | `Cron`, `zurvan service plan` | آماده |
 | ratelimit | محدودیت زمانی | `Limit` | آماده |
 | trio / anyio | کار هم‌زمان | `spawn`, `Channel` | آماده |
@@ -1021,7 +1054,7 @@
 | casbin | سطح دسترسی |  | در نقشه |
 | clamav | ویروس‌یابی |  | در نقشه |
 | zstd / brotli | فشرده‌سازی پیشرفته |  | در نقشه |
-| tar | فایل tar |  | در نقشه |
+| tar | فایل tar | `Tar` | آماده |
 | 7z / rar | آرشیوهای دیگر |  | در نقشه |
 | opentelemetry | ردگیری درخواست |  | در نقشه |
 | grafana / loki | لاگ و داشبورد | `Log`, `Metrics` | بخشی |
@@ -1047,20 +1080,20 @@
 
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
-| blender | مدل‌سازی، رندر و تبدیل فایل سه‌بعدی بدون صفحه |  | در نقشه |
-| ffmpeg | همهٔ قالب‌های صدا و تصویر | `Media` | بخشی |
+| blender | مدل‌سازی، رندر و تبدیل فایل سه‌بعدی بدون صفحه | `Blender` | آماده |
+| ffmpeg | همهٔ قالب‌های صدا و تصویر | `Media`, `zurvan engine add ffmpeg` | آماده |
 | sqlite | پایگاه داده یک‌فایلی | `Sql` | آماده |
 | webkit / chromium (headless) | رندر صفحه بدون نمایشگر | `Browser` | بخشی |
-| libreoffice (headless) | تبدیل فایل‌های اداری |  | در نقشه |
+| libreoffice (headless) | تبدیل فایل‌های اداری | `Office.convert` | بخشی |
 | inkscape | طراحی برداری |  | در نقشه |
 | gimp | ویرایش عکس |  | در نقشه |
-| openscad / freecad | قطعهٔ سه‌بعدی برای چاپ |  | در نقشه |
-| godot engine | ساخت و خروجی بازی |  | در نقشه |
+| openscad / freecad | قطعهٔ سه‌بعدی برای چاپ | `Blender` | بخشی |
+| godot engine | ساخت و خروجی بازی | `Godot` | آماده |
 | tesseract engine | خواندن متن تصویر محلی |  | در نقشه |
-| whisper.cpp | گفتار به متن روی رایانه |  | در نقشه |
-| llama.cpp engine | مدل زبانی روی رایانه |  | در نقشه |
+| whisper.cpp | گفتار به متن روی رایانه | `Whisper` | بخشی |
+| llama.cpp engine | مدل زبانی روی رایانه | `Llama` | بخشی |
 | stable diffusion (comfyui) | تصویر با مدل روی رایانه |  | در نقشه |
-| pandoc | تبدیل قالب سند |  | در نقشه |
+| pandoc | تبدیل قالب سند | `Pandoc` | آماده |
 | graphviz | رسم گراف | `Graph` | بخشی |
 | mermaid | نمودار از متن | `Js.load` | بخشی |
 | katex / mathjax | فرمول در صفحه | `Js.load` | بخشی |
@@ -1076,7 +1109,7 @@
 
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
-| docx (python-docx) | فایل Word | `Doc` | بخشی |
+| docx (python-docx) | فایل Word | `Doc`, `Pandoc.convert` | بخشی |
 | xlsx formulas | فرمول در اکسل | `Xlsx` | بخشی |
 | charts in sheets | نمودار در اکسل |  | در نقشه |
 | mail merge | نامهٔ گروهی | `Template`, `Mail` | بخشی |

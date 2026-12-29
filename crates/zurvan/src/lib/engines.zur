@@ -1,0 +1,210 @@
+// Engine, Blender
+// Open engines that run beside the program. `zurvan engine add NAME` fetches one from its makers and checks it; `Engine.path` finds it.
+
+/// The program of an engine: the setting ZURVAN_BLENDER (and so on), then the one that `zurvan engine add` chose, then the system.
+fn Engine.path(name: str) -> str needs { Env, Fs } {
+    if let Some(p) = Env.get("ZURVAN_{name.upper()}") { return p }
+    let home = Env.get("ZURVAN_ENGINES") ?? "{Env.get("USERPROFILE") ?? Env.get("HOME") ?? "."}/.zurvan/engines"
+    let chosen: EngineChoice_? = Json.decode(Fs.read("{home}/{name}/current.json") ?? "") ?? None
+    match chosen { Some(c) => c.path, None => name }
+}
+struct EngineChoice_ { path: str, version: str }
+fn Engine.temp_() -> str needs { Env } { Env.get("TEMP") ?? Env.get("TMPDIR") ?? "/tmp" }
+
+/// One thing of a Blender scene: its name, kind ("MESH", "CAMERA", "LIGHT", ...), and for meshes the number of corners and faces.
+struct BlenderThing { name: str, kind: str, vertices: i64, faces: i64, size: List<f64> }
+struct BlenderInfo { scene: str, start: i64, end: i64, things: List<BlenderThing> }
+/// How a picture is made: size in points, samples of Cycles on the processor (more is cleaner and slower), which frame, and
+/// whether the background is left empty.
+struct RenderPlan { width: i64, height: i64, samples: i64, frame: i64, transparent: bool }
+fn RenderPlan.of(width: i64, height: i64) -> RenderPlan { RenderPlan { width, height, samples: 32, frame: 1, transparent: false } }
+struct BlenderAsk_<T> { op: str, from: str, to: str, plan: RenderPlan?, scene: Scene3?, input: T?, code: str }
+struct BlenderNothing_ { none: bool }
+
+/// Runs Python inside Blender, without a window. `zurvan_input` holds `input`; what the code puts into `zurvan_result` comes back as JSON.
+/// `bpy` is the whole of Blender: https://docs.blender.org/api/current/
+fn Blender.run<T>(python: str, input: T) -> str fails needs { Process, Env, Fs } { Blender.ask_(BlenderAsk_ { op: "run", from: "", to: "", plan: None, scene: None, input: Some(input), code: python })? }
+fn Blender.version() -> str fails needs { Process, Env, Fs } {
+    let r = Process.run("engine:blender", ["-b", "--factory-startup", "--version"])?
+    if r.code != 0 { fail "Blender does not start: {r.errors.slice(0, 300)}" }
+    let line = (r.output.lines().find(|l| l.starts_with("Blender ")) ?? "").slice(8, 80)
+    line.split(" (")[0].trim()
+}
+/// What is in a scene or a model file: .blend, .glb, .gltf, .fbx, .obj, .stl, .ply, .usd, .abc.
+fn Blender.info(file: str) -> BlenderInfo fails needs { Process, Env, Fs } { Json.decode(Blender.ask_(Blender.plain_("info", file, ""))?)? }
+/// From one format into another, by the endings of the names: `Blender.convert("chair.fbx", "chair.glb")`.
+fn Blender.convert(from: str, to: str) fails needs { Process, Env, Fs } { let _ = Blender.ask_(Blender.plain_("convert", from, to))? }
+/// A picture of a scene or a model, with Cycles on the processor. A model without camera or light gets both, looking at all of it.
+fn Blender.render(file: str, to: str, plan: RenderPlan) fails needs { Process, Env, Fs } { let a: BlenderAsk_<BlenderNothing_> = BlenderAsk_ { op: "render", from: file, to, plan: Some(plan), scene: None, input: None, code: "" }; let _ = Blender.ask_(a)? }
+/// A scene of the game library (`Scene3`, the same that three.js shows in the page) as a Blender file or a model (.blend, .glb, .fbx ...),
+/// or as a picture when `to` ends with .png.
+fn Blender.scene(scene: Scene3, to: str, plan: RenderPlan) fails needs { Process, Env, Fs } { let a: BlenderAsk_<BlenderNothing_> = BlenderAsk_ { op: "scene", from: "", to, plan: Some(plan), scene: Some(scene), input: None, code: "" }; let _ = Blender.ask_(a)? }
+fn Blender.plain_(op: str, from: str, to: str) -> BlenderAsk_<BlenderNothing_> { BlenderAsk_ { op, from, to, plan: None, scene: None, input: None, code: "" } }
+fn Blender.ask_<T>(ask: BlenderAsk_<T>) -> str fails needs { Process, Env, Fs } {
+    let at = "{Engine.temp_()}/zurvan-blender-{Uuid.random()}"
+    Fs.write("{at}.py", BLENDER_PY_)?
+    Fs.write("{at}.json", Json.encode(ask))?
+    let threads = Env.get("ZURVAN_BLENDER_THREADS") ?? "4"
+    let r = Process.run("engine:blender", ["-b", "--factory-startup", "--python-exit-code", "1", "-t", threads, "--python", "{at}.py", "--", "{at}.json"]) catch e { let _ = Fs.remove("{at}.py"); let _ = Fs.remove("{at}.json"); fail "{e}; `zurvan engine add blender`" }
+    let _ = Fs.remove("{at}.py")
+    let _ = Fs.remove("{at}.json")
+    let found = r.output.lines().find(|l| l.starts_with("ZURVAN-RESULT:"))
+    match found {
+        Some(l) => l.slice(14, l.len())
+        None => { let why = r.errors.lines().filter(|l| !l.trim().is_empty() && !l.starts_with("Read ") && !l.contains("Warning")).map(|l| l.trim()); fail "Blender: {why.last() ?? "stopped without an answer"}" }
+    }
+}
+
+/// The part that runs inside Blender. Positions of `Scene3` are y-up like three.js; Blender is z-up, so they are turned on the way.
+const BLENDER_PY_: str = r#"
+import bpy, sys, json, math, mathutils, traceback
+ask = json.load(open(sys.argv[sys.argv.index('--') + 1], encoding='utf8'))
+IMPORT = {'.glb': lambda f: bpy.ops.import_scene.gltf(filepath=f), '.gltf': lambda f: bpy.ops.import_scene.gltf(filepath=f), '.fbx': lambda f: bpy.ops.import_scene.fbx(filepath=f),
+  '.obj': lambda f: bpy.ops.wm.obj_import(filepath=f), '.stl': lambda f: bpy.ops.wm.stl_import(filepath=f), '.ply': lambda f: bpy.ops.wm.ply_import(filepath=f),
+  '.usd': lambda f: bpy.ops.wm.usd_import(filepath=f), '.usda': lambda f: bpy.ops.wm.usd_import(filepath=f), '.usdc': lambda f: bpy.ops.wm.usd_import(filepath=f), '.usdz': lambda f: bpy.ops.wm.usd_import(filepath=f),
+  '.abc': lambda f: bpy.ops.wm.alembic_import(filepath=f)}
+EXPORT = {'.glb': lambda f: bpy.ops.export_scene.gltf(filepath=f, export_format='GLB'), '.gltf': lambda f: bpy.ops.export_scene.gltf(filepath=f, export_format='GLTF_SEPARATE'),
+  '.fbx': lambda f: bpy.ops.export_scene.fbx(filepath=f), '.obj': lambda f: bpy.ops.wm.obj_export(filepath=f), '.stl': lambda f: bpy.ops.wm.stl_export(filepath=f),
+  '.ply': lambda f: bpy.ops.wm.ply_export(filepath=f), '.usd': lambda f: bpy.ops.wm.usd_export(filepath=f), '.usda': lambda f: bpy.ops.wm.usd_export(filepath=f),
+  '.usdc': lambda f: bpy.ops.wm.usd_export(filepath=f), '.usdz': lambda f: bpy.ops.wm.usd_export(filepath=f), '.abc': lambda f: bpy.ops.wm.alembic_export(filepath=f),
+  '.blend': lambda f: bpy.ops.wm.save_as_mainfile(filepath=f, copy=True)}
+def end(f): return '.' + f.rsplit('.', 1)[-1].lower() if '.' in f else ''
+def empty(): bpy.ops.wm.read_factory_settings(use_empty=True)
+def load(f):
+    if end(f) == '.blend': bpy.ops.wm.open_mainfile(filepath=f); return
+    if end(f) not in IMPORT: raise SystemExit('Blender cannot read ' + end(f) + ' files')
+    empty(); IMPORT[end(f)](f)
+def save(f):
+    if end(f) not in EXPORT: raise SystemExit('Blender cannot write ' + end(f) + ' files')
+    EXPORT[end(f)](f)
+def color(c, alpha=1.0):
+    c = (c or '#888').lstrip('#')
+    if len(c) == 3: c = ''.join(x * 2 for x in c)
+    try: r, g, b = (int(c[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    except Exception: r = g = b = 0.53
+    lin = lambda v: v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return (lin(r), lin(g), lin(b), alpha)
+UP = mathutils.Quaternion((1, 0, 0), math.pi / 2)
+def place(v): return mathutils.Vector((v['x'], -v['z'], v['y']))
+def turn(t): return UP @ mathutils.Quaternion((t['w'], t['x'], t['y'], t['z'])) @ UP.inverted()
+def material(d):
+    m = bpy.data.materials.new(d['id'] or 'thing'); m.use_nodes = True; p = m.node_tree.nodes.get('Principled BSDF')
+    p.inputs['Base Color'].default_value = color(d['color']); p.inputs['Roughness'].default_value = d['rough']; p.inputs['Metallic'].default_value = d['metal']
+    if d['glow'] > 0: p.inputs['Emission Color'].default_value = color(d['color']); p.inputs['Emission Strength'].default_value = d['glow'] * 4
+    if d['clear'] < 1: p.inputs['Alpha'].default_value = d['clear']
+    return m
+def build(s):
+    empty(); sc = bpy.context.scene; s3 = s['scene']
+    for d in s3['things']:
+        k, z = d['kind'], d['size']
+        if k == 'box': bpy.ops.mesh.primitive_cube_add(size=1)
+        elif k == 'ball': bpy.ops.mesh.primitive_uv_sphere_add(radius=1, segments=32, ring_count=16)
+        elif k == 'tube': bpy.ops.mesh.primitive_cylinder_add(radius=0.5, depth=1, vertices=32)
+        elif k == 'cone': bpy.ops.mesh.primitive_cone_add(radius1=0.5, depth=1, vertices=32)
+        elif k == 'ring': bpy.ops.mesh.primitive_torus_add(major_radius=z['x'], minor_radius=z['y'])
+        elif k == 'plane': bpy.ops.mesh.primitive_plane_add(size=1)
+        elif k == 'model':
+            before = set(bpy.data.objects); IMPORT.get(end(d['source']), IMPORT['.glb'])(d['source']); root = bpy.data.objects.new(d['id'], None); sc.collection.objects.link(root)
+            for o in set(bpy.data.objects) - before:
+                if o.parent is None: o.parent = root
+            root.location = place(d['at']); root.rotation_mode = 'QUATERNION'; root.rotation_quaternion = turn(d['turn']); root.scale = (z['x'], z['z'], z['y']); continue
+        else: continue
+        o = bpy.context.active_object; o.name = d['id'] or k; o.location = place(d['at']); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = turn(d['turn'])
+        if k == 'ball': o.scale = (z['x'],) * 3
+        elif k != 'ring': o.scale = (z['x'], z['z'], z['y'])
+        if k in ('ball', 'tube', 'cone', 'ring'): bpy.ops.object.shade_smooth()
+        o.data.materials.append(material(d))
+    sky = 0.0
+    for l in s3['lights']:
+        if l['kind'] == 'sky': sky += l['power']; continue
+        kind = 'SUN' if l['kind'] == 'sun' else 'POINT'; data = bpy.data.lights.new(l['kind'], kind); data.color = color(l['color'])[:3]
+        data.energy = l['power'] * (2 if kind == 'SUN' else 40); o = bpy.data.objects.new(l['kind'], data); sc.collection.objects.link(o); o.location = place(l['at'])
+        if kind == 'SUN': o.rotation_euler = (o.location * -1 if o.location.length else mathutils.Vector((0, 0, -1))).to_track_quat('-Z', 'Y').to_euler()
+    w = bpy.data.worlds.new('world'); sc.world = w; w.use_nodes = True; bg = w.node_tree.nodes['Background']; bg.inputs['Color'].default_value = color(s3['back'] or '#000'); bg.inputs['Strength'].default_value = max(sky, 0.05) if sky else 1.0
+    e = s3['eye']; cam = bpy.data.cameras.new('eye'); cam.sensor_fit = 'VERTICAL'; cam.angle_y = math.radians(e['wide']); c = bpy.data.objects.new('eye', cam); sc.collection.objects.link(c); sc.camera = c
+    c.location = place(e['at']); c.rotation_euler = (place(e['to']) - c.location).to_track_quat('-Z', 'Y').to_euler()
+def frame_all():
+    sc = bpy.context.scene; meshes = [o for o in sc.objects if o.type == 'MESH']
+    if not meshes: raise SystemExit('there is nothing to show')
+    pts = [o.matrix_world @ mathutils.Vector(c) for o in meshes for c in o.bound_box]; lo = mathutils.Vector([min(p[i] for p in pts) for i in range(3)]); hi = mathutils.Vector([max(p[i] for p in pts) for i in range(3)]); mid = (lo + hi) / 2; r = max((hi - lo).length / 2, 1e-3)
+    if not any(o.type == 'LIGHT' for o in sc.objects):
+        sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sun.data.energy = 3; sc.collection.objects.link(sun); sun.rotation_euler = (math.radians(50), 0, math.radians(30))
+        if sc.world is None: sc.world = bpy.data.worlds.new('world')
+        sc.world.use_nodes = True; sc.world.node_tree.nodes['Background'].inputs['Strength'].default_value = 0.4
+    if sc.camera is None:
+        cam = bpy.data.objects.new('eye', bpy.data.cameras.new('eye')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.angle = math.radians(40)
+        way = mathutils.Vector((1, -1.4, 0.8)).normalized(); cam.location = mid + way * (r / math.sin(math.radians(20)) * 1.1); cam.rotation_euler = (mid - cam.location).to_track_quat('-Z', 'Y').to_euler()
+def render(f, plan):
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'CPU'; sc.cycles.samples = plan['samples']; sc.cycles.use_denoising = False; sc.cycles.seed = 0
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = plan['width'], plan['height'], 100; sc.render.film_transparent = plan['transparent']
+    sc.render.image_settings.file_format = 'PNG'; sc.render.image_settings.color_mode = 'RGBA'; sc.frame_set(plan['frame']); sc.render.filepath = f; bpy.ops.render.render(write_still=True)
+def info():
+    sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); out = []
+    for o in sc.objects:
+        v = f = 0
+        if o.type == 'MESH': m = o.evaluated_get(dg).data; v, f = len(m.vertices), len(m.polygons)
+        out.append({'name': o.name, 'kind': o.type, 'vertices': v, 'faces': f, 'size': [round(x, 6) for x in o.dimensions]})
+    return {'scene': sc.name, 'start': sc.frame_start, 'end': sc.frame_end, 'things': out}
+try:
+    op = ask['op']; result = None
+    if op == 'info': load(ask['from']); result = info()
+    elif op == 'convert': load(ask['from']); save(ask['to'])
+    elif op == 'render': load(ask['from']); frame_all(); render(ask['to'], ask['plan'])
+    elif op == 'scene':
+        build(ask)
+        if end(ask['to']) == '.png': render(ask['to'], ask['plan'])
+        else: save(ask['to'])
+    elif op == 'run':
+        space = {'bpy': bpy, 'zurvan_input': ask['input'], 'zurvan_result': None}; exec(compile(ask['code'], 'zurvan', 'exec'), space); result = space['zurvan_result']
+    print('ZURVAN-RESULT:' + json.dumps(result))
+except SystemExit as e:
+    print(str(e), file=sys.stderr); sys.exit(1)
+except Exception:
+    traceback.print_exc(); sys.exit(1)
+"#
+
+// ---- Godot, pandoc, llama.cpp, whisper.cpp, LibreOffice
+fn Engine.call_(program: str, args: List<str>) -> Finished fails needs { Process } {
+    let r = Process.run(program, args) catch e { fail "{e}; `zurvan engine add {program.replace("engine:", "").split("/")[0]}`" }
+    if r.code != 0 {
+        // the line that names the mistake, not the place in the engine's own code where it was noticed
+        let all = r.errors.lines().concat(r.output.lines()).map(|l| l.trim()).filter(|l| !l.is_empty())
+        let why = all.find(|l| l.contains("ERROR") || l.lower().starts_with("error")) ?? all.last() ?? "it stopped"
+        fail "{program.replace("engine:", "")}: {why}"
+    }
+    r
+}
+fn Godot.version() -> str fails needs { Process } { Engine.call_("engine:godot", ["--version", "--headless"])?.output.trim() }
+/// Runs a GDScript that extends `SceneTree` in a project, without a window; what it prints comes back.
+fn Godot.script(project: str, script: str) -> str fails needs { Process } { Engine.call_("engine:godot", ["--headless", "--path", project, "--script", script])?.output }
+/// Builds a game from its export preset (the presets are made in the Godot editor once): `Godot.export("game", "Windows Desktop", "out/game.exe")`.
+fn Godot.export(project: str, preset: str, to: str) fails needs { Process } { let _ = Engine.call_("engine:godot", ["--headless", "--path", project, "--export-release", preset, to])? }
+
+fn Pandoc.version() -> str fails needs { Process } { Engine.call_("engine:pandoc", ["--version"])?.output.lines().first() ?? "" }
+/// A document into another format, by the endings of the names: .md, .html, .docx, .odt, .epub, .tex, .rst, .txt, and many more.
+fn Pandoc.convert(from: str, to: str) fails needs { Process } { let _ = Engine.call_("engine:pandoc", [from, "-s", "-o", to])? }
+/// A text from one format to another, such as "markdown" to "html".
+fn Pandoc.text(text: str, from: str, to: str) -> str fails needs { Process, Env, Fs } {
+    let f = "{Engine.temp_()}/zurvan-pandoc-{Uuid.random()}.txt"
+    Fs.write(f, text)?
+    let r = Engine.call_("engine:pandoc", ["-f", from, "-t", to, f]) catch e { let _ = Fs.remove(f); fail e }
+    let _ = Fs.remove(f)
+    r.output
+}
+
+/// What a model on this computer (a GGUF file) writes after `prompt`, with llama.cpp on the processor; the same `seed` gives the same text.
+/// The graphics card is only used when `gpu_layers` says so.
+struct LlamaPlan { tokens: i64, heat: f64, seed: i64, gpu_layers: i64, threads: i64 }
+fn LlamaPlan.of(tokens: i64) -> LlamaPlan { LlamaPlan { tokens, heat: 0.0, seed: 1, gpu_layers: 0, threads: 4 } }
+fn Llama.write(model: str, prompt: str, plan: LlamaPlan) -> str fails needs { Process, Fs } {
+    if !Fs.exists(model) { fail "llama: there is no model at {model}" }
+    Engine.call_("engine:llama/llama-completion", ["-m", model, "-p", prompt, "-n", "{plan.tokens}", "--temp", "{plan.heat}", "-s", "{plan.seed}", "-ngl", "{plan.gpu_layers}", "-t", "{plan.threads}", "--no-display-prompt", "--simple-io"])?.output.trim()
+}
+/// Speech to text on this computer with whisper.cpp: a model (`ggml-*.bin`) and a 16 kHz WAV file; `language` such as "fa", "en" or "auto".
+fn Whisper.hear(model: str, wav: str, language: str) -> str fails needs { Process, Fs } {
+    for f in [model, wav] { if !Fs.exists(f) { fail "whisper: there is no file {f}" } }
+    Engine.call_("engine:whisper/whisper-cli", ["-m", model, "-f", wav, "-l", language, "-nt", "-np", "-ng"])?.output.trim()
+}
+/// Office files with LibreOffice, without a window: Word, Excel, PowerPoint and their open twins into PDF or into each other.
+/// `Office.convert("report.docx", "pdf", "out")` writes out/report.pdf.
+fn Office.convert(file: str, to: str, folder: str) fails needs { Process } { let _ = Engine.call_("engine:libreoffice", ["--headless", "--norestore", "--convert-to", to, "--outdir", folder, file])? }

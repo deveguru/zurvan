@@ -11,7 +11,7 @@ GROUPS = {'core': ('The core', 'هسته'), 'ai': ('AI', 'هوش مصنوعی'),
           'game': ('Games, 3D and pages', 'بازی، سه‌بعدی و صفحه'), 'media': ('Media', 'رسانه'), 'text': ('Text', 'متن'), 'time': ('Time', 'زمان'), 'sys': ('System and security', 'سیستم و امنیت'),
           'engine': ('Open engines', 'موتورهای متن‌باز'), 'office': ('Office', 'کارهای اداری'), 'chain': ('Blockchain', 'بلاک‌چین'), 'browser': ('The browser', 'مرورگر')}
 FILE = {'prelude': 'core', 'text': 'text', 'math': 'num', 'time': 'time', 'data': 'data', 'persian': 'text', 'web': 'web', 'sys': 'sys', 'ai': 'ai', 'corpus': 'data-ai', 'science': 'num', 'ml': 'ai', 'formats': 'data',
-        'site': 'web', 'game': 'game', 'js': 'browser', 'browser': 'game', 'net': 'sys', 'draw': 'media', 'office': 'office', 'tools': 'web', 'paper': 'office', 'chain': 'chain'}
+        'site': 'web', 'game': 'game', 'js': 'browser', 'browser': 'game', 'net': 'sys', 'draw': 'media', 'office': 'office', 'tools': 'web', 'paper': 'office', 'chain': 'chain', 'engines': 'engine', 'encode': 'data', 'measure': 'num', 'sketch': 'data-ai', 'words': 'text', 'calendar': 'time'}
 # own libraries that no row of known.tsv names
 FA = {'AiMsg': 'پیام‌های گفتگو با مدل', 'Base58': 'رمزگذاری Base58', 'Bech32': 'نشانی‌های Bech32', 'Complex': 'عدد مختلط', 'Duration': 'مدت زمان', 'EthTx': 'تراکنش اتریوم', 'Event': 'رویدادهای صفحه',
       'Events': 'پاسخ پیوسته از سرور', 'Hex': 'بایت به هگز', 'Layer': 'لایهٔ شبکهٔ عصبی', 'List': 'فهرست', 'Map': 'نگاشت', 'Ml': 'ابزارهای یادگیری ماشین', 'Rect': 'مستطیل و برخورد', 'RedisReply': 'پاسخ Redis',
@@ -34,7 +34,8 @@ SPEC = {'html': ('The page and its parts', 'صفحه و اجزای آن'), 'dom'
         'orientation-sensor': ('Orientation sensors', 'حسگر جهت'), 'accelerometer': ('Motion sensors', 'حسگر حرکت'), 'credential-management': ('Saved sign-ins', 'ورودهای ذخیره‌شده'), 'fedcm': ('Signing in with other sites', 'ورود با سایت‌های دیگر'),
         'webrtc-stats': ('Statistics of calls', 'آمار تماس'), 'webrtc-encoded-transform': ('Changing calls on the way', 'پردازش تماس در مسیر'), 'webxrlayers': ('Layers in glasses', 'لایه‌های عینک'), 'filter-effects': ('Picture filters', 'فیلترهای تصویر'), 'geometry': ('Points and matrices', 'نقطه و ماتریس')}
 def own():
-    tests = ''.join(open(f, encoding='utf8').read() for f in glob.glob(os.path.join(R, 'tests/*.zur')) + glob.glob(os.path.join(R, 'examples/**/*.zur'), recursive=True))
+    # the Python tests hold whole Zurvan programs too
+    tests = ''.join(open(f, encoding='utf8').read() for f in glob.glob(os.path.join(R, 'tests/*.zur')) + glob.glob(os.path.join(R, 'tests/*.py')) + glob.glob(os.path.join(R, 'examples/**/*.zur'), recursive=True))
     fa, en = {}, {}
     for l in rd('docs/catalog/known.tsv').splitlines()[1:]:
         c = l.split('\t')
@@ -53,6 +54,8 @@ def own():
         for n, k in count.items():
             if n in seen: continue
             seen.add(n); used = re.search(rf'\b{n}(\.[a-z]|<|\s*\{{| \{{)', tests) is not None
+            # tested only without a model: they start and say what is missing, but have not written or heard anything yet
+            if n in ('Llama', 'LlamaPlan', 'Whisper'): used = False
             out.append({'kind': 'own', 'group': FILE.get(base, 'core'), 'name': n, 'known': '', 'use': en.get(n) or EN.get(n) or doc.get(n, ''), 'use_fa': fa.get(n) or FA.get(n, ''), 'state': 'ready' if used else 'part', 'size': k, 'file': base})
     return out
 def web():

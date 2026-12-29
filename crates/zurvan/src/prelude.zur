@@ -26,6 +26,8 @@ fn max<T: Ord>(a: T, b: T) -> T { if b > a { b } else { a } }
 fn clamp<T: Ord>(x: T, low: T, high: T) -> T { max(low, min(x, high)) }
 
 extern fn f64.sqrt(self) -> f64
+fn f64.abs(self) -> f64 { abs(self) }
+fn i64.abs(self) -> i64 { abs(self) }
 extern fn f64.floor(self) -> f64
 extern fn f64.ceil(self) -> f64
 extern fn f64.round(self) -> f64

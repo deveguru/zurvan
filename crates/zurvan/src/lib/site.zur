@@ -253,3 +253,15 @@ fn Mail.write(l: Letter, boundary: str) -> str fails {
     for f in l.files { out += "--{boundary}\r\nContent-Type: {Regex.replace(r"[\r\n]", f.kind, "")}\r\nContent-Disposition: attachment; filename*=UTF-8''{Url.encode(f.name)}\r\nContent-Transfer-Encoding: base64\r\n\r\n{lines(f.data)}\r\n" }
     out + "--{boundary}--\r\n"
 }
+
+/// Tells Bing, Yandex, Naver, Seznam and the others of IndexNow that pages are new or changed. The key must also lie at
+/// https://HOST/KEY.txt with itself as its content.
+struct IndexNowAsk_ { host: str, key: str, urlList: List<str> }
+fn IndexNow.send(host: str, key: str, urls: List<str>) fails needs { Http } {
+    if urls.is_empty() { return }
+    if !Regex.test(r"^[A-Za-z0-9-]{8,128}$", key) { fail "IndexNow: a key has 8 to 128 letters, digits and dashes" }
+    for part in urls.chunks(10000) {
+        let r = Http.send("POST", "https://api.indexnow.org/indexnow", ["content-type": "application/json; charset=utf-8"], Json.encode(IndexNowAsk_ { host, key, urlList: part }))?
+        if r.status != 200 && r.status != 202 { fail "IndexNow: {r.status} {match r.status { 400 => "the request is not right", 403 => "the key is not at https://{host}/{key}.txt", 422 => "the addresses are not of this host", 429 => "too many requests", _ => r.body.slice(0, 200) }}" }
+    }
+}

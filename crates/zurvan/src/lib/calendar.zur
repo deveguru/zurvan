@@ -1,0 +1,106 @@
+// Hijri, CalEvent, Ical, VCard
+// The Islamic calendar, events for calendar programs, and contact cards.
+
+/// A day of the Islamic calendar, by the arithmetic (tabular) rule. The calendars that are announced by sighting the moon,
+/// such as Umm al-Qura or the one of Iran, can differ from it by a day or two.
+struct Hijri { year: i64, month: i64, day: i64 }
+fn Hijri.of(d: Date) -> Hijri {
+    let jd = d.days() + 2440588
+    var l = jd - 1948440 + 10632
+    let n = (l - 1) / 10631
+    l = l - 10631 * n + 354
+    let j = (10985 - l) / 5316 * (50 * l / 17719) + l / 5670 * (43 * l / 15238)
+    l = l - (30 - j) / 15 * (17719 * j / 50) - j / 16 * (15238 * j / 43) + 29
+    let m = 24 * l / 709
+    Hijri { year: 30 * n + j - 30, month: m, day: l - 709 * m / 24 }
+}
+fn Hijri.date(self) -> Date { let jd = (11 * self.year + 3) / 30 + 354 * self.year + 30 * self.month - (self.month - 1) / 2 + self.day + 1948440 - 385; Date.from_days(jd - 2440588) }
+fn Hijri.month_name(self, lang: str) -> str { (if lang == "fa" { ["محرم", "صفر", "ربیع‌الاول", "ربیع‌الثانی", "جمادی‌الاول", "جمادی‌الثانی", "رجب", "شعبان", "رمضان", "شوال", "ذی‌القعده", "ذی‌الحجه"] } else { ["Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani", "Jumada al-Ula", "Jumada al-Akhirah", "Rajab", "Shaban", "Ramadan", "Shawwal", "Dhu al-Qadah", "Dhu al-Hijjah"] })[self.month - 1] }
+fn Hijri.text(self) -> str { "{self.year}/{two_(self.month)}/{two_(self.day)}" }
+
+/// One event for calendar programs. Times are in UTC.
+struct CalEvent { id: str, title: str, start: DateTime, end: DateTime, place: str, about: str }
+fn Ical.escape_(s: str) -> str { s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n") }
+fn Ical.unescape_(s: str) -> str { var o = ""; var back = false; for c in s.chars() { if back { o += match c { "n" => "\n", "N" => "\n", _ => c }; back = false } else if c == "\\" { back = true } else { o += c } }; o }
+/// Long lines are folded at 75 bytes, as RFC 5545 asks, without cutting a letter in two.
+fn Ical.fold_(line: str) -> str {
+    var out = ""
+    var now = ""
+    for c in line.chars() { if now.bytes() + c.bytes() > (if out.is_empty() { 75 } else { 74 }) { out += now + "\r\n "; now = "" }; now += c }
+    out + now
+}
+fn Ical.time_(t: DateTime) -> str { t.text().replace("-", "").replace(":", "") }
+/// An .ics file that Google Calendar, Outlook and Apple Calendar open.
+fn Ical.write(name: str, events: List<CalEvent>) -> str {
+    var l = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Zurvan//Ical//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:{Ical.escape_(name)}"]
+    for e in events { l.append(["BEGIN:VEVENT", "UID:{Ical.escape_(e.id)}", "DTSTAMP:{Ical.time_(e.start)}", "DTSTART:{Ical.time_(e.start)}", "DTEND:{Ical.time_(e.end)}", "SUMMARY:{Ical.escape_(e.title)}"].concat(if e.place.is_empty() { [] } else { ["LOCATION:{Ical.escape_(e.place)}"] }).concat(if e.about.is_empty() { [] } else { ["DESCRIPTION:{Ical.escape_(e.about)}"] }).concat(["END:VEVENT"])) }
+    l.push("END:VCALENDAR")
+    "".join(l.map(|x| Ical.fold_(x) + "\r\n"))
+}
+fn Ical.when_(v: str) -> DateTime fails {
+    let m = Regex.first(r"^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})Z?)?$", v.trim()) ?? fail "iCalendar: `{v}` is no time"
+    let n = |i: i64| m.groups[i].to_i64() ?? 0
+    DateTime { date: Date { year: n(0), month: n(1), day: n(2) }, hour: n(3), minute: n(4), second: n(5) }
+}
+fn Ical.read(text: str) -> List<CalEvent> fails {
+    let lines = Regex.replace(r"\r?\n[ \t]", text, "").split("\n").map(|l| l.replace("\r", ""))
+    var out: List<CalEvent> = []
+    var now: CalEvent? = None
+    for l in lines {
+        if l == "BEGIN:VEVENT" { let t = DateTime.from_ms(0); now = Some(CalEvent { id: "", title: "", start: t, end: t, place: "", about: "" }); continue }
+        if l == "END:VEVENT" { if let Some(e) = now { out.push(e) }; now = None; continue }
+        if let Some(e) = now {
+            let p = l.split(":")
+            if p.len() < 2 { continue }
+            let key = p[0].split(";")[0].upper()
+            let value = ":".join(p.slice(1, p.len()))
+            var x = e
+            match key { "UID" => x.id = Ical.unescape_(value), "SUMMARY" => x.title = Ical.unescape_(value), "LOCATION" => x.place = Ical.unescape_(value), "DESCRIPTION" => x.about = Ical.unescape_(value), "DTSTART" => x.start = Ical.when_(value)?, "DTEND" => x.end = Ical.when_(value)?, _ => {} }
+            now = Some(x)
+        }
+    }
+    out
+}
+
+/// A contact card (vCard 4.0) that telephones and mail programs take in.
+struct VCard { name: str, phone: str, email: str, org: str, url: str }
+fn VCard.write(c: VCard) -> str {
+    var l = ["BEGIN:VCARD", "VERSION:4.0", "FN:{Ical.escape_(c.name)}"]
+    if !c.org.is_empty() { l.push("ORG:{Ical.escape_(c.org)}") }
+    if !c.phone.is_empty() { l.push("TEL;TYPE=cell:{c.phone}") }
+    if !c.email.is_empty() { l.push("EMAIL:{c.email}") }
+    if !c.url.is_empty() { l.push("URL:{c.url}") }
+    l.push("END:VCARD")
+    "".join(l.map(|x| Ical.fold_(x) + "\r\n"))
+}
+fn VCard.read(text: str) -> List<VCard> {
+    var out: List<VCard> = []
+    var now = VCard { name: "", phone: "", email: "", org: "", url: "" }
+    for raw in Regex.replace(r"\r?\n[ \t]", text, "").split("\n") {
+        let l = raw.replace("\r", "")
+        let p = l.split(":")
+        if p.len() < 2 { continue }
+        let key = p[0].split(";")[0].upper()
+        let value = ":".join(p.slice(1, p.len()))
+        match key { "BEGIN" => now = VCard { name: "", phone: "", email: "", org: "", url: "" }, "FN" => now.name = Ical.unescape_(value), "ORG" => now.org = Ical.unescape_(value), "TEL" => now.phone = value, "EMAIL" => now.email = value, "URL" => now.url = value, "END" => out.push(now), _ => {} }
+    }
+    out
+}
+
+/// A holiday of Iran. `by_moon`: it follows the Islamic calendar, whose day is announced by sighting the moon and can come a day earlier or later.
+struct Holiday { date: Date, name: str, by_moon: bool }
+struct HolidayDay_ { month: i64, day: i64, name: str }
+fn Holidays.day_(month: i64, day: i64, name: str) -> HolidayDay_ { HolidayDay_ { month, day, name } }
+/// The official holidays of a year of the Persian calendar, in the order of the days.
+fn Holidays.iran(year: i64) -> List<Holiday> {
+    var out: List<Holiday> = []
+    let sun = [Holidays.day_(1, 1, "عید نوروز"), Holidays.day_(1, 2, "عید نوروز"), Holidays.day_(1, 3, "عید نوروز"), Holidays.day_(1, 4, "عید نوروز"), Holidays.day_(1, 12, "روز جمهوری اسلامی"), Holidays.day_(1, 13, "روز طبیعت"), Holidays.day_(3, 14, "رحلت امام خمینی"), Holidays.day_(3, 15, "قیام ۱۵ خرداد"), Holidays.day_(11, 22, "پیروزی انقلاب اسلامی"), Holidays.day_(12, 29, "ملی شدن صنعت نفت")]
+    for s in sun { out.push(Holiday { date: (Jalali { year, month: s.month, day: s.day }).date(), name: s.name, by_moon: false }) }
+    let moon = [Holidays.day_(1, 9, "تاسوعا"), Holidays.day_(1, 10, "عاشورا"), Holidays.day_(2, 20, "اربعین"), Holidays.day_(2, 28, "رحلت پیامبر و شهادت امام حسن مجتبی"), Holidays.day_(2, 29, "شهادت امام رضا"), Holidays.day_(3, 8, "شهادت امام حسن عسکری"), Holidays.day_(3, 17, "میلاد پیامبر و امام صادق"), Holidays.day_(6, 3, "شهادت حضرت فاطمه"), Holidays.day_(7, 13, "ولادت امام علی"), Holidays.day_(7, 27, "مبعث پیامبر"), Holidays.day_(8, 15, "ولادت امام مهدی"), Holidays.day_(9, 21, "شهادت امام علی"), Holidays.day_(10, 1, "عید فطر"), Holidays.day_(10, 2, "تعطیل عید فطر"), Holidays.day_(10, 25, "شهادت امام صادق"), Holidays.day_(12, 10, "عید قربان"), Holidays.day_(12, 18, "عید غدیر")]
+    let first = (Jalali { year, month: 1, day: 1 }).date()
+    let last = Date.from_days((Jalali { year: year + 1, month: 1, day: 1 }).date().days() - 1)
+    for h in Hijri.of(first).year..Hijri.of(last).year + 1 {
+        for m in moon { let d = (Hijri { year: h, month: m.month, day: m.day }).date(); if d.days() >= first.days() && d.days() <= last.days() { out.push(Holiday { date: d, name: m.name, by_moon: true }) } }
+    }
+    out.sort_by(|x| x.date.days())
+}

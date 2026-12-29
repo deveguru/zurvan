@@ -16,7 +16,7 @@ def one(a):
 made=[]
 for k in range(max(1,N//100)):
     f=tempfile.NamedTemporaryFile('w',suffix='.zur',delete=False,encoding='utf8'); f.close(); r(sys.executable,H+'/fuzz.py',Z,'100',str(seed*1000+k),f.name); made.append(f.name)
-with ThreadPoolExecutor(3) as ex: R=list(ex.map(one,[(f'{H}/{n}.zur',60) for n in ('core','fails','lib','science','formats','site','game')]+[(f,12) for f in made]))
+with ThreadPoolExecutor(3) as ex: R=list(ex.map(one,[(f'{H}/{n}.zur',60) for n in ('core','fails','lib','science','formats','site','game','encode','measure','corpus','words')]+[(f,12) for f in made]))
 for ok,n,o in R:
     if not ok: print('FAILED',n,o)
 if all(x[0] for x in R): [os.unlink(f) for f in made]

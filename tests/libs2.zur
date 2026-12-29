@@ -1,0 +1,54 @@
+// Libraries that worked before they had tests of their own: addresses, vectors, layers, RLP, Solana, apps, sitemaps, streams,
+// answers that go on, and the database of the tests.
+test "addresses in and out" { assert Url.encode("چای & tea/1?x") == "%DA%86%D8%A7%DB%8C%20%26%20tea%2F1%3Fx" && Url.decode("%DA%86%D8%A7%DB%8C+a%20b") == "چای a b" && Url.decode(Url.encode("🐉 =&")) == "🐉 =&" }
+test "vectors" {
+    assert Vector.dot([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]) == 32.0 && Vector.length([3.0, 4.0]) == 5.0
+    assert (Vector.cosine([1.0, 0.0], [0.0, 2.0])).abs() < 1e-12 && (Vector.cosine([1.0, 1.0], [2.0, 2.0]) - 1.0).abs() < 1e-12
+}
+test "a layer of a network" {
+    let l = Layer { inputs: 2, outputs: 2, weights: [1.0, -1.0, 2.0, 1.0], bias: [0.5, 0.0], kind: "relu" }
+    assert l.run([1.0, 1.0]) == [3.5, 0.0] && l.run([0.0, 2.0]) == [4.5, 2.0]
+}
+test "RLP as Ethereum writes it" {
+    let b = |s: str| Rlp.One(Bytes.of(s))
+    assert b("dog").pack().hex() == "83646f67" && Rlp.All([b("cat"), b("dog")]).pack().hex() == "c88363617483646f67" && b("").pack().hex() == "80" && Rlp.All([]).pack().hex() == "c0"
+    assert b("a").pack().hex() == "61" && b("Lorem ipsum dolor sit amet, consectetur adipisicing elit").pack().hex().starts_with("b838")
+}
+test "a Solana address is the public key in Base58" {
+    // the key of RFC 8032, test 1; the address was written by a separate implementation of Base58
+    let k = EdKey.of(Hex.read("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")?)?
+    assert k.public().hex() == "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a" && Solana.address(k) == "FVen3X669xLzsi6N2V91DoiyzHzg1uAgqiT8jZ9nS96Z"
+}
+struct Manifest_ { name: str, short_name: str, display: str, lang: str, icons: List<PwaIcon> }
+test "an app that installs" {
+    let m: Manifest_ = Json.decode(Pwa.manifest("زروان", "Z", "fa", "#15062b", [PwaIcon { src: "/i.png", sizes: "192x192", type: "image/png" }]))?
+    assert m.name == "زروان" && m.display == "standalone" && m.icons[0].sizes == "192x192"
+    let w = Pwa.worker("v2", ["/", "/a.css"])
+    assert w.contains("\"v2\"") && w.contains("[\"/\",\"/a.css\"]") && w.contains("caches.delete")
+}
+test "a sitemap" { let s = Sitemap.make(["https://zurvan.guru/", "https://zurvan.guru/a?b=1&c=2"]); assert s.starts_with("<?xml") && s.contains("<loc>https://zurvan.guru/a?b=1&amp;c=2</loc>") && s.split("<url>").len() == 3 }
+test "a stream over a made-up connection" {
+    let comes: Channel<str> = channel(10)
+    let _ = comes.send("HTTP/1.1 200 OK\r\nA: 1\r\n\r\nhe")
+    let _ = comes.send("llo")
+    comes.close()
+    let gone: Channel<str> = channel(10)
+    provide Tcp { open: |_, _, _| 7, secure: |_, _| {}, send: |_, d| { let _ = gone.send(d.text() ?? "") }, receive: |_, _| Bytes.of(comes.receive() ?? ""), close: |_| {} } {
+        var s = Stream.open("example.com", 80, false)?
+        s.send("GET / HTTP/1.1\r\n\r\n")?
+        assert s.until("\r\n\r\n")? == "HTTP/1.1 200 OK\r\nA: 1" && s.take(5)?.text() == Some("hello") && gone.receive() == Some("GET / HTTP/1.1\r\n\r\n")
+        s.close()
+    }
+}
+test "answers that go on" {
+    let r = Response.events(|to| { let _ = to.send("one"); let _ = to.named("tick", "two") })
+    let all = "".join(r.pieces())
+    assert r.headers["content-type"].starts_with("text/event-stream") && all.contains("data: one") && all.contains("event: tick") && all.contains("data: two")
+}
+test "the database of the tests" {
+    let m = TestDb.new()
+    let _ = m.change("CREATE TABLE t(a INTEGER, b TEXT)", [])?
+    assert m.change("INSERT INTO t VALUES(?, ?)", [Int(1), Text("چای")])?.rows == 1 && m.run("SELECT a, b FROM t", [])? == "[\{\"a\":1,\"b\":\"چای\"\}]"
+    let other = TestDb.new()
+    assert (other.run("SELECT * FROM t", []) catch e { "no table" }) == "no table"
+}

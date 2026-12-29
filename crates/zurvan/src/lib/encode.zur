@@ -1,0 +1,350 @@
+// Float, MsgPack, Cbor, Tar
+// Binary forms of data, written and read by Zurvan itself.
+
+/// The 64 bits of a decimal number, as IEEE 754 keeps it, and back; exact for every value, also for the smallest ones.
+fn Float.bits(x: f64) -> i64 {
+    if x.is_nan() { return 9221120237041090560 }
+    let neg = x < 0.0 || x == 0.0 && 1.0 / x < 0.0
+    let sign = if neg { -9223372036854775807 - 1 } else { 0 }
+    var a = if neg { -x } else { x }
+    if a == 0.0 { return sign }
+    if a > 1.7976931348623157e308 { return bit_or(sign, 9218868437227405312) }
+    var e = 0
+    // halving and doubling are exact, so the number keeps every bit on the way into [1, 2)
+    while a >= 18446744073709551616.0 { a = a / 18446744073709551616.0; e += 64 }
+    while a >= 2.0 { a = a / 2.0; e += 1 }
+    while a < 5.421010862427522e-20 && e > -958 { a = a * 18446744073709551616.0; e -= 64 }
+    while a < 1.0 && e > -1022 { a = a * 2.0; e -= 1 }
+    if a < 1.0 { return bit_or(sign, i64(a * 4503599627370496.0)) }
+    bit_or(sign, bit_or(wrap_shift_left(e + 1023, 52), i64((a - 1.0) * 4503599627370496.0)))
+}
+fn Float.two_(e: i64) -> f64 {
+    var v = 1.0
+    var n = e
+    while n >= 64 { v = v * 18446744073709551616.0; n -= 64 }
+    while n > 0 { v = v * 2.0; n -= 1 }
+    while n <= -64 { v = v / 18446744073709551616.0; n += 64 }
+    while n < 0 { v = v / 2.0; n += 1 }
+    v
+}
+fn Float.of_bits(b: i64) -> f64 {
+    let e = bit_and(shift_right(b, 52), 2047)
+    let m = bit_and(b, 4503599627370495)
+    let s = if b < 0 { -1.0 } else { 1.0 }
+    if e == 2047 { let zero = 0.0; return if m == 0 { s / zero } else { zero / zero } }
+    if e == 0 { return s * f64(m) * Float.two_(-1074) }
+    s * (1.0 + f64(m) / 4503599627370496.0) * Float.two_(e - 1023)
+}
+/// The 32 bits of a decimal number (rounded to the nearest such number), and back.
+fn Float.of_bits32(b: i64) -> f64 {
+    let e = bit_and(shift_right(b, 23), 255)
+    let m = bit_and(b, 8388607)
+    let s = if bit_and(b, 2147483648) != 0 { -1.0 } else { 1.0 }
+    if e == 255 { let zero = 0.0; return if m == 0 { s / zero } else { zero / zero } }
+    if e == 0 { return s * f64(m) * Float.two_(-149) }
+    s * (1.0 + f64(m) / 8388608.0) * Float.two_(e - 127)
+}
+fn Float.of_bits16(b: i64) -> f64 {
+    let e = bit_and(shift_right(b, 10), 31)
+    let m = bit_and(b, 1023)
+    let s = if bit_and(b, 32768) != 0 { -1.0 } else { 1.0 }
+    if e == 31 { let zero = 0.0; return if m == 0 { s / zero } else { zero / zero } }
+    if e == 0 { return s * f64(m) * Float.two_(-24) }
+    s * (1.0 + f64(m) / 1024.0) * Float.two_(e - 15)
+}
+/// `n` as `count` bytes, the highest first.
+fn Float.big_(n: i64, count: i64) -> List<u8> { (0).until(count).map(|i| u8(bit_and(shift_right(n, (count - 1 - i) * 8), 255))) }
+fn Float.read_(b: List<u8>, at: i64, count: i64) -> i64 { var n = 0; for i in 0..count { n = bit_or(wrap_shift_left(n, 8), i64(b[at + i])) }; n }
+
+/// A number of `Data` that is whole and fits is written as a whole number; everything else as a decimal number.
+fn Float.whole_(x: f64) -> bool { x == x.floor() && x >= -9223372036854775808.0 && x < 9223372036854775808.0 }
+
+/// MessagePack: like JSON, but in bytes, and smaller. `MsgPack.write(Data.of_json(text)?)`.
+fn MsgPack.write(d: Data) -> Bytes { var out: List<u8> = []; MsgPack.put_(d, mut out); Bytes.from_list(out) }
+fn MsgPack.head_(mut out: List<u8>, n: i64, small: i64, small_max: i64, codes: List<i64>) {
+    if n <= small_max { out.push(u8(small + n)) } else if n < 256 && codes[0] >= 0 { out.push(u8(codes[0])); out.push(u8(n)) } else if n < 65536 { out.push(u8(codes[1])); out.append(Float.big_(n, 2)) } else { out.push(u8(codes[2])); out.append(Float.big_(n, 4)) }
+}
+fn MsgPack.put_(d: Data, mut out: List<u8>) {
+    match d {
+        Nothing => out.push(u8(192))
+        Yes(b) => out.push(u8(if b { 195 } else { 194 }))
+        Number(x) => {
+            if Float.whole_(x) {
+                let n = i64(x)
+                if n >= 0 && n < 128 { out.push(u8(n)) } else if n < 0 && n >= -32 { out.push(u8(256 + n)) }
+                else if n >= 0 { if n < 256 { out.push(u8(204)); out.push(u8(n)) } else if n < 65536 { out.push(u8(205)); out.append(Float.big_(n, 2)) } else if n < 4294967296 { out.push(u8(206)); out.append(Float.big_(n, 4)) } else { out.push(u8(207)); out.append(Float.big_(n, 8)) } }
+                else { if n >= -128 { out.push(u8(208)); out.append(Float.big_(n, 1)) } else if n >= -32768 { out.push(u8(209)); out.append(Float.big_(n, 2)) } else if n >= -2147483648 { out.push(u8(210)); out.append(Float.big_(n, 4)) } else { out.push(u8(211)); out.append(Float.big_(n, 8)) } }
+            } else { out.push(u8(203)); out.append(Float.big_(Float.bits(x), 8)) }
+        }
+        Words(s) => { let b = Bytes.of(s).list(); MsgPack.head_(mut out, b.len(), 160, 31, [217, 218, 219]); out.append(b) }
+        Many(l) => { MsgPack.head_(mut out, l.len(), 144, 15, [-1, 220, 221]); for x in l { MsgPack.put_(x, mut out) } }
+        Named(m) => { MsgPack.head_(mut out, m.len(), 128, 15, [-1, 222, 223]); for k in m.keys() { MsgPack.put_(Words(k), mut out); MsgPack.put_(m[k], mut out) } }
+    }
+}
+struct Reading_ { at: i64 }
+/// Whole numbers come back as `Number`; above 2^53 they lose their last digits, as in JSON. Bytes come back as text, or base64 when they are no text.
+fn MsgPack.read(data: Bytes) -> Data fails { let b = data.list(); var r = Reading_ { at: 0 }; let d = MsgPack.get_(b, mut r, 0)?; if r.at != b.len() { fail "MessagePack: {b.len() - r.at} bytes after the end" }; d }
+fn MsgPack.get_(b: List<u8>, mut r: Reading_, depth: i64) -> Data fails {
+    if depth > 200 { fail "MessagePack: nested too deep" }
+    if r.at >= b.len() { fail "MessagePack: the data ends too early" }
+    let c = i64(b[r.at])
+    r.at += 1
+    if c < 128 { return Number(f64(c)) }
+    if c >= 224 { return Number(f64(c - 256)) }
+    if c >= 160 && c < 192 { return MsgPack.text_(b, mut r, c - 160)? }
+    if c >= 144 && c < 160 { return MsgPack.list_(b, mut r, c - 144, depth)? }
+    if c >= 128 && c < 144 { return MsgPack.map_(b, mut r, c - 128, depth)? }
+    let need = |n: i64| r.at + n <= b.len()
+    let size = match c { 196 | 204 | 208 | 217 => 1, 197 | 205 | 209 | 218 | 220 | 222 => 2, 198 | 206 | 210 | 219 | 221 | 223 | 202 => 4, 207 | 211 | 203 => 8, _ => 0 }
+    if !need(size) { fail "MessagePack: the data ends too early" }
+    let n = Float.read_(b, r.at, size)
+    r.at += size
+    match c {
+        192 => Nothing, 194 => Yes(false), 195 => Yes(true)
+        204 | 205 | 206 | 207 => Number(f64(n))
+        208 => Number(f64(if n >= 128 { n - 256 } else { n })), 209 => Number(f64(if n >= 32768 { n - 65536 } else { n })), 210 => Number(f64(if n >= 2147483648 { n - 4294967296 } else { n })), 211 => Number(f64(n))
+        202 => Number(Float.of_bits32(n)), 203 => Number(Float.of_bits(n))
+        217 | 218 | 219 => MsgPack.text_(b, mut r, n)?
+        196 | 197 | 198 => MsgPack.text_(b, mut r, n)?
+        220 | 221 => MsgPack.list_(b, mut r, n, depth)?
+        222 | 223 => MsgPack.map_(b, mut r, n, depth)?
+        _ => fail "MessagePack: the kind {c} is not known here"
+    }
+}
+fn MsgPack.text_(b: List<u8>, mut r: Reading_, n: i64) -> Data fails {
+    if n < 0 || r.at + n > b.len() { fail "MessagePack: the data ends too early" }
+    let part = Bytes.from_list(b.slice(r.at, r.at + n))
+    r.at += n
+    Words(part.text() ?? part.base64())
+}
+fn MsgPack.list_(b: List<u8>, mut r: Reading_, n: i64, depth: i64) -> Data fails { if n > b.len() - r.at { fail "MessagePack: the data ends too early" }; var l: List<Data> = []; for _ in 0..n { l.push(MsgPack.get_(b, mut r, depth + 1)?) }; Many(l) }
+fn MsgPack.map_(b: List<u8>, mut r: Reading_, n: i64, depth: i64) -> Data fails {
+    if n * 2 > b.len() - r.at { fail "MessagePack: the data ends too early" }
+    var m: Map<str, Data> = [:]
+    for _ in 0..n { let k = MsgPack.get_(b, mut r, depth + 1)?; let key = match k { Words(s) => s, Number(x) => if Float.whole_(x) { "{i64(x)}" } else { "{x}" }, _ => fail "MessagePack: a key that is no text" }; m[key] = MsgPack.get_(b, mut r, depth + 1)? }
+    Named(m)
+}
+
+/// CBOR (RFC 8949), the binary JSON of the web of devices, of WebAuthn and COSE.
+fn Cbor.write(d: Data) -> Bytes { var out: List<u8> = []; Cbor.put_(d, mut out); Bytes.from_list(out) }
+fn Cbor.head_(mut out: List<u8>, major: i64, n: i64) {
+    let m = major * 32
+    if n < 24 { out.push(u8(m + n)) } else if n < 256 { out.push(u8(m + 24)); out.push(u8(n)) } else if n < 65536 { out.push(u8(m + 25)); out.append(Float.big_(n, 2)) } else if n < 4294967296 { out.push(u8(m + 26)); out.append(Float.big_(n, 4)) } else { out.push(u8(m + 27)); out.append(Float.big_(n, 8)) }
+}
+fn Cbor.put_(d: Data, mut out: List<u8>) {
+    match d {
+        Nothing => out.push(u8(246))
+        Yes(b) => out.push(u8(if b { 245 } else { 244 }))
+        Number(x) => { if Float.whole_(x) { let n = i64(x); if n >= 0 { Cbor.head_(mut out, 0, n) } else { Cbor.head_(mut out, 1, -1 - n) } } else { out.push(u8(251)); out.append(Float.big_(Float.bits(x), 8)) } }
+        Words(s) => { let b = Bytes.of(s).list(); Cbor.head_(mut out, 3, b.len()); out.append(b) }
+        Many(l) => { Cbor.head_(mut out, 4, l.len()); for x in l { Cbor.put_(x, mut out) } }
+        Named(m) => { Cbor.head_(mut out, 5, m.len()); for k in m.keys() { Cbor.put_(Words(k), mut out); Cbor.put_(m[k], mut out) } }
+    }
+}
+/// Reads also the forms that are only read here: half and single floats, lengths that are not known before, tags (their value stays).
+fn Cbor.read(data: Bytes) -> Data fails { let b = data.list(); var r = Reading_ { at: 0 }; let d = Cbor.get_(b, mut r, 0)?; if r.at != b.len() { fail "CBOR: {b.len() - r.at} bytes after the end" }; d }
+fn Cbor.arg_(b: List<u8>, mut r: Reading_, low: i64) -> i64 fails {
+    let size = match low { 24 => 1, 25 => 2, 26 => 4, 27 => 8, _ => 0 }
+    if low > 27 { fail "CBOR: a length of the kind {low} is not allowed" }
+    if size == 0 { return low }
+    if r.at + size > b.len() { fail "CBOR: the data ends too early" }
+    let n = Float.read_(b, r.at, size)
+    r.at += size
+    n
+}
+fn Cbor.get_(b: List<u8>, mut r: Reading_, depth: i64) -> Data fails {
+    if depth > 200 { fail "CBOR: nested too deep" }
+    if r.at >= b.len() { fail "CBOR: the data ends too early" }
+    let c = i64(b[r.at])
+    r.at += 1
+    let major = c / 32
+    let low = c % 32
+    if major == 7 {
+        return match low { 20 => Yes(false), 21 => Yes(true), 22 | 23 => Nothing
+            25 => Number(Float.of_bits16(Cbor.arg_(b, mut r, 25)?)), 26 => Number(Float.of_bits32(Cbor.arg_(b, mut r, 26)?)), 27 => Number(Float.of_bits(Cbor.arg_(b, mut r, 27)?))
+            _ => fail "CBOR: the simple value {low} is not known here" }
+    }
+    let open = low == 31
+    if open && (major == 0 || major == 1 || major == 6) { fail "CBOR: this kind has no open length" }
+    let n = if open { -1 } else { Cbor.arg_(b, mut r, low)? }
+    match major {
+        0 => Number(f64(n)), 1 => Number(-1.0 - f64(n))
+        2 | 3 => {
+            var all: List<u8> = []
+            if open { while true { if r.at >= b.len() { fail "CBOR: the data ends too early" }; if b[r.at] == u8(255) { r.at += 1; break }; let part = Cbor.get_(b, mut r, depth + 1)?; match part { Words(s) => all.append(Bytes.of(s).list()), _ => fail "CBOR: a piece of text that is no text" } } }
+            else { if n > b.len() - r.at { fail "CBOR: the data ends too early" }; all = b.slice(r.at, r.at + n); r.at += n }
+            let t = Bytes.from_list(all)
+            Words(if major == 3 { t.text() ?? fail "CBOR: text that is no UTF-8" } else { t.text() ?? t.base64() })
+        }
+        4 => { var l: List<Data> = []; if open { while r.at < b.len() && b[r.at] != u8(255) { l.push(Cbor.get_(b, mut r, depth + 1)?) }; r.at += 1 } else { if n > b.len() - r.at { fail "CBOR: the data ends too early" }; for _ in 0..n { l.push(Cbor.get_(b, mut r, depth + 1)?) } }; Many(l) }
+        5 => {
+            var m: Map<str, Data> = [:]
+            var left = n
+            while if open { r.at < b.len() && b[r.at] != u8(255) } else { left > 0 } {
+                let k = Cbor.get_(b, mut r, depth + 1)?
+                let key = match k { Words(s) => s, Number(x) => if Float.whole_(x) { "{i64(x)}" } else { "{x}" }, _ => fail "CBOR: a key that is no text or number" }
+                m[key] = Cbor.get_(b, mut r, depth + 1)?
+                left -= 1
+            }
+            if open { r.at += 1 }
+            Named(m)
+        }
+        _ => Cbor.get_(b, mut r, depth + 1)?
+    }
+}
+
+/// Files in a tar archive (ustar), as `tar` on every system reads them.
+struct TarFile { name: str, data: Bytes }
+fn Tar.octal_(n: i64, size: i64) -> List<u8> { var s = ""; var x = n; while x > 0 { s = "{x % 8}" + s; x = x / 8 }; Bytes.of(Text.pad_left(s, size - 1, "0")).list().concat([u8(0)]) }
+fn Tar.write(files: List<TarFile>) -> Bytes fails {
+    var out: List<u8> = []
+    for f in files {
+        let name = Bytes.of(f.name).list()
+        if name.len() > 99 || f.name.is_empty() || f.name.starts_with("/") || f.name.split("/").contains("..") { fail "tar: `{f.name}` is no name for a file in an archive" }
+        var h = name.concat(List.filled(100 - name.len(), u8(0)))
+        h.append(Tar.octal_(420, 8))
+        h.append(Tar.octal_(0, 8))
+        h.append(Tar.octal_(0, 8))
+        h.append(Tar.octal_(f.data.len(), 12))
+        h.append(Tar.octal_(0, 12))
+        h.append(Bytes.of("        ").list())
+        h.push(u8(48))
+        h.append(List.filled(100, u8(0)))
+        h.append(Bytes.of("ustar").list().concat([u8(0)]).concat(Bytes.of("00").list()))
+        h.append(List.filled(512 - h.len(), u8(0)))
+        let sum = h.map(|x| i64(x)).sum()
+        let s = Tar.octal_(sum, 7)
+        for i in 0..7 { h[148 + i] = s[i] }
+        h[155] = u8(32)
+        out.append(h)
+        out.append(f.data.list())
+        out.append(List.filled((512 - f.data.len() % 512) % 512, u8(0)))
+    }
+    out.append(List.filled(1024, u8(0)))
+    Bytes.from_list(out)
+}
+fn Tar.number_(b: List<u8>, at: i64, size: i64) -> i64 { var n = 0; for i in at..at + size { let c = i64(b[i]); if c >= 48 && c <= 55 { n = n * 8 + c - 48 } }; n }
+/// Only files; folders, links and other kinds are left out, and so is every name that would lead out of the place it is unpacked in.
+fn Tar.read(data: Bytes) -> List<TarFile> fails {
+    let b = data.list()
+    var out: List<TarFile> = []
+    var at = 0
+    while at + 512 <= b.len() {
+        if b.slice(at, at + 512).all(|x| x == u8(0)) { break }
+        let h = b.slice(at, at + 512)
+        var sum = 0
+        for i in 0..512 { sum += if i >= 148 && i < 156 { 32 } else { i64(h[i]) } }
+        if sum != Tar.number_(h, 148, 8) { fail "tar: a damaged header at byte {at}" }
+        let cut = |from: i64, size: i64| { let p = h.slice(from, from + size); Bytes.from_list(p.slice(0, p.index_of(u8(0)) ?? size)).text() ?? "" }
+        let prefix = cut(345, 155)
+        let name = if prefix.is_empty() { cut(0, 100) } else { "{prefix}/{cut(0, 100)}" }
+        let size = Tar.number_(h, 124, 12)
+        let kind = h[156]
+        if at + 512 + size > b.len() { fail "tar: `{name}` ends too early" }
+        if (kind == u8(48) || kind == u8(0)) && !name.starts_with("/") && !name.split("/").contains("..") { out.push(TarFile { name, data: Bytes.from_list(b.slice(at + 512, at + 512 + size)) }) }
+        at += 512 + (size + 511) / 512 * 512
+    }
+    out
+}
+
+/// A decimal number as a smaller one, rounded to the nearest (ties to even), as IEEE 754 does: 32 bits, 16 bits, or bfloat16.
+fn Float.bits32(x: f64) -> i64 { Float.narrow_(x, 8, 23) }
+fn Float.bits16(x: f64) -> i64 { Float.narrow_(x, 5, 10) }
+fn Float.bits_brain(x: f64) -> i64 { Float.narrow_(x, 8, 7) }
+fn Float.of_brain(b: i64) -> f64 { Float.of_bits32(wrap_shift_left(b, 16)) }
+fn Float.even_(v: i64, drop: i64) -> i64 {
+    if drop <= 0 { return v }
+    let q = shift_right(v, drop)
+    let rest = bit_and(v, wrap_shift_left(1, drop) - 1)
+    let half = wrap_shift_left(1, drop - 1)
+    if rest > half || rest == half && bit_and(q, 1) == 1 { q + 1 } else { q }
+}
+fn Float.narrow_(x: f64, eb: i64, mb: i64) -> i64 {
+    let b = Float.bits(x)
+    let sign = if b < 0 { wrap_shift_left(1, eb + mb) } else { 0 }
+    let e = bit_and(shift_right(b, 52), 2047)
+    let m = bit_and(b, 4503599627370495)
+    let top = wrap_shift_left(1, eb) - 1
+    let bias = wrap_shift_left(1, eb - 1) - 1
+    if e == 2047 { return bit_or(sign, bit_or(wrap_shift_left(top, mb), if m != 0 { wrap_shift_left(1, mb - 1) } else { 0 })) }
+    if e == 0 { return sign }
+    let ex = e - 1023 + bias
+    if ex >= top { return bit_or(sign, wrap_shift_left(top, mb)) }
+    // a carry of the rounding goes into the exponent by itself, up to infinity
+    if ex >= 1 { return bit_or(sign, wrap_shift_left(ex, mb) + Float.even_(m, 52 - mb)) }
+    let drop = 1076 - bias - mb - e
+    if drop > 54 { return sign }
+    bit_or(sign, Float.even_(bit_or(m, 4503599627370496), drop))
+}
+fn Float.little_(n: i64, count: i64) -> List<u8> { (0).until(count).map(|i| u8(bit_and(shift_right(n, i * 8), 255))) }
+fn Float.read_little_(b: List<u8>, at: i64, count: i64) -> i64 { var n = 0; for i in 0..count { n = bit_or(n, wrap_shift_left(i64(b[at + i]), i * 8)) }; n }
+
+/// A tensor as the weights of models keep it: its kind (F64, F32, F16, BF16, I64, I32, I16, I8, U8, BOOL), its shape, and its values in a row.
+struct Tensor { kind: str, shape: List<i64>, values: List<f64> }
+fn Tensor.of(kind: str, shape: List<i64>, values: List<f64>) -> Tensor { Tensor { kind, shape, values } }
+fn Safetensors.size_(kind: str) -> i64 fails { match kind { "F64" | "I64" | "U64" => 8, "F32" | "I32" | "U32" => 4, "F16" | "BF16" | "I16" | "U16" => 2, "I8" | "U8" | "BOOL" => 1, _ => fail "safetensors: the kind {kind} is not known here" } }
+/// The file format of Hugging Face for weights: a JSON head and then the bytes. `about` is the free metadata of the file.
+fn Safetensors.write(tensors: Map<str, Tensor>, about: Map<str, str>) -> Bytes fails {
+    var body: List<u8> = []
+    var head: List<str> = if about.is_empty() { [] } else { ["\"__metadata__\":{Json.encode(about)}"] }
+    for name in tensors.keys() {
+        let t = tensors[name]
+        let size = Safetensors.size_(t.kind)?
+        let count = t.shape.fold(1, |a, x| a * x)
+        if count != t.values.len() { fail "safetensors: `{name}` has the shape {t.shape} but {t.values.len()} values" }
+        let from = body.len()
+        for v in t.values {
+            let n = match t.kind { "F64" => Float.bits(v), "F32" => Float.bits32(v), "F16" => Float.bits16(v), "BF16" => Float.bits_brain(v), "BOOL" => if v != 0.0 { 1 } else { 0 }, _ => { if !Float.whole_(v) { fail "safetensors: `{name}` holds {v}, which is no whole number" }; i64(v) } }
+            body.append(Float.little_(n, size))
+        }
+        head.push("{Json.encode(name)}:\{\"dtype\":\"{t.kind}\",\"shape\":{Json.encode(t.shape)},\"data_offsets\":[{from},{body.len()}]\}")
+    }
+    var h = Bytes.of("\{{",".join(head)}\}").list()
+    while h.len() % 8 != 0 { h.push(u8(32)) }
+    Bytes.from_list(Float.little_(h.len(), 8).concat(h).concat(body))
+}
+fn Safetensors.head_(b: List<u8>) -> Data fails {
+    if b.len() < 8 { fail "safetensors: too short" }
+    let n = Float.read_little_(b, 0, 8)
+    if n < 2 || n > b.len() - 8 || n > 100000000 { fail "safetensors: the head is damaged" }
+    Data.of_json(Bytes.from_list(b.slice(8, 8 + n)).text() ?? fail "safetensors: the head is no UTF-8")?
+}
+/// The free metadata of a file.
+fn Safetensors.about(data: Bytes) -> Map<str, str> fails {
+    let h = Safetensors.head_(data.list())?
+    var out: Map<str, str> = [:]
+    if let Some(Named(m)) = h.at("__metadata__") { for k in m.keys() { if let Words(s) = m[k] { out[k] = s } } }
+    out
+}
+fn Safetensors.read(data: Bytes) -> Map<str, Tensor> fails {
+    let b = data.list()
+    let h = Safetensors.head_(b)?
+    let start = 8 + Float.read_little_(b, 0, 8)
+    var out: Map<str, Tensor> = [:]
+    match h {
+        Named(m) => {
+            for name in m.keys() {
+                if name == "__metadata__" { continue }
+                let t = m[name]
+                let kind = (t.at("dtype") ?? Nothing).text() ?? fail "safetensors: `{name}` has no kind"
+                let shape = (t.at("shape") ?? Nothing).list().map(|x| i64(x.number() ?? 0.0))
+                let at = (t.at("data_offsets") ?? Nothing).list().map(|x| i64(x.number() ?? -1.0))
+                let size = Safetensors.size_(kind)?
+                let count = shape.fold(1, |a, x| a * x)
+                if at.len() != 2 || at[0] < 0 || at[1] - at[0] != count * size || start + at[1] > b.len() { fail "safetensors: the place of `{name}` is wrong" }
+                var values: List<f64> = []
+                values.reserve(count)
+                for i in 0..count {
+                    let n = Float.read_little_(b, start + at[0] + i * size, size)
+                    values.push(match kind {
+                        "F64" => Float.of_bits(n), "F32" => Float.of_bits32(n), "F16" => Float.of_bits16(n), "BF16" => Float.of_brain(n), "BOOL" | "U8" | "U16" | "U32" => f64(n), "U64" => f64(n)
+                        "I8" => f64(if n >= 128 { n - 256 } else { n }), "I16" => f64(if n >= 32768 { n - 65536 } else { n }), "I32" => f64(if n >= 2147483648 { n - 4294967296 } else { n }), _ => f64(n)
+                    })
+                }
+                out[name] = Tensor { kind, shape, values }
+            }
+        }
+        _ => fail "safetensors: the head is no object"
+    }
+    out
+}

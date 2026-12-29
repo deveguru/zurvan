@@ -191,7 +191,7 @@
 "known": "",
 "use": "A database for tests",
 "use_fa": "پایگاه دادهٔ آزمون",
-"state": "part",
+"state": "ready",
 "size": 3,
 "file": "prelude"
 },
@@ -290,7 +290,7 @@
 "known": "",
 "use": "One form of every address",
 "use_fa": "یکسان‌سازی نشانی",
-"state": "part",
+"state": "ready",
 "size": 2,
 "file": "prelude"
 },
@@ -387,8 +387,8 @@
 "group": "game",
 "name": "Thing3",
 "known": "",
-"use": "3D scenes in the browser",
-"use_fa": "صحنهٔ سه‌بعدی در مرورگر",
+"use": "Sound for games",
+"use_fa": "صدای بازی",
 "state": "ready",
 "size": 1,
 "file": "browser"
@@ -403,6 +403,50 @@
 "state": "ready",
 "size": 3,
 "file": "browser"
+},
+{
+"kind": "own",
+"group": "time",
+"name": "Hijri",
+"known": "",
+"use": "The Islamic calendar",
+"use_fa": "تقویم قمری",
+"state": "ready",
+"size": 4,
+"file": "calendar"
+},
+{
+"kind": "own",
+"group": "time",
+"name": "Ical",
+"known": "",
+"use": "Calendar files",
+"use_fa": "فایل تقویم",
+"state": "ready",
+"size": 2,
+"file": "calendar"
+},
+{
+"kind": "own",
+"group": "time",
+"name": "VCard",
+"known": "",
+"use": "Contact cards",
+"use_fa": "کارت تماس",
+"state": "ready",
+"size": 2,
+"file": "calendar"
+},
+{
+"kind": "own",
+"group": "time",
+"name": "Holidays",
+"known": "",
+"use": "Holidays of countries",
+"use_fa": "تعطیلات",
+"state": "ready",
+"size": 1,
+"file": "calendar"
 },
 {
 "kind": "own",
@@ -499,7 +543,7 @@
 "known": "",
 "use": "Addresses and keys of Bitcoin and Solana, recovery words",
 "use_fa": "آدرس و کلید بیت‌کوین و سولانا، واژه‌های بازیابی",
-"state": "part",
+"state": "ready",
 "size": 1,
 "file": "chain"
 },
@@ -678,6 +722,182 @@
 "state": "ready",
 "size": 12,
 "file": "draw"
+},
+{
+"kind": "own",
+"group": "media",
+"name": "Barcode",
+"known": "",
+"use": "Reading codes",
+"use_fa": "خواندن بارکد",
+"state": "ready",
+"size": 3,
+"file": "draw"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "Float",
+"known": "",
+"use": "Numbers as their bytes",
+"use_fa": "عدد به بایت",
+"state": "ready",
+"size": 8,
+"file": "encode"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "MsgPack",
+"known": "",
+"use": "Small binary data",
+"use_fa": "دادهٔ باینری فشرده",
+"state": "ready",
+"size": 2,
+"file": "encode"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "Cbor",
+"known": "",
+"use": "Binary data for devices",
+"use_fa": "CBOR",
+"state": "ready",
+"size": 2,
+"file": "encode"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "Tar",
+"known": "",
+"use": "Tar files",
+"use_fa": "فایل tar",
+"state": "ready",
+"size": 2,
+"file": "encode"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "Tensor",
+"known": "",
+"use": "A tensor as the weights of models keep it:",
+"use_fa": "",
+"state": "ready",
+"size": 1,
+"file": "encode"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "Safetensors",
+"known": "",
+"use": "Weights of a model",
+"use_fa": "وزن‌های مدل",
+"state": "ready",
+"size": 3,
+"file": "encode"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "Engine",
+"known": "",
+"use": "The program of an engine:",
+"use_fa": "",
+"state": "part",
+"size": 1,
+"file": "engines"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "RenderPlan",
+"known": "",
+"use": "How a picture is made:",
+"use_fa": "",
+"state": "ready",
+"size": 1,
+"file": "engines"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "Blender",
+"known": "",
+"use": "Surfaces, volume, OBJ and STL",
+"use_fa": "سطح، حجم، OBJ و STL",
+"state": "ready",
+"size": 6,
+"file": "engines"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "Godot",
+"known": "",
+"use": "A whole game engine",
+"use_fa": "موتور کامل بازی",
+"state": "ready",
+"size": 3,
+"file": "engines"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "Pandoc",
+"known": "",
+"use": "Electronic books",
+"use_fa": "کتاب الکترونیکی",
+"state": "ready",
+"size": 3,
+"file": "engines"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "LlamaPlan",
+"known": "",
+"use": "What a model on this computer (a GGUF file) writes after `prompt`, with llama.cpp on the processor; the same `seed` gives the same text.",
+"use_fa": "",
+"state": "part",
+"size": 1,
+"file": "engines"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "Llama",
+"known": "",
+"use": "Language models on the CPU",
+"use_fa": "مدل زبانی روی پردازنده",
+"state": "part",
+"size": 1,
+"file": "engines"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "Whisper",
+"known": "",
+"use": "Speech to text, locally",
+"use_fa": "گفتار به متن محلی",
+"state": "part",
+"size": 1,
+"file": "engines"
+},
+{
+"kind": "own",
+"group": "engine",
+"name": "Office",
+"known": "",
+"use": "Office files that are open",
+"use_fa": "فایل‌های اداری باز",
+"state": "part",
+"size": 1,
+"file": "engines"
 },
 {
 "kind": "own",
@@ -917,7 +1137,7 @@
 "known": "",
 "use": "Matrices and vectors",
 "use_fa": "ماتریس و بردار",
-"state": "part",
+"state": "ready",
 "size": 3,
 "file": "math"
 },
@@ -953,6 +1173,39 @@
 "state": "ready",
 "size": 1,
 "file": "math"
+},
+{
+"kind": "own",
+"group": "num",
+"name": "Fraction",
+"known": "",
+"use": "Exact fractions",
+"use_fa": "کسر دقیق",
+"state": "ready",
+"size": 11,
+"file": "measure"
+},
+{
+"kind": "own",
+"group": "num",
+"name": "Units",
+"known": "",
+"use": "Numbers with units",
+"use_fa": "عدد با یکا",
+"state": "ready",
+"size": 1,
+"file": "measure"
+},
+{
+"kind": "own",
+"group": "num",
+"name": "Humanize",
+"known": "",
+"use": "Numbers and times for people",
+"use_fa": "نمایش انسانی عدد",
+"state": "ready",
+"size": 3,
+"file": "measure"
 },
 {
 "kind": "own",
@@ -1082,7 +1335,7 @@
 "known": "",
 "use": "Layers of a neural network",
 "use_fa": "لایهٔ شبکهٔ عصبی",
-"state": "part",
+"state": "ready",
 "size": 1,
 "file": "ml"
 },
@@ -1115,7 +1368,7 @@
 "known": "",
 "use": "Network streams",
 "use_fa": "جریان شبکه",
-"state": "part",
+"state": "ready",
 "size": 7,
 "file": "net"
 },
@@ -1126,7 +1379,7 @@
 "known": "",
 "use": "Redis",
 "use_fa": "Redis",
-"state": "part",
+"state": "ready",
 "size": 11,
 "file": "net"
 },
@@ -1226,7 +1479,7 @@
 "use": "Persian text",
 "use_fa": "فارسی",
 "state": "ready",
-"size": 9,
+"size": 10,
 "file": "persian"
 },
 {
@@ -1412,7 +1665,7 @@
 "known": "",
 "use": "Apps that install and work offline",
 "use_fa": "برنامهٔ قابل نصب و بدون شبکه",
-"state": "part",
+"state": "ready",
 "size": 2,
 "file": "site"
 },
@@ -1437,6 +1690,39 @@
 "state": "ready",
 "size": 4,
 "file": "site"
+},
+{
+"kind": "own",
+"group": "web",
+"name": "IndexNow",
+"known": "",
+"use": "Telling search engines of new pages",
+"use_fa": "اطلاع به موتور جستجو",
+"state": "ready",
+"size": 1,
+"file": "site"
+},
+{
+"kind": "own",
+"group": "data-ai",
+"name": "Bloom",
+"known": "",
+"use": "Seen before, with little memory",
+"use_fa": "فیلتر بلوم",
+"state": "ready",
+"size": 3,
+"file": "sketch"
+},
+{
+"kind": "own",
+"group": "data-ai",
+"name": "SimHash",
+"known": "",
+"use": "Another picture for near copies",
+"use_fa": "SimHash",
+"state": "ready",
+"size": 2,
+"file": "sketch"
 },
 {
 "kind": "own",
@@ -1500,7 +1786,7 @@
 "known": "",
 "use": "Video and sound",
 "use_fa": "ویدیو و صدا",
-"state": "part",
+"state": "ready",
 "size": 6,
 "file": "sys"
 },
@@ -1676,7 +1962,7 @@
 "known": "",
 "use": "Crawling sites",
 "use_fa": "خزیدن یک یا چند سایت، و گرفتن انبوه فایل",
-"state": "part",
+"state": "ready",
 "size": 1,
 "file": "tools"
 },
@@ -1819,7 +2105,7 @@
 "known": "",
 "use": "Sitemap",
 "use_fa": "نقشهٔ سایت",
-"state": "part",
+"state": "ready",
 "size": 1,
 "file": "web"
 },
@@ -1844,6 +2130,72 @@
 "state": "ready",
 "size": 4,
 "file": "web"
+},
+{
+"kind": "own",
+"group": "text",
+"name": "UserAgent",
+"known": "",
+"use": "Which browser asks",
+"use_fa": "تشخیص مرورگر",
+"state": "ready",
+"size": 1,
+"file": "words"
+},
+{
+"kind": "own",
+"group": "text",
+"name": "Keywords",
+"known": "",
+"use": "Words that matter",
+"use_fa": "استخراج کلیدواژه",
+"state": "ready",
+"size": 1,
+"file": "words"
+},
+{
+"kind": "own",
+"group": "text",
+"name": "Readability",
+"known": "",
+"use": "How easy a text is to read",
+"use_fa": "سنجش خوانایی",
+"state": "ready",
+"size": 2,
+"file": "words"
+},
+{
+"kind": "own",
+"group": "text",
+"name": "Emoji",
+"known": "",
+"use": "Finding and naming emoji",
+"use_fa": "ایموجی",
+"state": "ready",
+"size": 3,
+"file": "words"
+},
+{
+"kind": "own",
+"group": "text",
+"name": "English",
+"known": "",
+"use": "Words to numbers",
+"use_fa": "واژه به عدد",
+"state": "ready",
+"size": 3,
+"file": "words"
+},
+{
+"kind": "own",
+"group": "text",
+"name": "Ansi",
+"known": "",
+"use": "Colours in the terminal",
+"use_fa": "رنگ در ترمینال",
+"state": "ready",
+"size": 3,
+"file": "words"
 },
 {
 "kind": "web",
@@ -6178,12 +6530,12 @@
 {
 "kind": "known",
 "group": "game",
-"name": "Three, Scene3, Thing3",
+"name": "Three, zurvan engine add three",
 "known": "three.js",
 "use": "3D scenes in the browser",
 "use_fa": "صحنهٔ سه‌بعدی در مرورگر",
-"state": "part",
-"note": "خود three.js کنار صفحه لازم است",
+"state": "ready",
+"note": "",
 "size": 0,
 "file": ""
 },
@@ -6262,7 +6614,7 @@
 {
 "kind": "known",
 "group": "game",
-"name": "Mesh",
+"name": "Mesh, Blender.info",
 "known": "trimesh",
 "use": "Surfaces, volume, OBJ and STL",
 "use_fa": "سطح، حجم، OBJ و STL",
@@ -6326,7 +6678,7 @@
 "known": "ffmpeg-python",
 "use": "Video and sound",
 "use_fa": "ویدیو و صدا",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -6922,11 +7274,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "Safetensors",
 "known": "safetensors",
 "use": "Weights of a model",
 "use_fa": "وزن‌های مدل",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -7054,11 +7406,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "Text.latin",
 "known": "unidecode",
 "use": "Letters of any script in Latin",
 "use_fa": "آوانویسی لاتین",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -7066,11 +7418,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "Emoji",
 "known": "emoji",
 "use": "Finding and naming emoji",
 "use_fa": "ایموجی",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -7078,11 +7430,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "Readability",
 "known": "textstat",
 "use": "How easy a text is to read",
 "use_fa": "سنجش خوانایی",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -7138,11 +7490,11 @@
 {
 "kind": "known",
 "group": "ai",
-"name": "",
+"name": "Llama",
 "known": "llama.cpp / ggml",
 "use": "Language models on the CPU",
 "use_fa": "مدل زبانی روی پردازنده",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -7402,7 +7754,7 @@
 {
 "kind": "known",
 "group": "ai",
-"name": "OpenAi.hear",
+"name": "Whisper, OpenAi.hear",
 "known": "faster-whisper",
 "use": "Speech to text, locally",
 "use_fa": "گفتار به متن محلی",
@@ -8494,11 +8846,11 @@
 {
 "kind": "known",
 "group": "data",
-"name": "",
+"name": "MsgPack",
 "known": "msgpack",
 "use": "Small binary data",
 "use_fa": "دادهٔ باینری فشرده",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8506,11 +8858,11 @@
 {
 "kind": "known",
 "group": "data",
-"name": "",
+"name": "Cbor",
 "known": "cbor",
 "use": "Binary data for devices",
 "use_fa": "CBOR",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8638,11 +8990,11 @@
 {
 "kind": "known",
 "group": "data",
-"name": "",
+"name": "Ical",
 "known": "ics / icalendar",
 "use": "Calendar files",
 "use_fa": "فایل تقویم",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8650,11 +9002,11 @@
 {
 "kind": "known",
 "group": "data",
-"name": "",
+"name": "VCard",
 "known": "vcard",
 "use": "Contact cards",
 "use_fa": "کارت تماس",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8662,11 +9014,11 @@
 {
 "kind": "known",
 "group": "data",
-"name": "",
+"name": "Pandoc.convert",
 "known": "epub",
 "use": "Electronic books",
 "use_fa": "کتاب الکترونیکی",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -8674,11 +9026,11 @@
 {
 "kind": "known",
 "group": "data",
-"name": "",
+"name": "Office.convert, Pandoc.convert",
 "known": "ods / odf",
 "use": "Office files that are open",
 "use_fa": "فایل‌های اداری باز",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -8854,11 +9206,11 @@
 {
 "kind": "known",
 "group": "num",
-"name": "",
+"name": "Fraction",
 "known": "fractions",
 "use": "Exact fractions",
 "use_fa": "کسر دقیق",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8866,11 +9218,11 @@
 {
 "kind": "known",
 "group": "num",
-"name": "",
+"name": "Units",
 "known": "units / pint",
 "use": "Numbers with units",
 "use_fa": "عدد با یکا",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -8998,11 +9350,11 @@
 {
 "kind": "known",
 "group": "game",
-"name": "",
+"name": "Godot",
 "known": "godot",
 "use": "A whole game engine",
 "use_fa": "موتور کامل بازی",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9106,7 +9458,7 @@
 {
 "kind": "known",
 "group": "game",
-"name": "Mesh",
+"name": "Blender.convert, Mesh",
 "known": "gltf-transform",
 "use": "Changing 3D models",
 "use_fa": "ویرایش مدل سه‌بعدی",
@@ -9382,12 +9734,12 @@
 {
 "kind": "known",
 "group": "media",
-"name": "",
+"name": "Barcode",
 "known": "barcode (zxing)",
 "use": "Reading codes",
 "use_fa": "خواندن بارکد",
-"state": "plan",
-"note": "",
+"state": "part",
+"note": "writes EAN-13",
 "size": 0,
 "file": ""
 },
@@ -9490,11 +9842,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Text.latin",
 "known": "pinyin / romanize",
 "use": "Writing in Latin letters",
 "use_fa": "نوشتن با حروف لاتین",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -9514,11 +9866,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Persian.number, English.number",
 "known": "word2number",
 "use": "Words to numbers",
 "use_fa": "واژه به عدد",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9526,11 +9878,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "English.plural",
 "known": "inflect / pluralize",
 "use": "Plural forms",
 "use_fa": "جمع واژه",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9538,11 +9890,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "Math.grouped",
+"name": "Humanize, Math.grouped",
 "known": "humanize",
 "use": "Numbers and times for people",
 "use_fa": "نمایش انسانی عدد",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9550,11 +9902,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Ansi",
 "known": "ansi colors (chalk)",
 "use": "Colours in the terminal",
 "use_fa": "رنگ در ترمینال",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9622,23 +9974,23 @@
 {
 "kind": "known",
 "group": "time",
-"name": "",
+"name": "Hijri",
 "known": "hijri / umalqura",
 "use": "The Islamic calendar",
 "use_fa": "تقویم قمری",
-"state": "plan",
-"note": "",
+"state": "part",
+"note": "arithmetic rule",
 "size": 0,
 "file": ""
 },
 {
 "kind": "known",
 "group": "time",
-"name": "",
+"name": "Holidays.iran",
 "known": "holidays",
 "use": "Holidays of countries",
 "use_fa": "تعطیلات",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -9982,11 +10334,11 @@
 {
 "kind": "known",
 "group": "sys",
-"name": "",
+"name": "Tar",
 "known": "tar",
 "use": "Tar files",
 "use_fa": "فایل tar",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10114,11 +10466,11 @@
 {
 "kind": "known",
 "group": "engine",
-"name": "",
+"name": "Blender",
 "known": "blender",
 "use": "Modelling, rendering and turning 3D files into others, without a screen",
 "use_fa": "مدل‌سازی، رندر و تبدیل فایل سه‌بعدی بدون صفحه",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10126,11 +10478,11 @@
 {
 "kind": "known",
 "group": "engine",
-"name": "Media",
+"name": "Media, zurvan engine add ffmpeg",
 "known": "ffmpeg",
 "use": "Every video and sound format",
 "use_fa": "همهٔ قالب‌های صدا و تصویر",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10162,11 +10514,11 @@
 {
 "kind": "known",
 "group": "engine",
-"name": "",
+"name": "Office.convert",
 "known": "libreoffice (headless)",
 "use": "Office files to PDF and back",
 "use_fa": "تبدیل فایل‌های اداری",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -10198,11 +10550,11 @@
 {
 "kind": "known",
 "group": "engine",
-"name": "",
+"name": "Blender",
 "known": "openscad / freecad",
 "use": "Solid parts for printing",
 "use_fa": "قطعهٔ سه‌بعدی برای چاپ",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -10210,11 +10562,11 @@
 {
 "kind": "known",
 "group": "engine",
-"name": "",
+"name": "Godot",
 "known": "godot engine",
 "use": "Games built and exported",
 "use_fa": "ساخت و خروجی بازی",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10234,11 +10586,11 @@
 {
 "kind": "known",
 "group": "engine",
-"name": "",
+"name": "Whisper",
 "known": "whisper.cpp",
 "use": "Speech to text on the computer",
 "use_fa": "گفتار به متن روی رایانه",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -10246,11 +10598,11 @@
 {
 "kind": "known",
 "group": "engine",
-"name": "",
+"name": "Llama",
 "known": "llama.cpp engine",
 "use": "Language models on the computer",
 "use_fa": "مدل زبانی روی رایانه",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -10270,11 +10622,11 @@
 {
 "kind": "known",
 "group": "engine",
-"name": "",
+"name": "Pandoc",
 "known": "pandoc",
 "use": "Documents from one format to another",
 "use_fa": "تبدیل قالب سند",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10402,7 +10754,7 @@
 {
 "kind": "known",
 "group": "office",
-"name": "Doc",
+"name": "Doc, Pandoc.convert",
 "known": "docx (python-docx)",
 "use": "Word files",
 "use_fa": "فایل Word",
@@ -10858,11 +11210,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "SimHash",
 "known": "simhash",
 "use": "Another picture for near copies",
 "use_fa": "SimHash",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10870,11 +11222,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "Bloom",
 "known": "bloom filter",
 "use": "Seen before, with little memory",
 "use_fa": "فیلتر بلوم",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10906,11 +11258,11 @@
 {
 "kind": "known",
 "group": "web",
-"name": "",
+"name": "UserAgent",
 "known": "user-agents",
 "use": "Which browser asks",
 "use_fa": "تشخیص مرورگر",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10978,11 +11330,11 @@
 {
 "kind": "known",
 "group": "web",
-"name": "",
+"name": "IndexNow",
 "known": "indexnow",
 "use": "Telling search engines of new pages",
 "use_fa": "اطلاع به موتور جستجو",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -11674,11 +12026,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Pandoc.text",
 "known": "html to markdown",
 "use": "Pages to Markdown",
 "use_fa": "HTML به Markdown",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -11710,11 +12062,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Keywords",
 "known": "keyword extraction",
 "use": "Words that matter",
 "use_fa": "استخراج کلیدواژه",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -11835,6 +12187,18 @@
 "use": "Messages of the system",
 "use_fa": "اعلان سیستم",
 "state": "part",
+"note": "",
+"size": 0,
+"file": ""
+},
+{
+"kind": "known",
+"group": "data",
+"name": "Float",
+"known": "struct (python) / DataView",
+"use": "Numbers as their bytes",
+"use_fa": "عدد به بایت",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""

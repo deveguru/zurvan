@@ -27,6 +27,8 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
   zurvan mcp                   the compiler as a tool server for coding agents (--allow-run: also run programs)
   zurvan fmt [PATH]            tidy the code (--check: only look)
   zurvan update                get the newest version (--check: only look)
+  zurvan engine [list]         open engines: Blender, ffmpeg, Godot, llama.cpp, whisper.cpp, pandoc, three.js
+      add NAME [--from PATH], update [NAME] [--check] [--latest], where NAME
   zurvan show [PATH] [FUNCTION] [-o FILE]   what the compiler makes of a function
   zurvan guide [WORD]          the language in one page, or the part about a word
   zurvan version
@@ -97,6 +99,7 @@ fn main() {
             for (f, s) in src { match zurvan::fmt::format(&s) { Ok(o) if o == s => {} Ok(o) => { n += 1; println!("{f}"); if !look { std::fs::write(&f, o).unwrap_or_else(|e| die(format!("{f}: {e}"))) } } Err(d) => { bad += 1; eprintln!("{}\n", zurvan::diag::Files::new(vec![(f, s)]).show(&d)) } } }
             println!("{n} file(s) {}", if look { "are not tidy" } else { "changed" }); exit((bad > 0 || look && n > 0) as i32)
         }
+        "engine" => { let from = flag("--from", true); let latest = flag("--latest", false).is_some(); let look = flag("--check", false).is_some(); let what = if a.is_empty() { "list".to_string() } else { a.remove(0) }; match zurvan::engine::main(&what, a.first().map(|s| s.as_str()), from.as_deref(), latest, look) { Ok(m) => println!("{m}"), Err(e) => die(e) } }
         "update" => match zurvan::update::update(flag("--check", false).is_some()) { Ok(m) => println!("{m}"), Err(e) => die(e) },
         "bundle" => { // for making a release: puts the small runtimes for Linux and Windows behind the compiler itself
             if a.len() != 5 { die("zurvan bundle FILE SMALL-LINUX SMALL-WINDOWS MICRO-LINUX LITE-LINUX".into()) } let r = |p: &str| std::fs::read(p).unwrap_or_else(|e| die(format!("{p}: {e}"))); let b = image::bundle(r(&a[0]), [&r(&a[1]), &r(&a[2]), &r(&a[3]), &r(&a[4])]); std::fs::write(&a[0], &b).unwrap_or_else(|e| die(e.to_string())); println!("{} ({:.1} MB)", a[0], b.len() as f64 / 1e6)

@@ -1,0 +1,49 @@
+// Numbers in words, plurals, terminal colours, Latin letters, holidays of Iran, IndexNow, barcodes.
+test "Persian numbers in words, both ways" {
+    assert Persian.number("یک هزار و دویست و پنجاه") == Some(1250) && Persian.number("سه میلیون و پانصد هزار") == Some(3500000) && Persian.number("هزار و یک") == Some(1001) && Persian.number("منفی هفده") == Some(-17)
+    assert Persian.number("۲ هزار و ۳۰۰") == Some(2300) && Persian.number("يك") == Some(1) && Persian.number("هیجده") == Some(18) && Persian.number("سیب") == None && Persian.number("") == None
+}
+test "Persian words give the number back" (n: i64 in -2000000000..2000000000) { assert Persian.number(Persian.words(n)) == Some(n) }
+test "English numbers in words, both ways" {
+    assert English.words(0) == "zero" && English.words(21) == "twenty-one" && English.words(1250) == "one thousand two hundred fifty" && English.words(-1000007) == "minus one million seven"
+    assert English.number("two hundred and thirty-four thousand, five hundred") == Some(234500) && English.number("a hundred") == Some(100) && English.number("eleven") == Some(11) && English.number("blue") == None
+}
+test "English words give the number back" (n: i64 in -2000000000..2000000000) { assert English.number(English.words(n)) == Some(n) }
+test "plurals" {
+    let all = ["cat", "box", "church", "city", "day", "knife", "leaf", "hero", "photo", "child", "Person", "sheep", "analysis", "bus", "quiz"].map(|w| English.plural(w))
+    assert all == ["cats", "boxes", "churches", "cities", "days", "knives", "leaves", "heroes", "photos", "children", "People", "sheep", "analyses", "buses", "quizes"]
+}
+test "terminal colours" { let p = Ansi.paint("hi", "bold red"); assert p == "\u{1B}[1;31mhi\u{1B}[0m" && Ansi.strip(p) == "hi" && Ansi.paint("x", "nothing") == "x" }
+test "Latin letters" {
+    assert Text.latin("Crème brûlée à São Paulo, Ærøskøbing, Straße") == "Creme brulee a Sao Paulo, Aeroskobing, Strasse" && Text.latin("Москва") == "Moskva" && Text.latin("Ελλάδα") == "Ellada"
+    assert Text.latin("تهران ۱۴۰۵") == "thran 1405" && Text.latin("چای‌خانه") == "chaykhanh" && Text.latin("plain") == "plain"
+}
+test "holidays of Iran" {
+    let h = Holidays.iran(1405)
+    let has = |d: str, name: str| h.any(|x| x.date.text() == d && x.name == name)
+    assert has("2026-03-21", "عید نوروز") && has("2026-04-02", "روز طبیعت") && has("2026-06-04", "رحلت امام خمینی") && has("2027-02-11", "پیروزی انقلاب اسلامی") && has("2027-03-20", "ملی شدن صنعت نفت")
+    assert h.filter(|x| !x.by_moon).len() == 10 && h.filter(|x| x.by_moon).len() >= 17 && h.filter(|x| x.by_moon).len() <= 19 && h.map(|x| x.date.days()) == h.map(|x| x.date.days()).sorted()
+    assert h.any(|x| x.name == "عاشورا" && x.by_moon) && h.all(|x| x.date.days() >= h[0].date.days())
+}
+test "IndexNow asks the right way and says what went wrong" {
+    let asked: Channel<str> = channel(5)
+    provide Http { send: |m, u, h, b| { let _ = asked.send("{m} {u} {h["content-type"]} {b}"); Response { status: if b.contains("bad.ir") { 403 } else { 202 }, headers: [:], body: "" } } } {
+        IndexNow.send("zurvan.guru", "a1b2c3d4e5f6", ["https://zurvan.guru/", "https://zurvan.guru/fa"])?
+        assert asked.receive() == Some("POST https://api.indexnow.org/indexnow application/json; charset=utf-8 \{\"host\":\"zurvan.guru\",\"key\":\"a1b2c3d4e5f6\",\"urlList\":[\"https://zurvan.guru/\",\"https://zurvan.guru/fa\"]\}")
+        var said = ""
+        IndexNow.send("bad.ir", "a1b2c3d4e5f6", ["https://bad.ir/"]) catch e { said = e.message }
+        assert said == "IndexNow: 403 the key is not at https://bad.ir/a1b2c3d4e5f6.txt"
+        IndexNow.send("x.ir", "short", ["https://x.ir/"]) catch e { said = e.message }
+        assert said == "IndexNow: a key has 8 to 128 letters, digits and dashes"
+    }
+}
+test "barcodes of shops" {
+    assert Barcode.check_digit("400638133393")? == 1 && Barcode.check_digit("590123412345")? == 7 && Barcode.check_digit("626000000000")? == 2
+    let b = Barcode.ean13("4006381333931")?
+    assert b.len() == 95 && b.starts_with("101") && b.ends_with("101") && b.slice(45, 50) == "01010" && Barcode.ean13("400638133393")? == b
+    // the first six digits after the first follow the pattern LGLLGG for a leading 4
+    assert b.slice(3, 10) == "0001101" && b.slice(10, 17) == "0100111" && b.slice(17, 24) == "0101111"
+    assert (Barcode.ean13("4006381333932") catch e { e.message }) == "EAN-13: `4006381333932` has a wrong check digit"
+    let s = Barcode.svg("5901234123457", 226.0)?
+    assert s.starts_with("<svg") && s.contains("5</text>") && s.contains("901234</text>") && s.split("<rect").len() == 32
+}

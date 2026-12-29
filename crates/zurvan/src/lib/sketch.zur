@@ -1,0 +1,31 @@
+// Bloom, SimHash
+// Small pictures of large data: has this been seen, and how alike are two texts.
+
+/// Remembers which texts were seen in a few bits each. "No" is always right; "yes" is wrong at most as often as `error` says.
+struct Bloom { bits: List<u8>, size: i64, hashes: i64, count: i64 }
+fn Bloom.of(expected: i64, error: f64) -> Bloom {
+    let n = f64(max(expected, 1))
+    let m = max(64, i64((-n * error.ln() / (0.6931471805599453 * 0.6931471805599453)).ceil()))
+    let k = max(1, i64((f64(m) / n * 0.6931471805599453).round()))
+    Bloom { bits: List.filled((m + 7) / 8, u8(0)), size: m, hashes: k, count: 0 }
+}
+fn Bloom.spots_(self, text: str) -> List<i64> {
+    let a = MinHash.word_hash_(text)
+    let b = bit_or(MinHash.mix_(a, 99), 1)
+    (0).until(self.hashes).map(|i| bit_and(wrap_add(a, wrap_mul(i, b)), 9223372036854775807) % self.size)
+}
+fn Bloom.add(mut self, text: str) { for p in self.spots_(text) { self.bits[p / 8] = bit_or(self.bits[p / 8], u8(shift_left(1, p % 8))) }; self.count += 1 }
+fn Bloom.has(self, text: str) -> bool { self.spots_(text).all(|p| bit_and(self.bits[p / 8], u8(shift_left(1, p % 8))) != u8(0)) }
+
+/// 64 bits for a text, so that texts that are alike differ in few bits (Charikar's SimHash, over pieces of three words).
+fn SimHash.of(text: str) -> i64 {
+    let w = Regex.all(r"[\p{L}\p{N}\p{M}]+", text.lower()).map(|m| m.text)
+    let pieces = if w.len() < 3 { [" ".join(w)] } else { (0).until(w.len() - 2).map(|i| " ".join(w.slice(i, i + 3))) }
+    var votes = List.filled(64, 0)
+    for p in pieces { let h = MinHash.mix_(MinHash.word_hash_(p), 7); let full = bit_or(wrap_shift_left(h, 1), bit_and(MinHash.mix_(h, 3), 1)); for i in 0..64 { if bit_and(shift_right(full, i), 1) == 1 { votes[i] += 1 } else { votes[i] -= 1 } } }
+    var out = 0
+    for i in 0..64 { if votes[i] > 0 { out = bit_or(out, wrap_shift_left(1, i)) } }
+    out
+}
+/// In how many of the 64 bits two of them differ: 0 is the same text, about 32 is unrelated.
+fn SimHash.distance(a: i64, b: i64) -> i64 { var x = bit_xor(a, b); var n = 0; for _ in 0..64 { n += bit_and(x, 1); x = shift_right(x, 1) }; n }

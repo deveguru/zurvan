@@ -275,3 +275,41 @@ fn Picture.blur(self, size: i64) -> Picture {
     for x in 0..w { for k in 0..4 { var s = 0; for y in 0 - n..n + 1 { s += i64(a.dots[(max(0, min(h - 1, y)) * w + x) * 4 + k]) }; for y in 0..h { b.dots[(y * w + x) * 4 + k] = u8(s / (2 * n + 1)); s += i64(a.dots[(min(h - 1, y + n + 1) * w + x) * 4 + k]) - i64(a.dots[(max(0, y - n) * w + x) * 4 + k]) } } }
     b
 }
+
+/// Barcodes of shops (EAN-13) as their 95 bars and as a picture.
+fn Barcode.check_digit(digits: str) -> i64 fails {
+    let d = Persian.to_english(digits)
+    if !Regex.test(r"^\d{12}$", d) { fail "EAN-13: twelve digits are needed before the check digit" }
+    var s = 0
+    for i in 0..12 { let n = d.slice(i, i + 1).to_i64() ?? 0; s += if i % 2 == 0 { n } else { 3 * n } }
+    (10 - s % 10) % 10
+}
+/// The bars of a code of 12 or 13 digits, 1 for black and 0 for white; with 13, the last one must be the right check digit.
+fn Barcode.ean13(digits: str) -> str fails {
+    let d0 = Persian.to_english(digits.replace(" ", "").replace("-", ""))
+    let d = if d0.len() == 12 { d0 + "{Barcode.check_digit(d0)?}" } else { d0 }
+    if d.len() != 13 || "{Barcode.check_digit(d.slice(0, 12))?}" != d.slice(12, 13) { fail "EAN-13: `{digits}` has a wrong check digit" }
+    let l = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"]
+    let g = ["0100111", "0110011", "0011011", "0100001", "0011101", "0111001", "0000101", "0010001", "0001001", "0010111"]
+    let r = ["1110010", "1100110", "1101100", "1000010", "1011100", "1001110", "1010000", "1000100", "1001000", "1110100"]
+    let parity = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"]
+    let n = |i: i64| d.slice(i, i + 1).to_i64() ?? 0
+    let p = parity[n(0)]
+    var bars = "101"
+    for i in 1..7 { bars += if p.slice(i - 1, i) == "L" { l[n(i)] } else { g[n(i)] } }
+    bars += "01010"
+    for i in 7..13 { bars += r[n(i)] }
+    bars + "101"
+}
+/// The code as an SVG picture with its digits below, `width` points wide.
+fn Barcode.svg(digits: str, width: f64) -> str fails {
+    let bars = Barcode.ean13(digits)?
+    let d = Persian.to_english(digits.replace(" ", "").replace("-", ""))
+    let full = if d.len() == 12 { d + "{Barcode.check_digit(d)?}" } else { d }
+    let u = width / 113.0
+    var rects = ""
+    var i = 0
+    while i < 95 { if bars.slice(i, i + 1) == "1" { var j = i; while j < 95 && bars.slice(j, j + 1) == "1" { j += 1 }; let long = i < 3 || i >= 92 || i >= 45 && i < 50; rects += "<rect x=\"{(f64(i + 9) * u).fixed(3)}\" y=\"0\" width=\"{(f64(j - i) * u).fixed(3)}\" height=\"{(u * if long { 75.0 } else { 69.0 }).fixed(3)}\"/>"; i = j } else { i += 1 } }
+    let h = u * 82.0
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width.fixed(3)} {h.fixed(3)}\" width=\"{width.fixed(3)}\" height=\"{h.fixed(3)}\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><g fill=\"#000\">{rects}</g><text x=\"{(u * 4.0).fixed(3)}\" y=\"{(u * 80.0).fixed(3)}\" font-family=\"monospace\" font-size=\"{(u * 9.0).fixed(3)}\">{full.slice(0, 1)}</text><text x=\"{(u * 30.0).fixed(3)}\" y=\"{(u * 80.0).fixed(3)}\" font-family=\"monospace\" font-size=\"{(u * 9.0).fixed(3)}\" letter-spacing=\"{(u * 2.0).fixed(3)}\">{full.slice(1, 7)}</text><text x=\"{(u * 77.0).fixed(3)}\" y=\"{(u * 80.0).fixed(3)}\" font-family=\"monospace\" font-size=\"{(u * 9.0).fixed(3)}\" letter-spacing=\"{(u * 2.0).fixed(3)}\">{full.slice(7, 13)}</text></svg>"
+}

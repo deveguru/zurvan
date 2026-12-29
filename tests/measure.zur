@@ -1,0 +1,83 @@
+// Fractions, units, numbers for people, Bloom, SimHash, user agents, keywords, readability, emoji, the Hijri calendar, iCalendar, vCard.
+test "exact fractions" {
+    let f = |a: i64, b: i64| Fraction.of(a, b)
+    assert f(1, 3).plus(f(1, 6)) == f(1, 2) && f(2, -4) == Fraction { top: -1, bottom: 2 } && f(3, 4).times(f(2, 3)).text() == "1/2" && f(1, 2).over(f(1, 4)).text() == "2" && f(1, 2).less(f(3, 4)).text() == "-1/4"
+    assert Fraction.parse("1 1/2") == Some(f(3, 2)) && Fraction.parse("-6/8") == Some(f(-3, 4)) && Fraction.parse("۷") == Some(f(7, 1)) && Fraction.parse("1/0") == None
+    assert Fraction.near(3.141592653589793, 1000) == f(355, 113) && Fraction.near(0.75, 10) == f(3, 4) && f(1, 3).compare(f(1, 2)) == -1 && (f(2, 3).value() - 0.6666666666666666).abs() < 1e-15
+}
+test "fractions keep the rules of numbers" (a: i64 in -50..50, b: i64 in 1..30, c: i64 in -50..50, d: i64 in 1..30) {
+    let x = Fraction.of(a, b)
+    let y = Fraction.of(c, d)
+    assert x.plus(y) == y.plus(x) && x.plus(y).less(y) == x && x.times(y) == y.times(x) && x.bottom > 0
+}
+test "units" {
+    let u = |v: f64, a: str, b: str| Units.convert(v, a, b) catch e { -1.0 }
+    assert u(1.0, "mi", "m") == 1609.344 && u(100.0, "C", "F") == 212.0 && (u(-40.0, "F", "C") + 40.0).abs() < 1e-9 && u(1.0, "GiB", "MB") == 1073.741824 && (u(60.0, "mph", "km/h") - 96.56064).abs() < 1e-9
+    assert (u(1.0, "lb", "g") - 453.59237).abs() < 1e-9 && u(2.0, "ha", "m2") == 20000.0 && u(1.0, "d", "min") == 1440.0 && u(1.0, "kg", "m") == -1.0
+    assert (Units.convert(1.0, "kg", "m") catch e { f64(e.message.len()) }) > 0.0 && (Units.convert(1.0, "parsec", "m") catch e { -2.0 }) == -2.0
+}
+test "numbers as people say them" {
+    assert Humanize.bytes(999, "en") == "999 B" && Humanize.bytes(1500, "en") == "1.5 KB" && Humanize.bytes(2500000, "fa") == "۲٫۵ مگابایت" && Humanize.bytes(123456789000, "en") == "123 GB"
+    assert Humanize.ago(30, "en") == "just now" && Humanize.ago(10800, "en") == "3 hours ago" && Humanize.ago(-120, "en") == "in 2 minutes" && Humanize.ago(86400 * 2, "fa") == "۲ روز پیش" && Humanize.ago(60, "en") == "1 minute ago"
+    assert [1, 2, 3, 4, 11, 12, 13, 21, 22, 112, 123].map(|n| Humanize.ordinal(n, "en")) == ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "112th", "123rd"] && Humanize.ordinal(3, "fa") == "سوم"
+}
+test "a Bloom filter never forgets and seldom imagines" {
+    var b = Bloom.of(1000, 0.01)
+    for i in 0..1000 { b.add("seen {i}") }
+    assert (0).until(1000).all(|i| b.has("seen {i}")) && b.count == 1000
+    let wrong = (0).until(5000).filter(|i| b.has("other {i}")).len()
+    assert wrong < 100 && b.size < 12000
+}
+test "SimHash" {
+    let a = "زبان زروان برای ساختن ایجنت و سرویس وب و بازی و داده ساخته شده است و یک فایل می‌سازد که همه جا اجرا می‌شود و سریع است"
+    let b = a.replace("سریع", "تند")
+    let c = "The quick brown fox jumps over the lazy dog while the cat watches from the old wooden fence near the river bank today"
+    assert SimHash.distance(SimHash.of(a), SimHash.of(a)) == 0 && SimHash.distance(SimHash.of(a), SimHash.of(b)) < 12 && SimHash.distance(SimHash.of(a), SimHash.of(c)) > 18
+}
+test "who is visiting" {
+    let r = |s: str| { let u = UserAgent.read(s); "{u.browser} {u.version.split(".")[0]} | {u.system} {u.system_version} | {u.device}" }
+    assert r("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36") == "Chrome 131 | Windows 10 or 11 | computer"
+    assert r("Mozilla/5.0 (iPhone; CPU iPhone OS 17_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1") == "Safari 17 | iOS 17.2.1 | phone"
+    assert r("Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.230 Mobile Safari/537.36") == "Chrome 120 | Android 14 | phone"
+    assert r("Mozilla/5.0 (iPad; CPU OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1") == "Safari 16 | iOS 16.6 | tablet"
+    assert r("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.70") == "Edge 131 | Windows 10 or 11 | computer"
+    assert r("Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0") == "Firefox 133 | Linux  | computer"
+    assert r("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)") == "Googlebot 2 |   | robot" && UserAgent.read("curl/8.4.0").robot
+}
+test "the words that carry a text" {
+    let t = "Compatibility of systems of linear constraints over the set of natural numbers. Criteria of compatibility of a system of linear Diophantine equations, strict inequations, and nonstrict inequations are considered. Upper bounds for components of a minimal set of solutions and algorithms of construction of minimal generating sets of solutions for all types of systems are given."
+    let k = Keywords.of(t, 4)
+    assert k.contains("linear diophantine equations") && k.contains("minimal generating sets") && k.len() == 4
+    assert Keywords.of("زبان برنامه‌نویسی زروان. زبان برنامه‌نویسی تازه و سریع است.", 1) == ["زبان برنامه‌نویسی زروان"]
+}
+test "how easy a text is" {
+    assert Readability.ease("The cat sat on the mat. It was a good cat.") > 95.0 && Readability.ease("Notwithstanding considerable methodological heterogeneity, contemporary epidemiological investigations demonstrate substantial associations.") < 0.0
+    assert [Readability.syllables("cat"), Readability.syllables("table"), Readability.syllables("beautiful"), Readability.syllables("readability")] == [1, 2, 3, 5]
+}
+test "emoji as people see them" {
+    let t = "سلام 🐉 و 👍🏽 خانواده 👨‍👩‍👧 پرچم 🇮🇷 کلید 1️⃣ عدد 1 ❤️"
+    assert Emoji.all(t) == ["🐉", "👍🏽", "👨‍👩‍👧", "🇮🇷", "1️⃣", "❤️"] && Emoji.strip("hi 🐉 there") == "hi there" && !Emoji.has("plain 123 #")
+}
+test "the Islamic calendar" {
+    assert Hijri.of(Date { year: 622, month: 7, day: 19 }) == Hijri { year: 1, month: 1, day: 1 } && Hijri.of(Date { year: 622, month: 7, day: 18 }).year == 0
+    // the first day of Ramadan 1445 is the same as in Umm al-Qura; the new year 1446 comes a day after it (7 July 2024), as the rule says it can
+    assert Hijri.of(Date { year: 2024, month: 3, day: 11 }).text() == "1445/09/01" && Hijri.of(Date { year: 2024, month: 7, day: 8 }).text() == "1446/01/01" && Hijri { year: 1445, month: 9, day: 1 }.month_name("fa") == "رمضان"
+}
+test "every day of the Islamic calendar goes there and back" (days: i64 in -400000..100000) {
+    let d = Date.from_days(days)
+    let h = Hijri.of(d)
+    assert h.date() == d && h.month >= 1 && h.month <= 12 && h.day >= 1 && h.day <= 30 && Hijri.of(Date.from_days(days + 1)) != h
+}
+test "events for calendar programs" {
+    let t = DateTime { date: Date { year: 2026, month: 12, day: 30 }, hour: 9, minute: 30, second: 0 }
+    let e = CalEvent { id: "a1@zurvan.guru", title: "جلسه، با «زروان»; ساعت ۹", start: t, end: t.plus_minutes(90), place: "Nowshahr, Iran", about: "line one\nline two \\ and a long text ".repeat(4) }
+    let ics = Ical.write("Zurvan", [e])
+    assert ics.contains("DTSTART:20261230T093000Z") && ics.contains("DTEND:20261230T110000Z") && ics.contains("SUMMARY:جلسه\\، با «زروان»\\; ساعت ۹".replace("\\،", "،")) && ics.contains("LOCATION:Nowshahr\\, Iran")
+    assert ics.split("\r\n").all(|l| l.bytes() <= 75) && ics.ends_with("END:VCALENDAR\r\n")
+    assert Ical.read(ics)? == [e]
+}
+test "contact cards" {
+    let c = VCard { name: "Guru DragonBlood", phone: "+989121234567", email: "a@b.ir", org: "Zurvan; language", url: "https://zurvan.guru" }
+    let v = VCard.write(c)
+    assert v.starts_with("BEGIN:VCARD\r\nVERSION:4.0\r\n") && v.contains("ORG:Zurvan\\; language") && VCard.read(v) == [c] && VCard.read(v + v).len() == 2
+}

@@ -1,0 +1,126 @@
+// UserAgent, Keywords, Readability, Emoji
+// What texts say about themselves: the browser behind a visit, the words that matter, how easy a text is, and its emoji.
+
+/// Which browser, system and kind of device a visit comes from, read from its `user-agent`.
+struct UserAgent { browser: str, version: str, system: str, system_version: str, device: str, robot: bool }
+fn UserAgent.read(ua: str) -> UserAgent {
+    let v = |p: str| match Regex.first(p, ua) { Some(m) => m.groups[0].replace("_", "."), None => "" }
+    let robot = Regex.test(r"(?i)bot\b|crawl|spider|slurp|facebookexternalhit|bingpreview|headless|curl/|wget/|python-requests|httpclient", ua)
+    let browser = if Regex.test(r"(?i)googlebot", ua) { "Googlebot" } else if Regex.test(r"(?i)bingbot", ua) { "Bingbot" } else if ua.contains("Edg/") || ua.contains("EdgA/") || ua.contains("EdgiOS/") { "Edge" } else if ua.contains("OPR/") { "Opera" } else if ua.contains("SamsungBrowser/") { "Samsung Internet" } else if ua.contains("YaBrowser/") { "Yandex" } else if ua.contains("Firefox/") || ua.contains("FxiOS/") { "Firefox" } else if ua.contains("CriOS/") || ua.contains("Chrome/") && !ua.contains("Chromium/") { "Chrome" } else if ua.contains("Chromium/") { "Chromium" } else if ua.contains("Safari/") && ua.contains("Version/") { "Safari" } else if robot { "robot" } else { "" }
+    let version = match browser { "Edge" => v(r"Edg(?:A|iOS)?/([\d.]+)"), "Opera" => v(r"OPR/([\d.]+)"), "Samsung Internet" => v(r"SamsungBrowser/([\d.]+)"), "Yandex" => v(r"YaBrowser/([\d.]+)"), "Firefox" => v(r"(?:Firefox|FxiOS)/([\d.]+)"), "Chrome" => v(r"(?:CriOS|Chrome)/([\d.]+)"), "Chromium" => v(r"Chromium/([\d.]+)"), "Safari" => v(r"Version/([\d.]+)"), "Googlebot" => v(r"Googlebot/([\d.]+)"), "Bingbot" => v(r"bingbot/([\d.]+)"), _ => "" }
+    let system = if ua.contains("iPhone") || ua.contains("iPad") || ua.contains("iPod") { "iOS" } else if ua.contains("Android") { "Android" } else if ua.contains("CrOS") { "ChromeOS" } else if ua.contains("Windows") { "Windows" } else if ua.contains("Mac OS X") || ua.contains("Macintosh") { "macOS" } else if ua.contains("Linux") { "Linux" } else { "" }
+    let system_version = match system { "iOS" => v(r"OS ([\d_]+)"), "Android" => v(r"Android ([\d.]+)"), "Windows" => match v(r"Windows NT ([\d.]+)") { "10.0" => "10 or 11", "6.3" => "8.1", "6.2" => "8", "6.1" => "7", x => x }, "macOS" => v(r"Mac OS X ([\d_.]+)"), _ => "" }
+    let device = if robot { "robot" } else if ua.contains("iPad") || ua.contains("Tablet") || system == "Android" && !ua.contains("Mobile") { "tablet" } else if ua.contains("Mobi") || ua.contains("iPhone") || ua.contains("Android") { "phone" } else { "computer" }
+    UserAgent { browser, version, system, system_version, device, robot }
+}
+
+/// The phrases that carry a text, best first (RAKE: phrases between common words, scored by how their words go together). English and Persian.
+fn Keywords.of(text: str, count: i64) -> List<str> {
+    let common = "a an and are as at be but by for from has have he her his i in into is it its of on or our she so that the their them they this to was we were what when which who will with you your not no can could should would than then there these those been being do does did just also about after before more most other some such only over very ؛ و در به از که این را با است برای آن یک هم تا شد های کرد ما نیز بر یا اما اگر هر می ‌ها خود او ایشان شود کند باشد بود دارد"
+    let stop = Set.of(common.split(" "))
+    var phrases: List<List<str>> = []
+    for part in Regex.split(r"[.!?؟،,;:()\[\]«»\x22\n]+", text.lower()) {
+        var now: List<str> = []
+        for word in Regex.all(r"[\p{L}\p{N}\p{M}\u{200C}'-]+", part).map(|m| m.text) {
+            if stop.has(word) || word.len() < 2 { if !now.is_empty() { phrases.push(now); now = [] } } else { now.push(word) }
+        }
+        if !now.is_empty() { phrases.push(now) }
+    }
+    var times: Map<str, i64> = [:]
+    var near: Map<str, i64> = [:]
+    for p in phrases { for w in p { times[w] = (times.get(w) ?? 0) + 1; near[w] = (near.get(w) ?? 0) + p.len() } }
+    var seen: Map<str, f64> = [:]
+    for p in phrases { let k = " ".join(p); seen[k] = p.map(|w| f64(near[w]) / f64(times[w])).sum() }
+    seen.keys().sort_by(|k| -seen[k]).slice(0, min(count, seen.len()))
+}
+
+/// How easy an English text is to read (Flesch reading ease): about 90 is easy for a child, 30 is for a university.
+fn Readability.ease(text: str) -> f64 {
+    let sentences = max(1, Regex.all(r"[.!?]+(\s|$)", text.trim() + " ").len())
+    let words = Regex.all(r"[A-Za-z']+", text).map(|m| m.text.lower())
+    if words.is_empty() { return 0.0 }
+    let syllables = words.map(|w| Readability.syllables(w)).sum()
+    206.835 - 1.015 * f64(words.len()) / f64(sentences) - 84.6 * f64(syllables) / f64(words.len())
+}
+/// Syllables of an English word, counted as groups of vowels with the usual exceptions.
+fn Readability.syllables(word: str) -> i64 {
+    let w = Regex.replace(r"[^a-z]", word.lower(), "")
+    if w.len() <= 3 { return 1 }
+    let x = Regex.replace(r"(?:[^laeiouy]es|ed|[^laeiouy]e)$", Regex.replace(r"^y", w, ""), "")
+    max(1, Regex.all(r"[aeiouy]+", x).len())
+}
+
+/// Emoji as people see them: a family, a flag or a thumb with its skin colour is one.
+const EMOJI_: str = r"(?:\p{Extended_Pictographic}[\u{FE0F}\u{FE0E}]?[\u{1F3FB}-\u{1F3FF}]?(?:\u{200D}\p{Extended_Pictographic}[\u{FE0F}\u{FE0E}]?[\u{1F3FB}-\u{1F3FF}]?)*|[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\u{FE0F}\u{20E3})"
+fn Emoji.all(text: str) -> List<str> { Regex.all(EMOJI_, text).map(|m| m.text) }
+fn Emoji.has(text: str) -> bool { Regex.test(EMOJI_, text) }
+fn Emoji.strip(text: str) -> str { Regex.replace(r"[ ]{2,}", Regex.replace(EMOJI_, text, ""), " ").trim() }
+
+/// English numbers in words and back, and the plural of a word.
+fn English.words(n: i64) -> str {
+    if n == 0 { return "zero" }
+    if n < 0 { return "minus {English.words(-n)}" }
+    let ones = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+    let tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+    let small = |x: i64| { let h = x / 100; let r = x % 100; let rest = if r < 20 { ones[r] } else if r % 10 == 0 { tens[r / 10] } else { "{tens[r / 10]}-{ones[r % 10]}" }; " ".join([if h > 0 { "{ones[h]} hundred" } else { "" }, rest].filter(|s| !s.is_empty())) }
+    let names = ["", " thousand", " million", " billion", " trillion", " quadrillion", " quintillion"]
+    var parts: List<str> = []
+    var left = n
+    var i = 0
+    while left > 0 { if left % 1000 > 0 { parts.push(small(left % 1000) + names[i]) }; left /= 1000; i += 1 }
+    " ".join(parts.reversed())
+}
+fn English.number(text: str) -> i64? {
+    let words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+    let tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+    let scales = ["thousand": 1000, "million": 1000000, "billion": 1000000000, "trillion": 1000000000000]
+    var total = 0
+    var now = 0
+    var any = false
+    var minus = false
+    for w in Regex.split(r"[\s,-]+", text.lower().trim()) {
+        if w.is_empty() || w == "and" { continue }
+        if w == "minus" || w == "negative" { minus = true; continue }
+        any = true
+        if w == "a" { now += 1 } else if let Some(i) = words.index_of(w) { now += i } else if let Some(i) = tens.index_of(w) { now += i * 10 } else if w == "hundred" { now = max(now, 1) * 100 }
+        else if let Some(s) = scales.get(w) { total += max(now, 1) * s; now = 0 } else if let Some(n) = w.to_i64() { now += n } else { return None }
+    }
+    if !any { return None }
+    Some(if minus { -(total + now) } else { total + now })
+}
+fn English.plural(word: str) -> str {
+    let w = word.lower()
+    let odd = ["man": "men", "woman": "women", "child": "children", "person": "people", "mouse": "mice", "foot": "feet", "tooth": "teeth", "goose": "geese", "ox": "oxen", "die": "dice", "cactus": "cacti", "analysis": "analyses", "crisis": "crises", "datum": "data", "criterion": "criteria", "phenomenon": "phenomena", "index": "indices", "matrix": "matrices", "vertex": "vertices"]
+    let same = ["sheep", "fish", "deer", "series", "species", "information", "rice", "money", "equipment", "news", "software", "data", "aircraft"]
+    let keep = |p: str| if word.slice(0, 1) != word.slice(0, 1).lower() { p.slice(0, 1).upper() + p.slice(1, p.len()) } else { p }
+    if same.contains(w) { return word }
+    if let Some(p) = odd.get(w) { return keep(p) }
+    if ["knife", "wife", "life"].contains(w) { return keep(w.slice(0, w.len() - 2) + "ves") }
+    if ["leaf", "half", "wolf", "shelf", "loaf", "thief", "calf", "self", "elf"].contains(w) { return keep(w.slice(0, w.len() - 1) + "ves") }
+    if ["hero", "potato", "tomato", "echo", "veto", "torpedo"].contains(w) { return word + "es" }
+    if Regex.test(r"(s|x|z|ch|sh)$", w) { return word + "es" }
+    if Regex.test(r"[^aeiou]y$", w) { return word.slice(0, word.len() - 1) + "ies" }
+    word + "s"
+}
+
+/// Colours and weights in a terminal. Nothing is coloured where NO_COLOR is set: `Ansi.allowed()` says it.
+fn Ansi.paint(text: str, how: str) -> str {
+    let codes = how.split(" ").map(|h| match h { "bold" => "1", "dim" => "2", "italic" => "3", "underline" => "4", "black" => "30", "red" => "31", "green" => "32", "yellow" => "33", "blue" => "34", "magenta" => "35", "cyan" => "36", "white" => "37", "gray" => "90", "grey" => "90", _ => "" }).filter(|c| !c.is_empty())
+    if codes.is_empty() { text } else { "\u{1B}[{";".join(codes)}m{text}\u{1B}[0m" }
+}
+fn Ansi.strip(text: str) -> str { Regex.replace(r"\x1B\[[0-9;?]*[A-Za-z]", text, "") }
+fn Ansi.allowed() -> bool needs { Env } { Env.get("NO_COLOR") == None && Env.get("TERM") != Some("dumb") }
+
+/// The text in Latin letters, so that every system can show and sort it: accents fall away, and Persian, Arabic, Russian and Greek are written in Latin.
+fn Text.latin(text: str) -> str {
+    let map = ["á": "a", "à": "a", "â": "a", "ä": "a", "ã": "a", "å": "a", "ā": "a", "ą": "a", "æ": "ae", "ç": "c", "č": "c", "ć": "c", "ď": "d", "đ": "d", "é": "e", "è": "e", "ê": "e", "ë": "e", "ē": "e", "ę": "e", "ě": "e", "ğ": "g", "í": "i", "ì": "i", "î": "i", "ï": "i", "ī": "i", "ı": "i", "ł": "l", "ñ": "n", "ń": "n", "ň": "n", "ó": "o", "ò": "o", "ô": "o", "ö": "o", "õ": "o", "ø": "o", "ō": "o", "œ": "oe", "ř": "r", "ś": "s", "š": "s", "ş": "s", "ß": "ss", "ť": "t", "ú": "u", "ù": "u", "û": "u", "ü": "u", "ū": "u", "ů": "u", "ý": "y", "ÿ": "y", "ž": "z", "ź": "z", "ż": "z", "þ": "th", "ð": "d",
+        "ا": "a", "آ": "a", "أ": "a", "إ": "e", "ب": "b", "پ": "p", "ت": "t", "ث": "s", "ج": "j", "چ": "ch", "ح": "h", "خ": "kh", "د": "d", "ذ": "z", "ر": "r", "ز": "z", "ژ": "zh", "س": "s", "ش": "sh", "ص": "s", "ض": "z", "ط": "t", "ظ": "z", "ع": "'", "غ": "gh", "ف": "f", "ق": "gh", "ک": "k", "ك": "k", "گ": "g", "ل": "l", "م": "m", "ن": "n", "و": "v", "ه": "h", "ة": "h", "ی": "y", "ي": "y", "ى": "a", "ئ": "y", "ؤ": "v", "ء": "'", "‌": "", "،": ",", "؛": ";", "؟": "?", "۰": "0", "۱": "1", "۲": "2", "۳": "3", "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9",
+        "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
+        "α": "a", "β": "v", "γ": "g", "δ": "d", "ε": "e", "ζ": "z", "η": "i", "θ": "th", "ι": "i", "κ": "k", "λ": "l", "μ": "m", "ν": "n", "ξ": "x", "ο": "o", "π": "p", "ρ": "r", "σ": "s", "ς": "s", "τ": "t", "υ": "y", "φ": "f", "χ": "ch", "ψ": "ps", "ω": "o", "ά": "a", "έ": "e", "ή": "i", "ί": "i", "ό": "o", "ύ": "y", "ώ": "o"]
+    var out = ""
+    for c in Regex.replace(r"[\u{064B}-\u{0652}\u{0670}\u{0640}]", text, "").chars() {
+        let low = c.lower()
+        if let Some(t) = map.get(low) { out += if low != c && !t.is_empty() { t.slice(0, 1).upper() + t.slice(1, t.len()) } else { t } } else { out += c }
+    }
+    out
+}

@@ -47,10 +47,10 @@ struct MediaFormat_ { duration: str?, format_name: str }
 struct MediaProbe_ { streams: List<MediaStream>, format: MediaFormat_ }
 struct MediaInfo { seconds: f64, kind: str, streams: List<MediaStream> }
 /// Pictures, sound and video through ffmpeg, which must be installed.
-fn Media.info(file: str) -> MediaInfo fails needs { Process } { let p: MediaProbe_ = Json.decode(Media.call_("ffprobe", ["-v", "error", "-of", "json", "-show_streams", "-show_format", "file:{file}"])?)?; MediaInfo { seconds: (p.format.duration ?? "").to_f64() ?? 0.0, kind: p.format.format_name, streams: p.streams } }
-fn Media.call_(tool: str, args: List<str>) -> str fails needs { Process } { let r = Process.run(tool, args)?; if r.code != 0 { fail "{tool}: {r.errors.lines().last() ?? "failed"}" }; r.output }
+fn Media.info(file: str) -> MediaInfo fails needs { Process } { let p: MediaProbe_ = Json.decode(Media.call_("engine:ffmpeg/ffprobe", ["-v", "error", "-of", "json", "-show_streams", "-show_format", "file:{file}"])?)?; MediaInfo { seconds: (p.format.duration ?? "").to_f64() ?? 0.0, kind: p.format.format_name, streams: p.streams } }
+fn Media.call_(tool: str, args: List<str>) -> str fails needs { Process } { let r = Process.run(tool, args)?; if r.code != 0 { fail "{(tool.split("/").last() ?? tool).replace("engine:", "")}: {r.errors.lines().last() ?? "failed"}" }; r.output }
 /// Any ffmpeg work: `Media.convert("a.mp4", ["-vn"], "a.mp3")`.
-fn Media.convert(from: str, options: List<str>, to: str) fails needs { Process } { let _ = Media.call_("ffmpeg", ["-y", "-v", "error", "-nostdin", "-i", "file:{from}"].concat(options).concat(["file:{to}"]))? }
+fn Media.convert(from: str, options: List<str>, to: str) fails needs { Process } { let _ = Media.call_("engine:ffmpeg", ["-y", "-v", "error", "-nostdin", "-i", "file:{from}"].concat(options).concat(["file:{to}"]))? }
 /// Fits into the box and keeps the shape.
 fn Media.resize(from: str, width: i64, height: i64, to: str) fails needs { Process } { Media.convert(from, ["-vf", "scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2"], to)? }
 fn Media.cut(from: str, start: f64, seconds: f64, to: str) fails needs { Process } { Media.convert(from, ["-ss", start.fixed(3), "-t", seconds.fixed(3)], to)? }

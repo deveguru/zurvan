@@ -200,6 +200,21 @@ fn main() { App.run(0, view, change) }
 
 `Browser` keeps values, fetches addresses, sets timers and plays tones. `Stage.run(start, step, draw)` is a flat game, `Three.run(start, meshes, step, scene)` one in space. Open the folder through a web server, not as a file.
 
+## Open engines
+
+`zurvan engine add blender` takes an engine from its makers, checks its sum and keeps it in `~/.zurvan/engines`; `zurvan engine update` brings the newest and switches over only after it started. Also there: ffmpeg, Godot, llama.cpp, whisper.cpp, pandoc and three.js; `zurvan engine add NAME --from PATH` takes one that is already installed.
+
+```zur
+fn main() fails needs { Process, Env, Fs } {
+    Blender.convert("chair.fbx", "chair.glb")?
+    Blender.render("chair.glb", "chair.png", RenderPlan.of(800, 600))?
+    print(Pandoc.text("# Hello", "markdown", "html")?)
+    print(Godot.version()?)
+}
+```
+
+`Blender.scene` turns the `Scene3` of a game into a Blender file, a model or a picture. `Process.run("engine:NAME", ...)` runs any engine that was chosen with `zurvan engine`.
+
 ## Data for models
 
 ```zur

@@ -1,0 +1,44 @@
+// Binary forms, against the examples of their standards: RFC 8949 (CBOR), msgpack.org, IEEE 754.
+fn hex(d: Data) -> str { Cbor.write(d).hex() }
+fn n(x: f64) -> Data { Number(x) }
+fn w(s: str) -> Data { Words(s) }
+test "the bits of decimal numbers" {
+    assert Float.bits(1.0) == 4607182418800017408 && Float.bits(-2.0) == -4611686018427387904 && Float.bits(0.1) == 4591870180066957722 && Float.bits(5e-324) == 1 && Float.bits(-0.0) == -9223372036854775807 - 1
+    assert Float.of_bits(Float.bits(1.7976931348623157e308)) == 1.7976931348623157e308 && Float.of_bits(Float.bits(2.2250738585072014e-308)) == 2.2250738585072014e-308 && Float.of_bits(9221120237041090560).is_nan()
+    assert Float.of_bits16(15872) == 1.5 && Float.of_bits16(31744) > 1e308 && Float.of_bits32(1203982336) == 100000.0
+}
+test "every decimal number goes there and back" (x: f64) { if !x.is_nan() { assert Float.of_bits(Float.bits(x)) == x } }
+test "CBOR as RFC 8949 writes it" {
+    assert hex(n(0.0)) == "00" && hex(n(23.0)) == "17" && hex(n(24.0)) == "1818" && hex(n(100.0)) == "1864" && hex(n(1000.0)) == "1903e8" && hex(n(1000000.0)) == "1a000f4240" && hex(n(1000000000000.0)) == "1b000000e8d4a51000"
+    assert hex(n(-1.0)) == "20" && hex(n(-100.0)) == "3863" && hex(n(-1000.0)) == "3903e7" && hex(n(1.1)) == "fb3ff199999999999a" && hex(n(-4.1)) == "fbc010666666666666"
+    assert hex(Yes(false)) == "f4" && hex(Yes(true)) == "f5" && hex(Nothing) == "f6" && hex(w("")) == "60" && hex(w("a")) == "6161" && hex(w("IETF")) == "6449455446" && hex(w("ü")) == "62c3bc" && hex(w("水")) == "63e6b0b4"
+    assert hex(Many([])) == "80" && hex(Many([n(1.0), n(2.0), n(3.0)])) == "83010203" && hex(Many([n(1.0), Many([n(2.0), n(3.0)]), Many([n(4.0), n(5.0)])])) == "8301820203820405" && hex(Named([:])) == "a0"
+    assert hex(Named(["a": n(1.0), "b": Many([n(2.0), n(3.0)])])) == "a26161016162820203"
+}
+test "CBOR is read, also in the forms that are only read" {
+    let r = |h: str| Cbor.read(Hex.read(h) ?? Bytes.of("")) catch e { w("error: {e}") }
+    assert r("f93e00") == n(1.5) && r("fa47c35000") == n(100000.0) && r("f97c00") == r("fa7f800000") && r("c11a514b67b0") == n(1363896240.0) && r("d82076687474703a2f2f7777772e6578616d706c652e636f6d") == w("http://www.example.com")
+    assert r("9fff") == Many([]) && r("9f018202039f0405ffff") == Many([n(1.0), Many([n(2.0), n(3.0)]), Many([n(4.0), n(5.0)])]) && r("bf61610161629f0203ffff") == Named(["a": n(1.0), "b": Many([n(2.0), n(3.0)])])
+    assert r("7f657374726561646d696e67ff") == w("streaming") && r("a201020304") == Named(["1": n(2.0), "3": n(4.0)])
+    assert r("83") == w("error: CBOR: the data ends too early") && r("0000") == w("error: CBOR: 1 bytes after the end") && r("1c") == w("error: CBOR: a length of the kind 28 is not allowed")
+}
+test "MessagePack as msgpack.org writes it" {
+    let m = |d: Data| MsgPack.write(d).hex()
+    assert m(Named(["compact": Yes(true), "schema": n(0.0)])) == "82a7636f6d70616374c3a6736368656d6100"
+    assert m(n(1.5)) == "cb3ff8000000000000" && m(n(-33.0)) == "d0df" && m(n(-1.0)) == "ff" && m(n(127.0)) == "7f" && m(n(128.0)) == "cc80" && m(n(256.0)) == "cd0100" && m(n(70000.0)) == "ce00011170" && m(n(-129.0)) == "d1ff7f"
+    assert m(w("")) == "a0" && m(w("a".repeat(32))).starts_with("d920") && m(Many([n(1.0), n(2.0)])) == "920102" && m(Nothing) == "c0" && m(Yes(false)) == "c2"
+}
+test "MessagePack and CBOR give every value back" {
+    let d = Named(["name": w("زروان 🐉"), "n": n(-123456789012.0), "x": n(3.25), "ok": Yes(true), "none": Nothing, "list": Many([n(1.0), w("b"), Many([])]), "deep": Named(["k": n(65535.0)])])
+    assert MsgPack.read(MsgPack.write(d))? == d && Cbor.read(Cbor.write(d))? == d && MsgPack.write(d).len() < Json.encode(d).len()
+    assert MsgPack.read(Hex.read("ca3fc00000")?)? == n(1.5) && (MsgPack.read(Hex.read("c1")?) catch e { w(e.message) }) == w("MessagePack: the kind 193 is not known here")
+}
+test "tar archives there and back" {
+    let files = [TarFile { name: "a.txt", data: Bytes.of("hello") }, TarFile { name: "folder/b.bin", data: Bytes.random(1500) }, TarFile { name: "empty", data: Bytes.of("") }]
+    let t = Tar.write(files)?
+    assert t.len() % 512 == 0 && t.len() == 512 * 2 + 512 * 4 + 512 + 1024 && Tar.read(t)? == files
+    assert (Tar.write([TarFile { name: "../x", data: Bytes.of("") }]) catch e { Bytes.of(e.message) }).text() == Some("tar: `../x` is no name for a file in an archive")
+    var broken = t.list()
+    broken[150] = u8(57)
+    assert (Tar.read(Bytes.from_list(broken)) catch e { [TarFile { name: e.message, data: Bytes.of("") }] })[0].name == "tar: a damaged header at byte 0"
+}

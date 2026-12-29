@@ -47,3 +47,25 @@ fn Persian.sheba_ok(iban: str) -> bool {
 }
 /// "+98 912 345 6789", "0912..." and Persian digits all become "09123456789".
 fn Persian.mobile(phone: str) -> str? { let d = Regex.replace(r"\D", Persian.to_english(phone), ""); let m = Regex.first(r"^(?:0098|98|0)?(9\d{9})$", d)?; Some("0{m.groups[0]}") }
+/// The number in Persian words, back as a number: «یک هزار و دویست و پنجاه» is 1250. Digits may stand between the words.
+fn Persian.number(text: str) -> i64? {
+    let ones = ["صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"]
+    let tens = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"]
+    let hundreds = ["", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"]
+    let scales = ["هزار": 1000, "میلیون": 1000000, "میلیارد": 1000000000, "تریلیون": 1000000000000, "بیلیون": 1000000000]
+    var total = 0
+    var now = 0
+    var any = false
+    var minus = false
+    for w in Persian.to_english(Persian.normalize(text)).replace("‌", " ").replace("هیجده", "هجده").replace("یکصد", "صد").split(" ") {
+        if w.is_empty() || w == "و" { continue }
+        if w == "منفی" { minus = true; continue }
+        any = true
+        if let Some(i) = ones.index_of(w) { now += i } else if let Some(i) = tens.index_of(w) { now += i * 10 } else if let Some(i) = hundreds.index_of(w) { now = if now > 0 && now < 10 && i == 1 { now * 100 } else { now + i * 100 } }
+        else if let Some(s) = scales.get(w) { total += max(now, 1) * s; now = 0 }
+        else if let Some(n) = w.to_i64() { now += n } else { return None }
+    }
+    if !any { return None }
+    let n = total + now
+    Some(if minus { -n } else { n })
+}

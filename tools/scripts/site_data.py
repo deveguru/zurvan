@@ -34,7 +34,7 @@ val=lambda k,p,t: (lambda v: -1.0 if v is None else v/1048576 if k=='size' else 
 def mean(k,t,by='Rust'):
     r=[val(k,p,t)/val(k,p,by) for p in P if val(k,p,t)>0 and val(k,p,by)>0]; return math.exp(sum(map(math.log,r))/len(r)) if r else None
 fa=lambda x: x.translate(str.maketrans('0123456789.','۰۱۲۳۴۵۶۷۸۹٫')); L=[('work','Milliseconds of work, without the start of the program. Shorter is better.','هزارم ثانیه کار، بدون زمان شروع برنامه. کوتاه‌تر بهتر است.','ms'),('build','Milliseconds to build the program again after its text changed.','هزارم ثانیه برای ساختن دوبارهٔ برنامه، بعد از تغییر متنش.','ms'),('size','Megabytes of the finished program.','مگابایت برنامهٔ آماده.','MB'),('memory','Megabytes of memory at the highest point.','مگابایت حافظه در بالاترین نقطه.','MB')]
-o+='const MACHINE: str = '+q(f"{M['machine']}, {', '.join(t+' '+re.search(r'[0-9]+[.][0-9.]+',M['versions'][t])[0]+(' (main branch)' if t=='Zurvan' else '') for t in T)}")+'\n'
+o+='const MACHINE: str = '+q(f"{M['machine']}, {', '.join(t+' '+re.search(r'[0-9]+[.][0-9.]+',M['versions'][t])[0] for t in T)}")+'\n'
 z,b=mean('work','Zurvan'),mean('work','Zurvan','Blood'); zb,bb=mean('build','Zurvan'),mean('build','Zurvan','Blood')
 far=lambda x,by,l: (f"{1/x:.1f} times faster than {by}" if x<.95 else f"{x:.1f} times slower than {by}" if x>1.05 else f"as fast as {by}") if l=='en' else fa(f"{1/x:.1f} برابر سریع‌تر از {by}" if x<.95 else f"{x:.1f} برابر کندتر از {by}" if x>1.05 else f"هم‌سرعت {by}")
 W=[p for p in P if val('work',p,'Blood')>0]; won=sum(val('work',p,'Zurvan')<val('work',p,'Blood') for p in W)

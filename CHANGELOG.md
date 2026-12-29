@@ -9,6 +9,14 @@
 - **Gathering:** `Crawl.sites` reads many sites at once, `Page.pictures` finds the pictures, `Fetch.files` gets thousands of files, each content once, and goes on where it stopped.
 - **Words of a model as they come:** `Ai.live`, `Ai.ask_live`, and `.live(...)` of every agent, also while it uses tools.
 - **A package can be allowed a service only in part:** `--allow Http:api.example.com,Fs:data`. It cannot follow a redirect to another host, hand the limit off to a task, or leave the folder.
+- **A whole site from pieces:** `zurvan new shop --with shop,blog,assistant --lang fa` writes ordinary Zurvan code with its tests: people, blog, shop, contact form, searchable texts, an AI assistant. `zurvan with NAME` adds a piece later and never touches your files.
+- **Programs as services of a Linux server:** `zurvan service add`, `list`, `log`, `backup`, `restore`, `remove`, `address`. Every site runs under a user of its own without any rights; a new version that does not answer is taken back.
+- **`zurvan hardware`** looks at the computer and says what Zurvan makes of it, with the reason for every decision. Services get their limits from it.
+- **Packages straight from GitHub:** `zurvan add github:owner/repo@tag`, fixed to one commit. `GitHub` in the library searches and reads open source projects.
+- **`zurvan mcp`:** the compiler as a tool server for coding agents: look things up, check, test.
+- **Any service from a description:** `Connector`, with 21 descriptions in `examples/services`: SMS, shops, models, messengers. A fifth payment gateway, Aqaye Pardakht.
+- **`TestDb`:** an empty database in memory for tests.
+- **Open source** under MIT or Apache 2.0, with a page for people who want to take part.
 - Many writers of one SQLite file now stand in line instead of getting an error on a slow disk.
 - `Http` can send and receive files. `ZURVAN_PROXY=socks5h://127.0.0.1:9050` sends every request of `Http` and `Tcp` through Tor, names too; without the proxy nothing goes out.
 - A program's own type or service always wins over a library function with the same name.

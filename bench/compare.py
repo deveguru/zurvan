@@ -2,7 +2,7 @@
 usage: compare.py ZURVAN BLOOD [runs]. Every language gets its normal release build. All must print the same.
 The fastest of the runs counts and the spread is shown; a program that a language refuses is said to be refused, not left out."""
 import json,math,os,platform,random,resource,shutil,subprocess,sys,tempfile,time
-H=os.path.dirname(os.path.abspath(__file__)); Z,B=sys.argv[1:3]; N=int(sys.argv[3]) if len(sys.argv)>3 else 9; T=tempfile.mkdtemp()+'/'
+H=os.path.dirname(os.path.abspath(__file__)); Z,B=map(os.path.abspath,sys.argv[1:3]); N=int(sys.argv[3]) if len(sys.argv)>3 else 9; T=tempfile.mkdtemp()+'/'
 P=['empty','fib','sieve','words','trees','hash','nbody','matmul','queens']; L=['Rust','Blood','Zurvan','Node']; C={}; build={}; size={}; bad={}
 def run(c,limit=120,**k): return subprocess.run(c,capture_output=True,text=True,timeout=limit,**k)
 def note(t,m): print(f"::notice title={t}::"+m.replace('%','%25').replace('\r','').replace('\n','%0A')[:3900],flush=True)   # public on the page of the run

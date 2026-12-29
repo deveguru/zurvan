@@ -111,3 +111,17 @@ pub fn make(at: &Path, out: Option<&str>) -> Result<String, String> {
     if let Err((f, e)) = front::compile_with(vec![("<empty>".into(), "fn main() { }".into())], &packs.into_iter().map(|mut p| { p.through = true; p }).chain([Pack { alias: alias(&b.name).unwrap(), name: b.name.clone(), files: b.files.clone(), allow: front::powers(&b.files)?.into_iter().map(|p| p.0).collect(), sees: b.uses.keys().filter_map(|n| alias(n)).collect(), through: false }]).collect::<Vec<_>>()) { return Err(e.iter().map(|d| f.show(d)).collect::<Vec<_>>().join("\n\n")) }
     let raw = wrap(&b.name, &b.version, &b.uses, &b.files); let f = out.map_or_else(|| d.join(format!("{}-{}.zpack", b.name.replace('/', "."), b.version)), PathBuf::from); fs::write(&f, &raw).map_err(|e| format!("{}: {e}", f.display()))?; Ok(format!("{} ({} file(s), {:.1} KB)\nsha256 {}", f.display(), b.files.len(), raw.len() as f64 / 1e3, sum(&raw)))
 }
+
+#[cfg(test)] mod tests {
+    use super::*;
+    /// A small archive as GitHub makes them, one file stored and one packed; and whatever is damaged in it only gives an error.
+    #[test] fn archives() {
+        let mut z: Vec<u8> = vec![]; let mut end: Vec<u8> = vec![]; let files = [("r-1/zurvan.json", "{}", 0u16), ("r-1/a.zur", "fn main() { print(1) } // print print print", 8), ("r-1/x.png", "no", 0)];
+        for (n, t, how) in files { let raw = if how == 8 { use std::io::Write; let mut e = flate2::write::DeflateEncoder::new(vec![], flate2::Compression::default()); e.write_all(t.as_bytes()).unwrap(); e.finish().unwrap() } else { t.as_bytes().to_vec() }; let at = z.len() as u32; let sizes = [raw.len() as u32, t.len() as u32]; let mut h: Vec<u8> = vec![]; for v in [20u16, 0, how, 0, 0] { h.extend(v.to_le_bytes()) } h.extend([0; 4]); for v in sizes { h.extend(v.to_le_bytes()) } h.extend((n.len() as u16).to_le_bytes()); h.extend([0; 2]);
+            z.extend(b"PK\x03\x04"); z.extend(&h); z.extend(n.as_bytes()); z.extend(&raw); end.extend(b"PK\x01\x02\x14\x00"); end.extend(&h); end.extend([0; 10]); end.extend(at.to_le_bytes()); end.extend(n.as_bytes()); }
+        let at = z.len() as u32; let n = files.len() as u16; let size = end.len() as u32; z.extend(&end); z.extend(b"PK\x05\x06\0\0\0\0"); z.extend(n.to_le_bytes()); z.extend(n.to_le_bytes()); z.extend(size.to_le_bytes()); z.extend(at.to_le_bytes()); z.extend([0; 2]);
+        let f = unzip(&z).unwrap(); assert_eq!(f.len(), 2); assert_eq!(f[1], (files[1].0.to_string(), files[1].1.to_string()));
+        for i in 0..z.len() { for v in [0u8, 0xff, 0x7f] { let mut d = z.clone(); d[i] = v; let _ = unzip(&d); } let _ = unzip(&z[..i]); }
+        for bad in ["github:a", "github:../x", "github:a/..", "github:a/b@", "github:a/b@x y", "github:a/b/../c"] { assert!(github(bad.strip_prefix("github:").unwrap()).is_err(), "{bad}") }
+    }
+}

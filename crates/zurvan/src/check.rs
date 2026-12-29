@@ -441,14 +441,15 @@ impl Ck {
                 let ta: Vec<Ty> = d.tps.iter().map(|_| self.var()).collect(); let t = Ty::Adt(id, ta.clone()); if let Some(w) = want { self.unify(&t, w); }
                 let fd = &d.vars[0].1; let mut out: Vec<Option<TE>> = vec![None; fd.len()];
                 for (f, x) in fs { let (i, ft) = self.field(&t, f, x.sp)?; if out[i].is_some() { return err("duplicate", x.sp, format!("field `{f}` is set twice")) } let y = self.expr(x, Some(&ft))?; out[i] = Some(self.fit(y, &ft, x.sp)?) }
+                let mut first = None; // a base that is no plain name is counted out once, before the rest
                 if let Some(b) = base {
                     let x = self.expr(b, Some(&t))?; let x = self.fit(x, &t, b.sp)?;
-                    if !matches!(x.k, TK::Local(_)) { return errh("type", b.sp, "`..` takes a name", "keep the value first: `let base = ...`") }
+                    let x = if matches!(x.k, TK::Local(_)) { x } else { let i = self.local(t.clone()); first = Some(TS::Let(i, x)); te(TK::Local(i), t.clone(), b.sp) };
                     for (i, o) in out.iter_mut().enumerate() { if o.is_none() { *o = Some(te(TK::Field(Box::new(x.clone()), i), fd[i].1.subst(&ta), b.sp)) } }
                 }
                 let miss: Vec<_> = out.iter().zip(fd).filter(|x| x.0.is_none()).map(|x| x.1.0.clone()).collect();
                 if !miss.is_empty() { return errh("missing_field", sp, format!("`{n}` also needs: {}", miss.join(", ")), "every field gets a value") }
-                te(TK::New(id, 0, out.into_iter().flatten().collect()), t, sp)
+                let new = te(TK::New(id, 0, out.into_iter().flatten().collect()), t.clone(), sp); match first { Some(l) => te(TK::Block(vec![l], Some(Box::new(new))), t, sp), None => new }
             }
             EK::Field(b, f) => {
                 if let EK::Name(n) = &b.k { let m = format!("{n}.{f}"); if self.find(n).is_none() && self.fn_ix.contains_key(&m) { return self.expr(&Expr { k: EK::Name(m), sp }, want) } }

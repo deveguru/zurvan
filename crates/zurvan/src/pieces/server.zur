@@ -1,21 +1,31 @@
 // The control panel. It has no rights of its own: everything is asked from the helper of the server, which knows only a few works
 // by name (see `zurvan panel`). Whoever signs in also needs the six digits of an authenticator app.
-struct Asked { do: str, name: str, which: str, who: str }
-struct Place { name: str, state: str, memory: i64, since: str, port: i64, backups: i64 }
+struct Asked { do: str, name: str, which: str, who: str, path: str, to: str, value: str, table: str, sql: str, skip: i64, agree: bool, bytes: i64 }
+fn asked(do: str, name: str, who: str) -> Asked { Asked { do, name, which: "", who, path: "", to: "", value: "", table: "", sql: "", skip: 0, agree: false, bytes: 0 } }
+struct Domain { names: str, until: i64, note: str }
+struct Place { name: str, state: str, memory: i64, since: str, port: i64, backups: i64, domains: List<Domain> }
 struct Machine { host: str, load: str, days: i64, cores: i64, memory: i64, free: i64, disk_free: i64, sites: List<Place> }
-struct Told { ok: bool, text: str, data: Machine? }
-struct Entry { at: str, who: str, do: str, name: str, ok: bool }
+struct Paper { name: str, dir: bool, size: i64, at: i64 }
+struct Shelf { name: str, rows: i64 }
+struct Found { files: List<Paper>?, at: i64?, tables: List<Shelf>?, columns: List<str>?, rows: List<List<str>>?, more: bool? }
+struct Told { ok: bool, text: str, bytes: i64?, data: Machine?, found: Found? }
+struct Answer { told: Told, data: Bytes }
+struct Entry { at: str, who: str, do: str, name: str, about: str?, ok: bool }
 fn server_menu() -> List<Menu> { [] }
 fn server_admin() -> List<Menu> { [Menu { to: "/server", words: t("Server", "سرور") }, Menu { to: "/server/diary", words: t("What was done", "کارهای انجام‌شده") }] }
 fn server_setup() fails needs { Db } { Sql.exec("CREATE TABLE IF NOT EXISTS seconds_ok(who VARCHAR(64) PRIMARY KEY, until BIGINT NOT NULL)", [])? }
 
-fn helper(q: Asked) -> Told fails needs { Tcp } {
+fn helper(q: Asked) -> Told fails needs { Tcp } { helper_with(q, Bytes.of(""))?.told }
+/// A line and, after it, as many bytes as the line says; the answer looks the same.
+fn helper_with(q: Asked, body: Bytes) -> Answer fails needs { Tcp } {
     var line = Stream.open("unix:/run/zurvan/helper.sock", 0, false)?
-    line.wait = 60000
-    line.send("{Json.encode(q)}\n")?
-    let a = line.until("\n")?
+    line.wait = 90000
+    line.send("{Json.encode(Asked { bytes: body.len(), ..q })}\n")?
+    if body.len() > 0 { line.send_bytes(body)? }
+    let told: Told = Json.decode(line.until("\n")?)?
+    let data = line.take(told.bytes ?? 0)?
     line.close()
-    Json.decode(a)?
+    Ok(Answer { told, data })
 }
 /// Only for someone who is signed in and has given the digits in this session.
 fn guarded(req: Request, work: fn(Visitor, str) -> Result<Response, Error>) -> Response fails needs { Db, Clock } {
@@ -54,19 +64,22 @@ route POST "/server/code" (req: Request) -> Response fails needs { Db, Clock } {
     code_page(visitor(req)?, u, t("These digits do not fit, or were used already.", "این رقم‌ها درست نیست یا یک بار استفاده شده."))?
 }
 
-fn press(v: Visitor, what: str, name: str, which: str, label: str) -> El {
-    let hide = |k: str, x: str| El.of("input").set("type", "hidden").set("name", k).set("value", x)
-    El.of("form").set("method", "post").set("action", "/server/do").set("style", "display:inline-block;margin:.15rem").add(hide("csrf", v.token)).add(hide("do", what)).add(hide("name", name)).add(hide("which", which)).add(El.of("button").say(label))
-}
+fn hidden(k: str, x: str) -> El { El.of("input").set("type", "hidden").set("name", k).set("value", x) }
+/// A form that is only a button.
+fn push(v: Visitor, to: str, values: List<List<str>>, label: str) -> El { El.of("form").set("method", "post").set("action", to).set("style", "display:inline-block;margin:.15rem").add(hidden("csrf", v.token)).all(values.map(|x| hidden(x[0], x[1]))).add(El.of("button").say(label)) }
+fn press(v: Visitor, what: str, name: str, which: str, label: str) -> El { push(v, "/server/do", [["do", what], ["name", name], ["which", which]], label) }
+fn note_(words: str) -> El { El.of("p").set("role", "status").say(words) }
+/// Day and time as the reader writes them; servers count in UTC.
+fn when(ms: i64) -> str { let x = DateTime.from_ms(ms).text(); let day = x.slice(0, 10); "{if LANG == "fa" { match Date.parse(day) { Some(d) => Jalali.of(d).text(), None => day } } else { day }} {x.slice(11, 16)} UTC" }
 fn gb(mb: i64) -> str { if mb < 1024 { "{mb} MB" } else { "{(f64(mb) / 1024.0).fixed(1)} GB" } }
 fn server_page(v: Visitor, who: str, note: str) -> Response fails needs { Tcp } {
-    let a = helper(Asked { do: "state", name: "", which: "", who })?
+    let a = helper(asked("state", "", who))?
     let m = a.data ?? fail a.text
     let card = |label: str, value: str| El.of("tr").add(El.of("th").say(label)).add(El.of("td").set("dir", "ltr").say(value))
-    let rows = m.sites.map(|s| El.of("tr").add(El.of("td").add(El.of("b").say(s.name)).add(El.of("br")).add(El.of("small").set("dir", "ltr").say("127.0.0.1:{s.port}"))).add(El.of("td").say(s.state)).add(El.of("td").set("dir", "ltr").say("{s.memory} MB")).add(El.of("td").all([
-        press(v, if s.state == "active" { "restart" } else { "start" }, s.name, "", if s.state == "active" { t("Restart", "راه‌اندازی دوباره") } else { t("Start", "روشن") }), press(v, "stop", s.name, "", t("Stop", "خاموش")), press(v, "backup", s.name, "", t("Back up", "پشتیبان")), El.link("/server/{s.name}", t("Log and backups ({s.backups})", "گزارش و پشتیبان‌ها ({s.backups})"))
+    let rows = m.sites.map(|s| El.of("tr").add(El.of("td").add(El.of("b").say(s.name)).add(El.of("br")).add(El.of("small").set("dir", "ltr").say("127.0.0.1:{s.port}")).all(s.domains.map(|d| El.of("div").set("dir", "ltr").add(El.link("https://{d.names.split(" ")[0]}/", d.names))))).add(El.of("td").say(s.state)).add(El.of("td").set("dir", "ltr").say("{s.memory} MB")).add(El.of("td").all([
+        press(v, if s.state == "active" { "restart" } else { "start" }, s.name, "", if s.state == "active" { t("Restart", "راه‌اندازی دوباره") } else { t("Start", "روشن") }), if s.name == "control-panel" { El.text("") } else { press(v, "stop", s.name, "", t("Stop", "خاموش")) }, press(v, "backup", s.name, "", t("Back up", "پشتیبان")), El.link("/server/{s.name}", t("More", "بیشتر"))
     ])))
-    Ok(admin(v, m.host, [El.of("p").set("role", "status").say(note), El.of("table").all([card(t("Load", "بار"), "{m.load} / {m.cores}"), card(t("Memory free", "حافظهٔ آزاد"), "{gb(m.free)} / {gb(m.memory)}"), card(t("Disk free", "دیسک آزاد"), gb(m.disk_free)), card(t("Days running", "روزهای روشن"), "{m.days}")]), El.of("h2").say(t("Sites", "سایت‌ها")), El.of("table").all(rows)]))
+    Ok(admin(v, m.host, [note_(note), El.of("table").all([card(t("Load", "بار"), "{m.load} / {m.cores}"), card(t("Memory free", "حافظهٔ آزاد"), "{gb(m.free)} / {gb(m.memory)}"), card(t("Disk free", "دیسک آزاد"), gb(m.disk_free)), card(t("Days running", "روزهای روشن"), "{m.days}")]), El.of("h2").say(t("Sites", "سایت‌ها")), El.of("table").all(rows)]))
 }
 route GET "/server" (req: Request) -> Response fails needs { Db, Clock, Tcp } { guarded(req, |v, who| server_page(v, who, ""))? }
 route POST "/server/do" (req: Request) -> Response fails needs { Db, Clock, Tcp } {
@@ -74,23 +87,191 @@ route POST "/server/do" (req: Request) -> Response fails needs { Db, Clock, Tcp 
         let f = sent(req)?
         let what = f.get("do") ?? ""
         if !["start", "stop", "restart", "backup", "restore"].contains(what) { return Ok(trouble(400, t("There is no such work.", "چنین کاری نیست."))) }
-        let a = helper(Asked { do: what, name: f.get("name") ?? "", which: f.get("which") ?? "", who })?
+        let a = helper(Asked { which: f.get("which") ?? "", ..asked(what, f.get("name") ?? "", who) })?
         server_page(v, who, a.text)
     })?
 }
 route GET "/server/diary" (req: Request) -> Response fails needs { Db, Clock, Tcp } {
     guarded(req, |v, who| {
-        let a = helper(Asked { do: "diary", name: "", which: "", who })?
-        let rows = a.text.lines().filter(|l| !l.is_empty()).map(|l| { let e: Entry = Json.decode(l) catch _ { Entry { at: "", who: "?", do: l.slice(0, 80), name: "", ok: false } }; [match e.at.to_i64() { Some(ms) => DateTime.from_ms(ms).text(), None => "" }, e.who, e.do, e.name, if e.ok { t("done", "انجام شد") } else { t("refused", "نشد") }] })
+        let a = helper(asked("diary", "", who))?
+        let rows = a.text.lines().filter(|l| !l.is_empty()).map(|l| { let e: Entry = Json.decode(l) catch _ { Entry { at: "", who: "?", do: l.slice(0, 80), name: "", about: None, ok: false } }; [match e.at.to_i64() { Some(ms) => when(ms), None => "" }, e.who, e.do, "{e.name} {e.about ?? ""}".trim(), if e.ok { t("done", "انجام شد") } else { t("refused", "نشد") }] })
         Ok(admin(v, t("What was done", "کارهای انجام‌شده"), [El.table(Table { columns: [t("Time", "زمان"), t("Who", "چه کسی"), t("Work", "کار"), t("Site", "سایت"), t("Result", "نتیجه")], rows })]))
     })?
 }
-route GET "/server/{name}" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+fn rooms(name: str) -> El { El.of("nav").all([["", t("Overview", "نما")], ["/files", t("Files", "پرونده‌ها")], ["/data", t("Database", "پایگاه داده")], ["/domain", t("Domains", "دامنه‌ها")], ["/settings", t("Settings", "تنظیمات")]].map(|x| El.of("span").add(El.link("/server/{name}{x[0]}", x[1])).say("   "))) }
+/// The page of one site. `work` gives its parts, or fails with words that the helper said.
+fn room(req: Request, name: str, title: str, work: fn(Visitor, str) -> Result<List<El>, Error>) -> Response fails needs { Db, Clock } {
     guarded(req, |v, who| {
-        let log = helper(Asked { do: "log", name, which: "", who })?
-        if !log.ok { return Ok(trouble(404, t("There is no such site.", "چنین سایتی نیست."))) }
-        let old = helper(Asked { do: "copies", name, which: "", who })?.text.lines().filter(|l| !l.is_empty()).reversed()
-        Ok(admin(v, name, [El.of("h2").say(t("Backups", "پشتیبان‌ها")), El.of("table").all(old.map(|b| El.of("tr").add(El.of("td").set("dir", "ltr").say(match b.to_i64() { Some(ms) => DateTime.from_ms(ms).text(), None => b })).add(El.of("td").add(press(v, "restore", name, b, t("Go back to this", "برگرد به این")))))), El.of("h2").say(t("Log", "گزارش")), El.of("pre").set("dir", "ltr").set("style", "overflow:auto;max-height:30rem;font-size:.85rem").say(log.text)]))
+        let parts = work(v, who) catch e { [El.of("p").class("bad").set("role", "alert").say(e.message)] }
+        Ok(admin(v, "{name}: {title}", [rooms(name)].concat(parts)))
+    })?
+}
+fn told_ok(a: Told) -> Told fails { if a.ok { a } else { fail a.text } }
+fn helper_ok(q: Asked) -> Told fails needs { Tcp } { told_ok(helper(q)?)? }
+fn found(a: Told) -> Found fails { told_ok(a)?.found ?? fail "the helper is older than this panel; run `zurvan panel` again" }
+route GET "/server/{name}" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+    room(req, name, t("Overview", "نما"), |v, who| {
+        let log = told_ok(helper(asked("log", name, who))?)?
+        let old = helper(asked("copies", name, who))?.text.lines().filter(|l| !l.is_empty()).reversed()
+        Ok([El.of("h2").say(t("Backups", "پشتیبان‌ها")), press(v, "backup", name, "", t("Back up now", "همین حالا پشتیبان بگیر")), El.of("table").all(old.map(|b| El.of("tr").add(El.of("td").set("dir", "ltr").say(match b.to_i64() { Some(ms) => when(ms), None => b })).add(El.of("td").add(press(v, "restore", name, b, t("Go back to this", "برگرد به این")))))), El.of("h2").say(t("Log", "گزارش")), El.of("pre").set("dir", "ltr").set("style", "overflow:auto;max-height:30rem;font-size:.85rem").say(log.text)])
+    })?
+}
+
+// ---- files. The helper hands them to a child process that has the rights of this one site and sees only its folder.
+fn at_link(name: str, page: str, path: str) -> str { "/server/{name}/{page}?at={Url.encode(path)}" }
+fn above(path: str) -> str { let p = path.split("/").filter(|x| !x.is_empty()); "/".join(p.slice(0, max(0, p.len() - 1))) }
+fn below(path: str, name: str) -> str { if path.is_empty() { name } else { "{path}/{name}" } }
+fn size_of(n: i64) -> str { if n < 1024 { "{n} B" } else if n < 1048576 { "{(f64(n) / 1024.0).fixed(1)} KB" } else { "{(f64(n) / 1048576.0).fixed(1)} MB" } }
+fn crumbs(name: str, path: str) -> El {
+    var e = El.of("p").set("dir", "ltr").add(El.link("/server/{name}/files", name))
+    var so = ""
+    for p in path.split("/").filter(|x| !x.is_empty()) { so = below(so, p); e = e.say(" / ").add(El.link(at_link(name, "files", so), p)) }
+    e
+}
+fn files_page(v: Visitor, who: str, name: str, path: str, note: str) -> List<El> fails needs { Tcp } {
+    let all = found(helper(Asked { path, ..asked("files", name, who) })?)?.files ?? []
+    let list = all.filter(|f| !(path.is_empty() && ["site.db-wal", "site.db-shm", "site.db-journal"].contains(f.name)))
+    let bin = path == ".trash" || path.starts_with(".trash/")
+    let to = "/server/{name}/files"
+    let rows = list.map(|f| {
+        let p = below(path, f.name)
+        let kept_ = path.is_empty() && f.name.starts_with("site.db")
+        El.of("tr").add(El.of("td").set("dir", "ltr").add(if kept_ { El.text(f.name) } else { El.link(at_link(name, if f.dir { "files" } else { "file" }, p), if f.dir { "{f.name}/" } else { f.name }) }))
+            .add(El.of("td").set("dir", "ltr").say(if f.dir { "" } else { size_of(f.size) })).add(El.of("td").set("dir", "ltr").say(when(f.at)))
+            .add(El.of("td").all(if kept_ { [El.of("small").say(t("in use; see the database", "در حال استفاده؛ بخش پایگاه داده"))] } else if path == ".trash" { [push(v, to, [["do", "back"], ["at", p]], t("Put back", "برگردان")), push(v, to, [["do", "trash"], ["at", p]], t("Delete for good", "برای همیشه پاک کن"))] } else { [push(v, to, [["do", "trash"], ["at", p]], if bin { t("Delete for good", "برای همیشه پاک کن") } else if p == ".trash" { t("Empty the bin", "سطل را خالی کن") } else { t("Into the bin", "به سطل") })] }))
+    })
+    let one = |what: str, label: str, button: str| El.of("form").set("method", "post").set("action", to).all([hidden("csrf", v.token), hidden("do", what), hidden("at", path), El.of("label").say(label).add(El.of("input").set("name", "to").set("required", "").set("dir", "ltr")), El.of("button").say(button)])
+    var parts = [note_(note), crumbs(name, path), El.of("table").all(rows)]
+    if list.is_empty() { parts.push(El.of("p").say(t("This folder is empty.", "این پوشه خالی است."))) }
+    if !bin { parts.append([El.of("h2").say(t("Add", "افزودن")), El.of("form").set("method", "post").set("action", "/server/{name}/upload").set("enctype", "multipart/form-data").all([hidden("csrf", v.token), hidden("at", path), El.of("label").say(t("Files from your computer, 16 MB at most together", "پرونده از کامپیوتر شما، روی هم حداکثر ۱۶ مگابایت")).add(El.of("input").set("type", "file").set("name", "file").set("multiple", "").set("required", "")), El.of("button").say(t("Send", "بفرست"))]), one("folder", t("New folder", "پوشهٔ تازه"), t("Make", "بساز")), one("new", t("New text file", "پروندهٔ متنی تازه"), t("Make", "بساز"))]) }
+    Ok(parts)
+}
+route GET "/server/{name}/files" (req: Request, name: str, at: str?) -> Response fails needs { Db, Clock, Tcp } { room(req, name, t("Files", "پرونده‌ها"), |v, who| files_page(v, who, name, at ?? "", ""))? }
+route POST "/server/{name}/files" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+    room(req, name, t("Files", "پرونده‌ها"), |v, who| {
+        let f = sent(req)?
+        let path = f.get("at") ?? ""
+        let to = f.get("to") ?? ""
+        let ask = |do: str, path: str, to: str| helper_ok(Asked { path, to, ..asked(do, name, who) })
+        let folder = match f.get("do") ?? "" {
+            "folder" => { ask("folder", below(path, to), "")?; path }
+            "new" => {
+                let p = below(path, to)
+                // a new file never takes the place of one that is there
+                let list = found(ask("files", path, "")?)?.files ?? []
+                if to.contains("/") || list.any(|x| x.name == to) { fail t("There is something with this name already.", "چیزی با این نام هست.") }
+                ask("write", p, "")?
+                path
+            }
+            "move" => { ask("move", path, to)?; above(to) }
+            "back" => { let n = path.split("/").last() ?? ""; let i = n.find("-") ?? fail "?"; ask("move", path, n.slice(i + 1, n.len()))?; ".trash" }
+            "trash" => { ask("trash", path, "")?; above(path) }
+            _ => fail t("There is no such work.", "چنین کاری نیست.")
+        }
+        files_page(v, who, name, folder, t("Done.", "انجام شد."))
+    })?
+}
+route POST "/server/{name}/upload" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+    room(req, name, t("Files", "پرونده‌ها"), |v, who| {
+        let s = req.sent()?
+        let _ = own(req, s.values)?
+        let path = s.values.get("at") ?? ""
+        for f in s.files { told_ok(helper_with(Asked { path: below(path, f.name), ..asked("write", name, who) }, f.data)?.told)? }
+        files_page(v, who, name, path, t("Files kept: {s.files.len()}", "پرونده‌های رسیده: {s.files.len()}"))
+    })?
+}
+fn file_page(v: Visitor, who: str, name: str, path: str, note: str) -> List<El> fails needs { Tcp } {
+    let a = helper_with(Asked { path, ..asked("read", name, who) }, Bytes.of(""))?
+    let seen = found(a.told)?.at ?? 0
+    let to = "/server/{name}/files"
+    let text = if a.data.len() > 200000 { None } else { match a.data.text() { Some(x) => if x.contains("\0") { None } else { Some(x) }, None => None } }
+    let edit = match text {
+        // a browser drops one line break at the start of a text field
+        Some(x) => El.of("form").set("method", "post").set("action", "/server/{name}/file").all([hidden("csrf", v.token), hidden("at", path), hidden("seen", "{seen}"), El.of("textarea").set("name", "text").set("aria-label", path).set("dir", "ltr").set("spellcheck", "false").set("style", "min-height:26rem;font-family:monospace;font-size:.9rem").say("\n{x}"), El.of("button").say(t("Save", "ذخیره"))])
+        None => El.of("p").say(t("This is no text, or a very long one; you can download it.", "این متن نیست یا بسیار بلند است؛ می‌توانید بگیریدش."))
+    }
+    Ok([note_(note), crumbs(name, above(path)), El.of("p").set("dir", "ltr").say("{path}  {size_of(a.data.len())}  {when(seen)}"), edit, El.of("p").add(El.link(at_link(name, "get", path), t("Download", "گرفتن پرونده"))),
+        El.of("form").set("method", "post").set("action", to).all([hidden("csrf", v.token), hidden("do", "move"), hidden("at", path), El.of("label").say(t("Name, or another place", "نام یا جای دیگر")).add(El.of("input").set("name", "to").set("value", path).set("required", "").set("dir", "ltr")), El.of("button").say(t("Move", "جابه‌جا کن"))]), push(v, to, [["do", "trash"], ["at", path]], t("Into the bin", "به سطل"))])
+}
+route GET "/server/{name}/file" (req: Request, name: str, at: str?) -> Response fails needs { Db, Clock, Tcp } { room(req, name, t("Files", "پرونده‌ها"), |v, who| file_page(v, who, name, at ?? "", ""))? }
+route POST "/server/{name}/file" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+    room(req, name, t("Files", "پرونده‌ها"), |v, who| {
+        let f = sent(req)?
+        let path = f.get("at") ?? ""
+        let old = helper_with(Asked { path, ..asked("read", name, who) }, Bytes.of(""))?
+        if "{found(old.told)?.at ?? 0}" != (f.get("seen") ?? "") { fail t("Somebody changed this file after you opened it, so nothing was saved. Go back, copy your text and load the page again.", "بعد از باز کردن شما کسی این پرونده را عوض کرده، پس چیزی ذخیره نشد. برگردید، متن خود را بردارید و صفحه را تازه کنید.") }
+        let text = (f.get("text") ?? "").replace("\r\n", "\n")
+        let kept_ = if (old.data.text() ?? "").contains("\r\n") { text.replace("\n", "\r\n") } else { text }
+        told_ok(helper_with(Asked { path, ..asked("write", name, who) }, Bytes.of(kept_))?.told)?
+        file_page(v, who, name, path, t("Saved.", "ذخیره شد."))
+    })?
+}
+route GET "/server/{name}/get" (req: Request, name: str, at: str?) -> Response fails needs { Db, Clock, Tcp } {
+    guarded(req, |_, who| {
+        let path = at ?? ""
+        let a = helper_with(Asked { path, ..asked("read", name, who) }, Bytes.of(""))?
+        if !a.told.ok { return Ok(trouble(404, a.told.text)) }
+        // always as a download: a page out of this folder must not run here
+        var r = Response.data(a.data, "application/octet-stream")
+        r.save_as(path.split("/").last() ?? "file")
+        r.guard([])
+        Ok(r)
+    })?
+}
+
+// ---- the database, only for looking
+fn answer_of(q: Asked) -> Found fails needs { Tcp } { found(helper(q)?)? }
+fn data_page(v: Visitor, who: str, name: str, table: str, skip: i64, sql: str) -> List<El> fails needs { Tcp } {
+    let all = found(helper(asked("tables", name, who))?)?.tables ?? []
+    let to = "/server/{name}/data"
+    var parts = [El.of("p").all(all.map(|x| El.of("span").add(El.link("{to}?table={Url.encode(x.name)}", x.name)).say(" ({x.rows})   "))), El.of("form").set("method", "post").set("action", to).all([hidden("csrf", v.token), El.of("label").say(t("A question in SQL; it can only read", "پرسش به SQL؛ فقط می‌خواند")).add(El.of("textarea").set("name", "sql").set("dir", "ltr").set("style", "min-height:4rem;font-family:monospace").set("required", "").say(sql)), El.of("button").say(t("Ask", "بپرس"))])]
+    if table.is_empty() && sql.is_empty() { return Ok(parts) }
+    match answer_of(Asked { table, sql, skip, ..asked("query", name, who) }) {
+        Ok(f) => {
+            parts.append([El.of("h2").set("dir", "ltr").say(table), El.of("div").set("dir", "ltr").add(El.table(Table { columns: f.columns ?? [], rows: f.rows ?? [] }))])
+            if (f.rows ?? []).is_empty() { parts.push(El.of("p").say(t("No rows.", "ردیفی نیست."))) }
+            if !table.is_empty() { parts.push(El.of("p").add(if skip > 0 { El.link("{to}?table={Url.encode(table)}&skip={max(0, skip - 100)}", t("Before", "قبلی")) } else { El.text("") }).say("   ").add(if f.more ?? false { El.link("{to}?table={Url.encode(table)}&skip={skip + 100}", t("Next", "بعدی")) } else { El.text("") })) } else if f.more ?? false { parts.push(El.of("p").say(t("Only the first 100 rows are shown.", "فقط ۱۰۰ ردیف اول نشان داده شد."))) }
+        }
+        Err(e) => parts.push(El.of("p").class("bad").set("role", "alert").say(e.message))
+    }
+    Ok(parts)
+}
+route GET "/server/{name}/data" (req: Request, name: str, table: str?, skip: str?) -> Response fails needs { Db, Clock, Tcp } { room(req, name, t("Database", "پایگاه داده"), |v, who| data_page(v, who, name, table ?? "", max(0, (skip ?? "0").to_i64() ?? 0), ""))? }
+route POST "/server/{name}/data" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } { room(req, name, t("Database", "پایگاه داده"), |v, who| { let f = sent(req)?; data_page(v, who, name, "", 0, f.get("sql") ?? "") })? }
+
+// ---- domains with https
+fn domain_page(v: Visitor, who: str, name: str, note: str) -> List<El> fails needs { Tcp } {
+    let m = helper(asked("state", "", who))?.data ?? fail "the helper does not answer"
+    let s = m.sites.filter(|s| s.name == name).first() ?? fail t("There is no such site.", "چنین سایتی نیست.")
+    let to = "/server/{name}/domain"
+    let rows = s.domains.map(|d| El.of("tr").add(El.of("td").set("dir", "ltr").add(El.link("https://{d.names.split(" ")[0]}/", d.names))).add(El.of("td").say(if d.until > 0 { t("certificate until {when(d.until)}", "گواهی تا {when(d.until)}") } else if d.note.is_empty() { t("the certificate is on its way", "گواهی در راه است") } else { d.note })).add(El.of("td").add(push(v, to, [["do", "offline"], ["names", d.names.split(" ")[0]]], t("Take it away", "بردار")))))
+    Ok([note_(note), El.of("table").all(rows), El.of("h2").say(t("Give it a domain", "دامنه بدهید")), El.of("p").say(t("First let the domain point to this server. The certificate is made and renewed by itself.", "اول دامنه را به این سرور وصل کنید. گواهی خودکار ساخته و تازه می‌شود.")),
+        El.of("form").set("method", "post").set("action", to).all([hidden("csrf", v.token), hidden("do", "online"), El.of("label").say(t("Domains, with a space between them", "دامنه‌ها، با فاصله از هم")).add(El.of("input").set("name", "names").set("dir", "ltr").set("placeholder", "example.com www.example.com").set("required", "")), El.of("label").add(El.of("input").set("type", "checkbox").set("name", "agree").set("value", "yes").set("required", "")).say(t(" I accept the terms of Let's Encrypt, who gives the certificate ", " شرایط Let's Encrypt، صادرکنندهٔ گواهی، را می‌پذیرم ")).add(El.link("https://letsencrypt.org/repository/", t("(read them)", "(متن شرایط)"))), El.of("button").say(t("Go online", "وصل کن"))])])
+}
+route GET "/server/{name}/domain" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } { room(req, name, t("Domains", "دامنه‌ها"), |v, who| domain_page(v, who, name, ""))? }
+route POST "/server/{name}/domain" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+    room(req, name, t("Domains", "دامنه‌ها"), |v, who| {
+        let f = sent(req)?
+        let what = if f.get("do") == Some("offline") { "offline" } else { "online" }
+        let a = helper(Asked { which: (f.get("names") ?? "").lower(), agree: f.get("agree") == Some("yes"), ..asked(what, name, who) })?
+        domain_page(v, who, name, a.text)
+    })?
+}
+
+// ---- settings: names are shown, values never again
+fn settings_page(v: Visitor, who: str, name: str, note: str) -> List<El> fails needs { Tcp } {
+    let all = told_ok(helper(asked("settings", name, who))?)?.text.lines().filter(|l| !l.is_empty())
+    let to = "/server/{name}/settings"
+    let rows = all.map(|k| El.of("tr").add(El.of("td").set("dir", "ltr").say(k)).add(El.of("td").say("••••••")).add(El.of("td").add(push(v, to, [["do", "unset"], ["key", k]], t("Take it away", "بردار")))))
+    Ok([note_(note), El.of("p").say(t("Keys and other settings that the site reads from its surroundings, for example LEMURA_KEY. What is kept is not shown again. The site starts again after every change.", "کلیدها و تنظیم‌هایی که سایت از محیط خود می‌خواند، مثلاً LEMURA_KEY. مقدار ذخیره‌شده دیگر نشان داده نمی‌شود. بعد از هر تغییر، سایت دوباره راه می‌افتد.")), El.of("table").all(rows),
+        El.of("form").set("method", "post").set("action", to).set("autocomplete", "off").all([hidden("csrf", v.token), hidden("do", "set"), El.of("label").say(t("Name", "نام")).add(El.of("input").set("name", "key").set("dir", "ltr").set("required", "")), El.of("label").say(t("Value", "مقدار")).add(El.of("input").set("name", "value").set("type", "password").set("autocomplete", "new-password").set("dir", "ltr")), El.of("button").say(t("Keep", "نگه دار"))])])
+}
+route GET "/server/{name}/settings" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } { room(req, name, t("Settings", "تنظیمات"), |v, who| settings_page(v, who, name, ""))? }
+route POST "/server/{name}/settings" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+    room(req, name, t("Settings", "تنظیمات"), |v, who| {
+        let f = sent(req)?
+        let a = helper(Asked { which: f.get("key") ?? "", value: f.get("value") ?? "", ..asked(if f.get("do") == Some("unset") { "unset" } else { "set" }, name, who) })?
+        settings_page(v, who, name, a.text)
     })?
 }
 test "the panel asks for the second step, and the helper for every work" needs { Clock, Env, Fs, Http, Ai, Tcp } {
@@ -100,7 +281,7 @@ test "the panel asks for the second step, and the helper for every work" needs {
         users_setup()?
         server_setup()?
         let key = signed_in()?
-        for path in ["/server", "/server/diary", "/server/shop"] { assert ask("GET", path, "ab".repeat(32), "").headers["location"] == "/login" && ask("GET", path, key, "").headers["location"] == "/server/code" }
+        for path in ["/server", "/server/diary", "/server/shop", "/server/shop/files", "/server/shop/file?at=x", "/server/shop/get?at=x", "/server/shop/data", "/server/shop/domain", "/server/shop/settings"] { assert ask("GET", path, "ab".repeat(32), "").headers["location"] == "/login" && ask("GET", path, key, "").headers["location"] == "/server/code" }
         assert post("/server/do", key, ["do": "stop", "name": "shop"]).headers["location"] == "/server/code"
         assert ask("GET", "/server/code", key, "").body.contains("<svg")
         let secret = kept("second-new:1")? ?? fail "no secret"
@@ -109,13 +290,35 @@ test "the panel asks for the second step, and the helper for every work" needs {
         assert post("/server/code", key, ["code": code]).headers["location"] == "/server"
         // the same digits do not open a second session
         assert post("/server/code", key, ["code": code]).status == 200 && !ask("GET", "/server/code", key, "").body.contains("<svg")
-        let state = "\{\"ok\":true,\"text\":\"\",\"data\":\{\"host\":\"box<1>\",\"load\":\"0.1\",\"days\":3,\"cores\":2,\"memory\":2000,\"free\":900,\"disk_free\":9000,\"sites\":[\{\"name\":\"shop\",\"state\":\"active\",\"memory\":28,\"since\":\"\",\"port\":8100,\"backups\":1\}]\}\}\n"
+        let state = "\{\"ok\":true,\"text\":\"\",\"data\":\{\"host\":\"box<1>\",\"load\":\"0.1\",\"days\":3,\"cores\":2,\"memory\":2000,\"free\":900,\"disk_free\":9000,\"sites\":[\{\"name\":\"shop\",\"state\":\"active\",\"memory\":28,\"since\":\"\",\"port\":8100,\"backups\":1,\"domains\":[\{\"names\":\"a.ir www.a.ir\",\"until\":0,\"note\":\"<no>\"\}]\}]\}\}\n"
         let heard = channel(9)
         provide Tcp { open: |h, _, _| { assert h == "unix:/run/zurvan/helper.sock"; 1 }, secure: |_, _| {}, send: |_, b| { let _ = heard.send(b.text() ?? ""); }, receive: |_, _| Bytes.of(state), close: |_| {} } {
             let r = ask("GET", "/server", key, "")
             assert r.status == 200 && r.body.contains("box&lt;1&gt;") && r.body.contains("127.0.0.1:8100") && (heard.receive() ?? "").contains("\"do\":\"state\"")
             assert post("/server/do", key, ["do": "reboot", "name": "shop"]).status == 400
-            assert post("/server/do", key, ["do": "stop", "name": "shop"]).status == 200 && heard.receive() == Some("\{\"do\":\"stop\",\"name\":\"shop\",\"which\":\"\",\"who\":\"a@b.ir\"\}\n")
+            assert post("/server/do", key, ["do": "stop", "name": "shop"]).status == 200
+            let line = heard.receive() ?? ""
+            assert line.contains("\"do\":\"stop\",\"name\":\"shop\"") && line.contains("\"who\":\"a@b.ir\"") && line.ends_with("\"bytes\":0\}\n")
+            let _ = heard.receive()
+            let d = ask("GET", "/server/shop/domain", key, "").body
+            assert d.contains("a.ir www.a.ir") && d.contains("&lt;no&gt;") && !d.contains("<no>")
+        }
+        // the files of a site, with a helper that only plays
+        let asked_ = channel(99)
+        let reply = |q: str| if q.contains("\"do\":\"files\"") { "\{\"ok\":true,\"text\":\"\",\"bytes\":0,\"found\":\{\"files\":[\{\"name\":\"<a>.txt\",\"dir\":false,\"size\":3,\"at\":5,\"link\":false\}]\}\}\n" } else if q.contains("\"do\":\"read\"") { "\{\"ok\":true,\"text\":\"\",\"bytes\":3,\"found\":\{\"at\":5\}\}\na<b" } else { "\{\"ok\":false,\"text\":\"no <luck>\",\"bytes\":0\}\n" }
+        let last = channel(99)
+        provide Tcp { open: |_, _, _| 1, secure: |_, _| {}, send: |_, b| { let q = b.text() ?? ""; let _ = asked_.send(q); if q.contains("\"do\"") { let _ = last.send(reply(q)); } }, receive: |_, _| Bytes.of(last.receive() ?? ""), close: |_| {} } {
+            let l = ask("GET", "/server/shop/files?at=pic", key, "")
+            assert l.status == 200 && l.body.contains("&lt;a&gt;.txt") && !l.body.contains("<a>.txt") && (asked_.receive() ?? "").contains("\"path\":\"pic\"")
+            let one = ask("GET", "/server/shop/file?at=x.txt", key, "").body
+            assert one.contains("a&lt;b") && one.contains("name=\"seen\" value=\"5\"")
+            let got = ask("GET", "/server/shop/get?at=pic/x.html", key, "")
+            assert got.bytes() == Bytes.of("a<b") && got.headers["content-type"] == "application/octet-stream" && got.headers["content-disposition"].contains("x.html")
+            // somebody else was faster: nothing is written
+            assert post("/server/shop/file", key, ["at": "x.txt", "seen": "4", "text": "new"]).body.contains(t("nothing was saved", "چیزی ذخیره نشد"))
+            assert post("/server/shop/settings", key, ["do": "set", "key": "A", "value": "b"]).body.contains("no &lt;luck&gt;")
+            // without the mark of the form nothing happens
+            assert !ask("POST", "/server/shop/files", key, "do=trash&at=x").body.contains(t("Done.", "انجام شد."))
         }
     }
 }

@@ -329,3 +329,19 @@ test "long loops over numbers, whatever their length" (n: i64 in 0..70, from: i6
     let q = mix_slow_(a, b, x, from)
     for i in 0..n { assert p[i] == q[i] || p[i].is_nan() && q[i].is_nan() }
 }
+
+struct Base { a: i64, b: str, c: List<i64> }
+fn a_base(log: Channel<str>) -> Base { let _ = log.send("once"); Base { a: 1, b: "x", c: [1, 2] } }
+fn may_base(good: bool) -> Base fails { if good { Base { a: 0, b: "may", c: [] } } else { fail "no base" } }
+fn with_base(good: bool) -> Base fails { Base { a: 5, ..may_base(good)? } }
+test "any value may stand after the two dots, and it is asked once" {
+    let log = channel(9)
+    let p = Base { b: "y{1 + 1}", ..a_base(log) }
+    log.close()
+    assert p == Base { a: 1, b: "y2", c: [1, 2] } && log.receive() == Some("once") && log.receive() == None
+    var all: List<Base> = []
+    for i in 0..3 { all.push(Base { a: i, ..Base { a: 9, b: "z{i}", ..p } }) }
+    assert all.map(|x| "{x.a}{x.b}{x.c.len()}") == ["0z02", "1z12", "2z22"]
+    assert Base { a: 3, ..all[1] }.b == "z1"
+    assert (with_base(true)?).a == 5 && (match with_base(false) { Ok(_) => "", Err(e) => e.message }) == "no base"
+}

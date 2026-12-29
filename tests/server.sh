@@ -1,6 +1,6 @@
 #!/bin/bash
 # Services on a real Linux with systemd, as root, on a computer that may be thrown away: server.sh ZURVAN
-set -u; Z=$(realpath "$1"); D=$(mktemp -d); cd "$D"; n=0; ok() { n=$((n+1)); if ! eval "$2"; then echo "FAILED $1"; journalctl -n 30 --no-pager -o cat; exit 1; fi; }
+set -u; HERE=$(cd "$(dirname "$0")" && pwd); Z=$(realpath "$1"); D=$(mktemp -d); cd "$D"; n=0; ok() { n=$((n+1)); if ! eval "$2"; then echo "FAILED $1"; journalctl -n 30 --no-pager -o cat; exit 1; fi; }
 install -m 755 "$Z" /usr/local/bin/zurvan; Z=/usr/local/bin/zurvan; $Z new shop --with blog,shop >/dev/null
 ok "a site as a service" '$Z service add shop --port 8100 | grep -q "runs on http://127.0.0.1:8100"'
 ok "it answers" 'curl -sf http://127.0.0.1:8100/shop >/dev/null'; ok "it has no rights" '[ "$(grep CapEff /proc/$(systemctl show -p MainPID --value zurvan-app-shop)/status | cut -f2)" = 0000000000000000 ]'
@@ -17,5 +17,6 @@ import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect('/run/zurvan/helpe
 PY
 }
 ok "the helper knows its sites" 'ask "{\"do\":\"state\"}" | grep -q "\"name\":\"shop\""'; ok "and nothing else" 'ask "{\"do\":\"stop\",\"name\":\"ssh\"}" | grep -q "\"ok\":false"'; ok "it wrote that down" 'grep -q "\"name\":\"ssh\"" /var/log/zurvan-helper.log'
+ok "files, database, domains and settings in the panel, and no way out of a site's folder" 'python3 "$HERE/panel.py" $Z shop'
 ok "the panel goes" '$Z panel remove >/dev/null && ! systemctl is-active zurvan-helper >/dev/null'; ok "the site goes, its data stays" '$Z service remove shop >/dev/null && [ -f /var/lib/private/zurvan/shop/site.db ]'
 echo "$n checks of the server passed"

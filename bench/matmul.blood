@@ -12,5 +12,5 @@ pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
     for _r in 0..4u64 { b = times(a, b, n); for i in 0..n * n { b[i] = b[i] / 1000.0 } }
     let sum = 0.0
     for x in b { sum += x }
-    let line = std.text.fmt_f64_fixed(sum, 6); let _ = std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))?
+    let line = std.text.fmt_f64_fixed(sum, 6); std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))?
 }

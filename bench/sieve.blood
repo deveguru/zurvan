@@ -5,5 +5,5 @@ pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
     for _i in 0..=n { s.push(true) }
     let count = 0u64
     for i in 2..=n { if s[i] { count += 1; let j = i * i; while j <= n { s[j] = false; j += i } } }
-    let _ = std.sys.Stdio.write_out(std.bytes.of_str("$count\n"))?
+    std.sys.Stdio.write_out(std.bytes.of_str("$count\n"))?
 }

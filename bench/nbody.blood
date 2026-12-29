@@ -27,5 +27,5 @@ pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
     for _r in 0..500000u64 { step(mut l, 0.001) }
     let e = 0.0
     for b in l { e += b.m * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) / 2.0 }
-    let line = std.text.fmt_f64_fixed(e, 9); let _ = std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))?
+    let line = std.text.fmt_f64_fixed(e, 9); std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))?
 }

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 /// Every pass can be switched off by name, `ZURVAN_WITHOUT=inline,values`, so that a wrong answer shows which one is to blame.
 /// A register that no value has.
 pub const NONE: u32 = u32::MAX;
-pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch", "short", "less"];
+pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch", "short", "less", "lists"];
 pub fn without(n: &str) -> bool { static W: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| std::env::var("ZURVAN_WITHOUT").unwrap_or_default().split(',').map(String::from).collect()); W.iter().any(|x| x == n || x == "all") }
 
 type Blocks = Vec<Vec<I>>;
@@ -64,9 +64,9 @@ pub fn tidy(b: &mut Blocks) {
 
 // ---- whole programs
 /// What the passes know about the rest of the program.
-struct World { elem: Vec<u8>, is_ref: Vec<bool>, get: u16, changes: Vec<bool>, keeps: Vec<bool>, calm: Vec<bool>, reads: Vec<bool>, fresh: Vec<bool>, moved: Vec<u64> }
+struct World { elem: Vec<u8>, is_ref: Vec<bool>, get: u16, fill: u16, changes: Vec<bool>, keeps: Vec<bool>, calm: Vec<bool>, reads: Vec<bool>, fresh: Vec<bool>, moved: Vec<u64> }
 /// Built-in functions that change an argument in place; a test compares this list with the declarations of the library.
-pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert", "List.remove", "List.clear", "List.sort", "List.append", "List.reserve", "List.reverse", "Map.remove", "%map_set", "%map_raw"];
+pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert", "List.remove", "List.clear", "List.sort", "List.append", "List.reserve", "List.reverse", "Map.remove", "%map_set", "%map_raw", "%fill"];
 /// Built-in functions that keep an argument, so that it may have another owner afterwards.
 const KEEPS: &[&str] = &["%list", "%map", "%map_set", "%map_raw", "%provide", "List.insert", "List.filled"];
 /// Built-in functions that only calculate: they never give a value another owner.
@@ -78,7 +78,7 @@ const FRESH: &[&str] = &["%list", "%map", "%concat", "List.concat", "List.slice"
 
 pub fn optimize(p: &mut IProg) {
     let set = |l: &[&str]| rt::TABLE.iter().map(|x| l.contains(&x.0)).collect();
-    let w = World { elem: p.types.iter().map(|t| t.elem()).collect(), is_ref: p.types.iter().map(|t| t.is_ref()).collect(), get: rt::id("List.get"), changes: set(CHANGES), keeps: set(KEEPS), calm: set(CALM), reads: set(READS), fresh: set(FRESH), moved: p.fns.iter().map(|f| f.moved).collect() };
+    let w = World { elem: p.types.iter().map(|t| t.elem()).collect(), is_ref: p.types.iter().map(|t| t.is_ref()).collect(), get: rt::id("List.get"), fill: rt::id("%fill"), changes: set(CHANGES), keeps: set(KEEPS), calm: set(CALM), reads: set(READS), fresh: set(FRESH), moved: p.fns.iter().map(|f| f.moved).collect() };
     // functions that are called come before those that call them
     let n = p.fns.len(); let mut called = vec![0u32; n]; for i in p.fns.iter().flat_map(|f| &f.blocks).flatten() { if let I::Call(_, f, _) = i { called[*f as usize] += 1 } else if let I::New(_, t, _, _) = i { if p.fns.get(*t as usize).is_some_and(|f| f.closure) { called[*t as usize] += 1 } } }
     let mut order = vec![]; let mut state = vec![false; n]; let mut st: Vec<(u32, bool)> = vec![];
@@ -100,7 +100,7 @@ fn function(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], w: &
         if !without("thread") { turn(f); for _ in 0..3 { if !thread(f) { break } put = true } }
         if without("values") { break }
         // when nothing is left to put in place, one last time with the loops in their final form
-        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if !without("short") { short(f) } if !without("uniq") { own(f) } break }
+        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if !without("short") { short(f) } if !without("uniq") { own(f) } if !without("lists") { fill(f, w); lists(f, w) } break }
     }
 }
 /// Built-in things that are better as several small steps.
@@ -179,6 +179,50 @@ fn own(f: &mut IFn) {
         if let (I::Uniq(d, x, s), I::St(p, i, v, 0)) = (&c[k], &c[k + 1]) { if d == v && d != p && d != i {
             let same = c[..k].iter().rev().take_while(|j| !matches!(j, I::St(..) | I::Own(..) | I::Rt(..) | I::Call(..) | I::CallV(..) | I::Push(..) | I::Poll | I::Pack(_)) && j.def() != Some(*p) && j.def() != Some(*i)).find(|j| j.def() == Some(*x)).is_some_and(|j| matches!(j, I::Ld(_, q, n, 0) if q == p && n == i));
             if same { let o = I::Own(*d, *x, *p, *i, *s); c[k] = o; c.remove(k + 1); } } } k += 1 } }
+}
+/// A loop that only adds the same number to a list does all turns but the last one at once.
+fn fill(f: &mut IFn, w: &World) {
+    let s = Shape::new(&f.blocks); let konst = numbers(f);
+    for l in &s.loops {
+        let h = l.head as usize; let (mut push, mut step, mut on) = (None, None, None); let [t] = l.latch[..] else { continue }; let t = t as usize; if l.body.iter().filter(|b| **b).count() != 1 + (t != h) as usize { continue }
+        let I::Br(c, y, _) = *f.blocks[h].last().unwrap() else { continue }; let mut good = true;
+        for i in &f.blocks[h] { match i { I::Poll => {} I::Bits(BO::Step, IK::I64, d, i, o) if konst.get(o) == Some(&1) && step.is_none() => step = Some((*d, *i)), I::Push(l, v, _) if push.is_none() => push = Some((*l, *v)), I::Cmp(Op::Lt, NK::I(IK::I64), d, a, n) if *d == c && step.is_some_and(|s| s.0 == *a) => on = Some(*n), I::Br(..) => {} _ => good = false } }
+        let (Some((l, v)), Some((d, i)), Some(n)) = (push, step, on) else { continue }; if !good || y as usize != t || t == h || [l, v, n].iter().any(|x| *x == d || *x == i) || !matches!(f.blocks[t][..], [I::Mov(a, b), I::Jmp(_)] if a == i && b == d) { continue }
+        for p in s.preds[h].iter().filter(|p| **p as usize != t) { let c = &mut f.blocks[*p as usize]; if !matches!(c.last(), Some(I::Jmp(_))) { continue } let at = c.len() - 1; c.insert(at, I::Rt(i, w.fill, vec![l, v, i, n], 0)) }
+    }
+}
+/// Registers that hold one number all the time.
+fn numbers(f: &IFn) -> HashMap<V, i64> { let mut sets: HashMap<V, u32> = (0..f.params).map(|p| (p, 1)).collect(); let mut k = HashMap::new(); for i in f.blocks.iter().flatten() { if let Some(d) = i.def() { *sets.entry(d).or_default() += 1 } if let I::Const(d, v) = i { k.insert(*d, *v); } } k.retain(|d, _| sets[d] == 1); k }
+/// A loop that adds to a list keeps in registers where the list is, how many elements it has and how many fit. That is written
+/// back when the loop ends, or when the list has to move. Nobody else may look at the list meanwhile.
+fn lists(f: &mut IFn, w: &World) {
+    let mut tried: HashSet<(u32, V)> = HashSet::new();
+    'again: for _ in 0..12 {
+        let s = Shape::new(&f.blocks); let mut up: Vec<V> = (0..f.regs).collect(); fn top(up: &[V], mut v: V) -> V { while up[v as usize] != v { v = up[v as usize] } v }
+        // other names of the same list, and lists that something else holds too
+        for i in f.blocks.iter().flatten() { if let I::Mov(d, x) | I::Uniq(d, x, _) | I::Own(d, x, ..) = i { let (a, b) = (top(&up, *d), top(&up, *x)); up[a as usize] = b } }
+        let mut held = vec![false; f.regs as usize]; for i in f.blocks.iter().flatten() { let mut h = |v: &V| held[top(&up, *v) as usize] = true; match i { I::New(_, _, _, a) => a.iter().for_each(h), I::Put(_, _, v) | I::St(_, _, v, 0) | I::Push(_, v, 0) => h(v), I::Get(d, ..) | I::Ld(d, _, _, 0) => h(d), I::Rt(d, g, a, _) => { let g = *g as usize; if !w.calm[g] && !w.reads[g] { a[if w.changes[g] && !w.keeps[g] { 1 } else { 0 }..].iter().for_each(&mut h) } if !w.fresh[g] { h(d) } } I::Call(d, _, a) | I::CallV(d, _, a) => { a.iter().for_each(&mut h); h(d) } _ => {} } }
+        let mut ls: Vec<&Loop> = s.loops.iter().collect(); ls.sort_by_key(|l| s.depth[l.head as usize]);
+        for l in ls {
+            let inside: Vec<usize> = (0..f.blocks.len()).filter(|b| l.body[*b]).collect(); let pushed: Vec<V> = { let mut v: Vec<V> = inside.iter().flat_map(|b| &f.blocks[*b]).filter_map(|i| if let I::Push(l, ..) = i { Some(*l) } else { None }).collect(); v.sort_unstable(); v.dedup(); v };
+            if f.blocks.len() > 400 || pushed.len() > 3 { continue }
+            for x in pushed {
+                if !tried.insert((l.head, x)) { continue } let me = top(&up, x); let body = || inside.iter().flat_map(|b| &f.blocks[*b]);
+                let open = held[me as usize]; let mut good = !body().any(|i| i.def().is_some_and(|d| top(&up, d) == me)); let mut n = 0;
+                for i in body() { if let I::Push(l, v, _) = i { n += 1; good &= *v != x && (*l == x || top(&up, *l) != me); if *l == x { continue } } i.uses(|u| good &= top(&up, u) != me); if open { good &= !matches!(i, I::Call(..) | I::CallV(..) | I::Rt(..) | I::Len(..) | I::Ptr(..) | I::Drop(..) | I::Uniq(..) | I::Own(..) | I::Push(..) if !matches!(i, I::Push(l, ..) if *l == x)) } }
+                let pres: Vec<u32> = s.preds[l.head as usize].iter().copied().filter(|p| !l.latch.contains(p)).collect(); if !good || n > 4 || pres.is_empty() || pres.iter().any(|p| f.blocks[*p as usize].iter().any(|i| matches!(i, I::Rt(_, g, a, _) if *g == w.fill && a[0] == x))) || pres.iter().any(|p| !matches!(f.blocks[*p as usize].last(), Some(I::Jmp(_)))) { continue }
+                let (len, cap, ptr, one, c) = (f.regs, f.regs + 1, f.regs + 2, f.regs + 3, f.regs + 4); f.regs += 5; let look = [I::Len(len, x), I::Cap(cap, x), I::Ptr(ptr, x)];
+                for p in pres { let b = &mut f.blocks[p as usize]; let j = b.pop().unwrap(); b.extend(look.iter().cloned()); b.push(j) } f.blocks[0].insert(0, I::Const(one, 1));
+                for b in &inside { for t in next(&f.blocks[*b]) { if !l.body[t as usize] { let n = f.blocks.len() as u32; f.blocks.push(vec![I::SetLen(x, len), I::Jmp(t)]); f.blocks[*b].last_mut().unwrap().retarget(|r| if *r == t { *r = n }) } } }
+                for b in inside { let mut at = b; while let Some(k) = f.blocks[at].iter().position(|i| matches!(i, I::Push(l, ..) if *l == x)) {
+                    let rest = f.blocks[at].split_off(k + 1); let Some(I::Push(_, v, e)) = f.blocks[at].pop() else { unreachable!() }; let q = f.blocks.len() as u32; f.blocks[at].extend([I::Cmp(Op::Ge, NK::I(IK::U64), c, len, cap), I::Br(c, q, q + 1)]);
+                    let mut slow = vec![I::SetLen(x, len), I::Push(x, v, e)]; slow.extend(look.iter().cloned()); slow.push(I::Jmp(q + 2)); f.blocks.push(slow); f.blocks.push(vec![I::St(ptr, len, v, e), I::Bits(BO::Step, IK::I64, len, len, one), I::Jmp(q + 2)]); f.blocks.push(rest); at = q as usize + 2;
+                } }
+                tidy(&mut f.blocks); continue 'again
+            }
+        }
+        return
+    }
 }
 /// A block that decides something which one of the ways to it already knows is copied for that way, without the decision.
 fn thread(f: &mut IFn) -> bool {
@@ -523,7 +567,7 @@ fn idle(i: &I) -> bool { match i { I::Const(..) | I::Str(..) | I::Mov(..) | I::C
     use super::*;
     /// The optimizer must know every built-in function that changes something in place, or it would trust old values.
     #[test] fn the_list_of_changing_functions_is_complete() {
-        let mut n = 0; for (_, src) in crate::run::LIBS { for l in src.lines() { let Some(r) = l.strip_prefix("extern fn ") else { continue }; let name = &r[..r.find(['<', '(']).unwrap()]; let head = &r[r.find('(').unwrap()..]; if head.contains("mut ") { assert!(CHANGES.contains(&name), "{name} takes something `mut`"); n += 1 } } } assert_eq!(n + 2, CHANGES.len());
+        let mut n = 0; for (_, src) in crate::run::LIBS { for l in src.lines() { let Some(r) = l.strip_prefix("extern fn ") else { continue }; let name = &r[..r.find(['<', '(']).unwrap()]; let head = &r[r.find('(').unwrap()..]; if head.contains("mut ") { assert!(CHANGES.contains(&name), "{name} takes something `mut`"); n += 1 } } } assert_eq!(n + 3, CHANGES.len());
         // a page must know every name, or the compiler inside it stops
         let page = include_str!("web.rs"); let far = [crate::svc::TABLE, crate::net::TABLE, crate::live::TABLE, crate::task::TABLE, crate::os::TABLE, crate::page::TABLE].concat(); for t in far { assert!(rt::AWAY.contains(&t.0) || page.contains(&format!("(\"{}\",", t.0)), "{} is missing in rt::AWAY", t.0) }
         for l in [CHANGES, KEEPS, CALM, READS, FRESH] { for x in l { /* `Push` is an instruction of its own */ assert!(*x == "List.push" || rt::TABLE.iter().any(|t| t.0 == *x), "there is no {x}"); assert!(CHANGES.contains(x) as u8 + READS.contains(x) as u8 <= 1) } }

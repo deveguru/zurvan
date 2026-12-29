@@ -33,7 +33,7 @@ pub(crate) fn hash_of(k: Key, seed: (u64, u64), sip: bool) -> u32 {
     };
     (r >> 32) as u32 ^ r as u32
 }
-fn same(k: Key, have: u64) -> bool { match k { Key::I(n) => n == have, Key::S(s) => raw(have) == s } }
+#[inline(always)] fn same(k: Key, have: u64) -> bool { match k { Key::I(n) => n == have, Key::S(s) => alike(raw(have), s) } }
 
 /// A slot holds the hash above and the position plus one below; 0 is free.
 unsafe fn seek(t: &Tab, k: Key, h: u32) -> Option<(usize, usize)> { unsafe { let mut s = (h & t.mask) as usize; loop { let x = *t.slots.add(s); if x == FREE { return None } if (x >> 32) as u32 == h { let i = x as u32 as usize - 1; if same(k, (*t.pairs.add(i))[0]) { return Some((s, i)) } } s = (s + 1) & t.mask as usize } } }

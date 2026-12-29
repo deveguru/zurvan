@@ -3,7 +3,7 @@
 use crate::{host, ir::*, wait::*};
 use std::sync::{Arc, atomic::{AtomicU64, AtomicU8, Ordering::SeqCst}};
 use std::{io::Write as _, mem::offset_of};
-pub use zurvan_core::{Heap, IK, Key, P, ascii, at, data, dup, elems, fields, heap, here, items, key, len, map_len, pairs, peek, poke, raw, set_at, tag, text};
+pub use zurvan_core::{Heap, IK, Key, P, room, set_len, ascii, at, data, dup, elems, fields, heap, here, items, key, len, map_len, pairs, peek, poke, raw, set_at, tag, text};
 use zurvan_core::Page;
 #[path = "rt/base.rs"] pub mod base;
 

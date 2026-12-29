@@ -10,6 +10,7 @@
 %map_at
 %map_raw
 %map_set
+%fill
 %assert
 %eq
 %frem

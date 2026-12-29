@@ -62,4 +62,20 @@ impl View<'_> {
     pub fn order(&self, a: u64, b: u64, t: u32) -> Ordering { match &self.types[t as usize] { RT::Str => text(a).cmp(text(b)), RT::F64 => f64::from_bits(a).total_cmp(&f64::from_bits(b)), RT::Int(k) => k.wide(a as i64).cmp(&k.wide(b as i64)), _ => a.cmp(&b) } }
 }
 /// Whole numbers as text without the general formatting machinery.
-pub fn digits(s: &mut String, v: i64) { let mut b = [0u8; 20]; let mut i = 20; let mut n = v.unsigned_abs(); loop { i -= 1; b[i] = b'0' + (n % 10) as u8; n /= 10; if n == 0 { break } } if v < 0 { s.push('-') } s.push_str(str::from_utf8(&b[i..]).unwrap()) }
+pub fn digits(s: &mut String, v: i64) { let mut b = [0u8; 20]; let n = v.unsigned_abs(); let w = wide(n); unsafe { put_digits(b.as_mut_ptr().add(w), n) } if v < 0 { s.push('-') } s.push_str(str::from_utf8(&b[..w]).unwrap()) }
+
+const PAIRS: &[u8; 200] = b"00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+/// How many digits a number has.
+#[inline(always)] fn wide(n: u64) -> usize { const TEN: [u64; 20] = { let mut t = [0; 20]; let mut i = 1; let mut p = 1u64; while i < 20 { p *= 10; t[i] = p; i += 1 } t }; let g = ((64 - (n | 1).leading_zeros()) * 1233 >> 12) as usize; g + (n >= TEN[g]) as usize + (n == 0 && g > 0) as usize }
+/// Writes the digits of a number so that they end before `end`.
+#[inline(always)] unsafe fn put_digits(mut end: *mut u8, mut n: u64) { unsafe { while n >= 100 { let r = (n % 100) as usize; n /= 100; end = end.sub(2); core::ptr::copy_nonoverlapping(PAIRS.as_ptr().add(2 * r), end, 2) } if n >= 10 { core::ptr::copy_nonoverlapping(PAIRS.as_ptr().add(2 * n as usize), end.sub(2), 2) } else { *end.sub(1) = b'0' + n as u8 } } }
+impl Heap {
+    /// Text from pieces (value and type one after the other) when all of them are texts and whole numbers: straight into its place.
+    pub fn join(&mut self, types: &[RT], a: &[u64]) -> Option<u64> {
+        let one = |p: &[u64]| -> Option<(u64, bool, bool)> { Some(match &types[p[1] as usize] { RT::Str => (p[0], false, true), RT::Int(IK::U64) => (p[0], false, false), RT::Int(_) => ((p[0] as i64).unsigned_abs(), (p[0] as i64) < 0, false), _ => return None }) };
+        let mut n = 0; for p in a.chunks_exact(2) { let (v, minus, s) = one(p)?; n += if s { len(v) } else { wide(v) + minus as usize } }
+        let (v, mut to) = self.room_for_text(n)?;
+        for p in a.chunks_exact(2) { let (x, minus, s) = one(p)?; unsafe { if s { let b = raw(x); short_copy(b.as_ptr(), to, b.len()); to = to.add(b.len()) } else { if minus { *to = b'-'; to = to.add(1) } to = to.add(wide(x)); put_digits(to, x) } } }
+        Some(v)
+    }
+}

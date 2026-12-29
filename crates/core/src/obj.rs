@@ -42,6 +42,9 @@ pub fn items<'a>(v: u64) -> &'a [u64] { assert!(obj(v).sub == ek::W8); let x = b
 /// Element `i`, which must exist.
 #[inline] pub fn at(v: u64, i: usize) -> u64 { debug_assert!(i < len(v)); unsafe { load(buf(v).ptr, i, obj(v).sub) } }
 #[inline] pub fn set_at(v: u64, i: usize, x: u64) { debug_assert!(i < len(v)); unsafe { store(buf(v).ptr, i, obj(v).sub, x) } }
+/// How many elements fit into a list, and changing how many it has.
+pub fn room(v: u64) -> u64 { buf(v).cap }
+pub fn set_len(v: u64, n: u64) { buf(v).len = n }
 /// Where the elements of a list are; they move when the list grows.
 pub fn data(v: u64) -> u64 { buf(v).ptr as u64 }
 /// Reads and writes element `i` behind such an address.
@@ -54,6 +57,17 @@ pub fn text<'a>(v: u64) -> &'a str { unsafe { str::from_utf8_unchecked(raw(v)) }
 /// All letters are one byte, so positions need no counting. The answer is remembered in the text.
 pub fn ascii(v: u64) -> bool { let x = obj(v); if x.sub == 0 { let s = 2 - raw(v).is_ascii() as u8; if x.rc < 0 { return s == 1 } x.sub = s } x.sub == 1 }
 
+/// Copies a few bytes without a call.
+#[inline(always)] pub(crate) unsafe fn short_copy(s: *const u8, d: *mut u8, n: usize) {
+    unsafe { macro_rules! ends { ($t:ty) => { { let (a, b) = ((s as *const $t).read_unaligned(), (s.add(n - size_of::<$t>()) as *const $t).read_unaligned()); (d as *mut $t).write_unaligned(a); (d.add(n - size_of::<$t>()) as *mut $t).write_unaligned(b) } } }
+        if n > 16 { core::ptr::copy_nonoverlapping(s, d, n) } else if n >= 8 { ends!(u64) } else if n >= 4 { ends!(u32) } else if n >= 2 { ends!(u16) } else if n == 1 { *d = *s } }
+}
+/// The same bytes; short ones are compared without a call.
+#[inline(always)] pub(crate) fn alike(a: &[u8], b: &[u8]) -> bool {
+    let n = a.len(); if n != b.len() { return false } let (x, y) = (a.as_ptr(), b.as_ptr());
+    unsafe { macro_rules! ends { ($t:ty) => { { let k = n - size_of::<$t>(); (x as *const $t).read_unaligned() == (y as *const $t).read_unaligned() && (x.add(k) as *const $t).read_unaligned() == (y.add(k) as *const $t).read_unaligned() } } }
+        if n > 16 { a == b } else if n >= 8 { ends!(u64) } else if n >= 4 { ends!(u32) } else if n >= 2 { ends!(u16) } else { n == 0 || *x == *y } }
+}
 /// Whether freeing it can free something else.
 pub(crate) fn has_kids(v: u64) -> bool { let x = obj(v); match x.kind { REC => x.mask != 0 || x.n > 32, STR => false, MAP => x.flag != 0 || x.sub != 0, _ => x.flag != 0 } }
 pub(crate) fn each_kid(v: u64, mut f: impl FnMut(u64)) {
@@ -87,6 +101,8 @@ impl Heap {
         x.ptr = if have == 0 { self.alloc(size) } else { unsafe { self.resize(x.ptr, have, size) } }; x.cap = (size / w) as u64
     }
     #[inline] pub fn push(&mut self, v: u64, y: u64) { let x = buf(v); if x.len == x.cap { self.reserve(v, x.len as usize + 1) } unsafe { store(x.ptr, x.len as usize, obj(v).sub, y) } x.len += 1 }
+    /// Adds the same element, a number, `n` times.
+    pub fn fill(&mut self, v: u64, y: u64, n: usize) { let x = buf(v); let m = x.len as usize; self.reserve(v, m + n); let e = obj(v).sub; unsafe { match width(e) { 1 => core::ptr::write_bytes(x.ptr.add(m), y as u8, n), 8 => core::slice::from_raw_parts_mut((x.ptr as *mut u64).add(m), n).fill(y), _ => for i in m..m + n { store(x.ptr, i, e, y) } } } x.len = (m + n) as u64 }
     pub fn pop(&mut self, v: u64) -> Option<u64> { let x = buf(v); if x.len == 0 { return None } let y = at(v, x.len as usize - 1); x.len -= 1; Some(y) }
     pub fn insert(&mut self, v: u64, i: usize, y: u64) { let x = buf(v); let n = x.len as usize; assert!(i <= n); self.reserve_one(v); let w = width(obj(v).sub); unsafe { let p = x.ptr.add(i * w); core::ptr::copy(p, p.add(w), (n - i) * w); store(x.ptr, i, obj(v).sub, y) } x.len += 1 }
     fn reserve_one(&mut self, v: u64) { let x = buf(v); if x.len == x.cap { self.reserve(v, x.len as usize + 1) } }
@@ -100,6 +116,8 @@ impl Heap {
     pub fn reverse(&mut self, v: u64) { let n = len(v); for i in 0..n / 2 { let (a, b) = (at(v, i), at(v, n - 1 - i)); set_at(v, i, b); set_at(v, n - 1 - i, a) } }
 
     // ---- texts
+    /// A new text of `n` bytes that lives behind its own object, and where its bytes go; nothing when it is too long for that.
+    #[inline(always)] pub(crate) fn room_for_text(&mut self, n: usize) -> Option<(u64, *mut u8)> { if TEXT + n > SMALL { return None } let v = self.head(TEXT + n, STR, 0, 0); let x = buf(v); let to = (v as *mut u8).wrapping_add(TEXT); x.ptr = to; x.len = n as u64; x.cap = 0; Some((v, to)) }
     pub fn str(&mut self, s: &str) -> u64 { self.bytes(s.as_bytes()) }
     /// Text, or the inside of a `Bytes`; only `Bytes` may hold something that is not text.
     pub fn bytes(&mut self, s: &[u8]) -> u64 {

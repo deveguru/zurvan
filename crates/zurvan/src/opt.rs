@@ -427,13 +427,15 @@ impl<'a> Ssa<'a> {
             let exits: Vec<u32> = (0..self.b.len() as u32).filter(|b| l.body[*b as usize] && next(&self.b[*b as usize]).iter().any(|t| !l.body[*t as usize])).collect(); let body: Vec<usize> = (0..self.b.len()).filter(|b| l.body[*b]).collect(); let body_set = l.body.clone(); let head = l.head as usize; let mut up = vec![];
             for b in body {
                 // runs in the first turn whatever happens
-                let always = exits.iter().all(|e| self.s.dom(b as u32, *e)) && l.latch.iter().all(|e| self.s.dom(b as u32, *e)); let mut quiet = b == head;
+                let always = exits.iter().all(|e| self.s.dom(b as u32, *e)) && l.latch.iter().all(|e| self.s.dom(b as u32, *e)); let mut quiet = b == head; let mut calm = quiet;
                 let c = std::mem::take(&mut self.b[b]); let mut keep = vec![];
                 for i in c {
                     let mut fixed = true; i.uses(|u| fixed &= !body_set[at[u as usize] as usize] || self.konst_def(u));
                     let free = |k: usize| kill >> k & 1 == 0;
-                    let go = fixed && match &i { I::Str(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Neg(NK::F, ..) => true, I::Arith(op, NK::F, ..) if *op != Op::Rem => true, I::Conv(a, t, ..) if fits(*a, *t) || *t == NK::F => true, I::Len(..) | I::Ptr(..) => free(HEAD), I::Get(_, _, f) => always && quiet && free(field(*f)), I::Tag(..) => always, I::Chk(..) | I::Arith(..) | I::Neg(..) | I::Conv(..) => quiet, I::Ld(_, _, _, e) => always && quiet && free(ELEM + *e as usize), _ => false };
-                    if go { if let Some(d) = i.def() { at[d as usize] = pre } up.push(i) } else { quiet &= matches!(i, I::Get(..) | I::Ld(..) | I::Len(..) | I::Ptr(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Tag(..) | I::Str(..) | I::Arith(_, NK::F, ..)); keep.push(i) }
+                    let go = fixed && match &i { I::Str(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Neg(NK::F, ..) => true, I::Arith(op, NK::F, ..) if *op != Op::Rem => true, I::Conv(a, t, ..) if fits(*a, *t) || *t == NK::F => true, I::Len(..) | I::Ptr(..) => free(HEAD), I::Get(_, _, f) => always && calm && free(field(*f)), I::Tag(..) => always, I::Chk(..) | I::Arith(..) | I::Neg(..) | I::Conv(..) => quiet, I::Ld(_, _, _, e) => always && quiet && free(ELEM + *e as usize), _ => false };
+                    if go { if let Some(d) = i.def() { at[d as usize] = pre } up.push(i) } else { // an object from outside the loop has its fields, whatever place of a list is looked at first
+                        calm &= matches!(i, I::Chk(..) | I::Arith(..) | I::Uniq(..) | I::Put(..) | I::Get(..) | I::Ld(..) | I::St(..) | I::Len(..) | I::Ptr(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Str(..));
+                        quiet &= matches!(i, I::Get(..) | I::Ld(..) | I::Len(..) | I::Ptr(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Tag(..) | I::Str(..) | I::Arith(_, NK::F, ..)); keep.push(i) }
                 }
                 self.b[b] = keep
             }

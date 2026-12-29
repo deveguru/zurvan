@@ -152,6 +152,7 @@ Bytes.gzip
 Bytes.gunzip
 Bytes.deflate
 Bytes.inflate
+Zone.tzdata
 Hash.crc32
 Secret.close
 Secret.open

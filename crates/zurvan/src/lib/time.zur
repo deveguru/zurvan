@@ -97,9 +97,12 @@ fn Cron.next(rule: str, after: DateTime) -> DateTime? {
     None
 }
 
-/// The time of a place: its offset from UTC in minutes at a moment, with summer time where the place has it. The present rules of
-/// about forty zones, and those of Iran since 2008; not the whole history of the tz database.
-fn Zone.names() -> List<str> { ["UTC", "Asia/Tehran", "Asia/Dubai", "Asia/Kabul", "Asia/Karachi", "Asia/Kolkata", "Asia/Dhaka", "Asia/Bangkok", "Asia/Shanghai", "Asia/Singapore", "Asia/Tokyo", "Asia/Seoul", "Asia/Riyadh", "Asia/Baghdad", "Asia/Baku", "Asia/Tbilisi", "Asia/Yerevan", "Asia/Tashkent", "Europe/Istanbul", "Europe/Moscow", "Europe/Minsk", "Europe/London", "Europe/Dublin", "Europe/Lisbon", "Europe/Berlin", "Europe/Paris", "Europe/Amsterdam", "Europe/Brussels", "Europe/Rome", "Europe/Madrid", "Europe/Vienna", "Europe/Stockholm", "Europe/Warsaw", "Europe/Prague", "Europe/Helsinki", "Europe/Athens", "Europe/Kyiv", "America/New_York", "America/Toronto", "America/Chicago", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Sao_Paulo", "America/Mexico_City", "Australia/Sydney", "Australia/Melbourne", "Pacific/Auckland", "Africa/Cairo", "Africa/Johannesburg"] }
+/// The time of a place: its offset from UTC in minutes at a moment, with summer time where the place has it. All 598 zones of the
+/// IANA time zone database with their whole history, carried inside the program (`Zone.version()` says which edition); after the last
+/// change that is written down, the rule of the zone goes on for every year to come.
+fn Zone.names() -> List<str> { Zone.tzdata("").lines() }
+/// The edition of the IANA database, such as "2026e".
+fn Zone.version() -> str { Zone.tzdata("#") }
 fn Zone.day_(year: i64, month: i64, weekday: i64, nth: i64) -> Date {
     // nth > 0: the nth such weekday of the month; nth < 0: the last one. weekday 7 is Sunday.
     if nth > 0 { var d = Date { year, month, day: 1 }; while d.weekday() != weekday { d = Date.from_days(d.days() + 1) }; return Date.from_days(d.days() + 7 * (nth - 1)) }
@@ -107,32 +110,57 @@ fn Zone.day_(year: i64, month: i64, weekday: i64, nth: i64) -> Date {
     while d.weekday() != weekday { d = Date.from_days(d.days() - 1) }
     d
 }
-fn Zone.at_(d: Date, hour: i64, offset: i64) -> i64 { (d.days() * 1440 + hour * 60 - offset) * 60000 }
 fn Zone.offset(name: str, ms: i64) -> i64 fails {
-    let y = DateTime.from_ms(ms).date.year
-    let fixed = ["UTC": 0, "Asia/Dubai": 240, "Asia/Kabul": 270, "Asia/Karachi": 300, "Asia/Kolkata": 330, "Asia/Dhaka": 360, "Asia/Bangkok": 420, "Asia/Shanghai": 480, "Asia/Singapore": 480, "Asia/Tokyo": 540, "Asia/Seoul": 540, "Asia/Riyadh": 180, "Asia/Baghdad": 180, "Asia/Baku": 240, "Asia/Tbilisi": 240, "Asia/Yerevan": 240, "Asia/Tashkent": 300, "Europe/Istanbul": 180, "Europe/Moscow": 180, "Europe/Minsk": 180, "America/Phoenix": -420, "America/Sao_Paulo": -180, "America/Mexico_City": -360, "Africa/Johannesburg": 120]
-    if let Some(o) = fixed.get(name) { return o }
-    let eu = ["Europe/London": 0, "Europe/Dublin": 0, "Europe/Lisbon": 0, "Europe/Berlin": 60, "Europe/Paris": 60, "Europe/Amsterdam": 60, "Europe/Brussels": 60, "Europe/Rome": 60, "Europe/Madrid": 60, "Europe/Vienna": 60, "Europe/Stockholm": 60, "Europe/Warsaw": 60, "Europe/Prague": 60, "Europe/Helsinki": 120, "Europe/Athens": 120, "Europe/Kyiv": 120]
-    if let Some(o) = eu.get(name) { let from = Zone.at_(Zone.day_(y, 3, 7, -1), 1, 0); let to = Zone.at_(Zone.day_(y, 10, 7, -1), 1, 0); return if ms >= from && ms < to { o + 60 } else { o } }
-    let us = ["America/New_York": -300, "America/Toronto": -300, "America/Chicago": -360, "America/Denver": -420, "America/Los_Angeles": -480]
-    if let Some(o) = us.get(name) { let from = Zone.at_(Zone.day_(y, 3, 7, 2), 2, o); let to = Zone.at_(Zone.day_(y, 11, 7, 1), 2, o + 60); return if ms >= from && ms < to { o + 60 } else { o } }
-    let south = ["Australia/Sydney": 600, "Australia/Melbourne": 600, "Pacific/Auckland": 720]
-    if let Some(o) = south.get(name) {
-        let nz = name == "Pacific/Auckland"
-        let end = Zone.at_(Zone.day_(y, 4, 7, 1), 3, o + 60)
-        let start = if nz { Zone.at_(Zone.day_(y, 9, 7, -1), 2, o) } else { Zone.at_(Zone.day_(y, 10, 7, 1), 2, o) }
-        return if ms < end || ms >= start { o + 60 } else { o }
+    let line = if name == "UTC" || name == "Z" { Zone.tzdata("Etc/UTC") } else { Zone.tzdata(name) }
+    if line.is_empty() { fail "the zone `{name}` is not known; `Zone.names()` lists them" }
+    let f = line.split("\t")
+    let offsets = f[1].split(",").map(|x| x.to_i64() ?? 0)
+    let s = Zone.floor_(ms, 1000)
+    var at = 0
+    var now = -1
+    var last = 0
+    if !f[2].is_empty() {
+        for c in f[2].split(" ") {
+            let p = c.split(":")
+            at += p[0].to_i64() ?? 0
+            last = at
+            if at > s { return Zone.floor_(offsets[if now < 0 { 0 } else { now }], 60) }
+            now = p[1].to_i64() ?? 0
+        }
     }
-    if name == "Africa/Cairo" { let from = Zone.at_(Zone.day_(y, 4, 5, -1), 0, 120); let to = Zone.at_(Zone.day_(y, 10, 4, -1), 24, 180); return if y >= 2023 && ms >= from && ms < to { 180 } else { 120 } }
-    if name == "Asia/Tehran" {
-        // summer time from the start of 2 Farvardin to the end of 30 Shahrivar, from 2008 until it was given up in 2022
-        if y < 2008 || y > 2022 { return 210 }
-        let jy = Jalali.of(DateTime.from_ms(ms + 210 * 60000).date).year
-        let from = Zone.at_((Jalali { year: jy, month: 1, day: 2 }).date(), 0, 210)
-        let to = Zone.at_((Jalali { year: jy, month: 6, day: 31 }).date(), 0, 270)
-        return if ms >= from && ms < to { 270 } else { 210 }
-    }
-    fail "the zone `{name}` is not known here; `Zone.names()` lists them"
+    if f.len() > 3 && !f[3].is_empty() { return Zone.floor_(Zone.rule_(f[3], s)?, 60) }
+    Zone.floor_(offsets[max(now, 0)], 60)
+}
+fn Zone.floor_(a: i64, b: i64) -> i64 { if a >= 0 { a / b } else { -((-a + b - 1) / b) } }
+/// The offset in seconds by a POSIX rule such as `CET-1CEST,M3.5.0,M10.5.0/3` or `<-03>3`.
+fn Zone.rule_(rule: str, s: i64) -> i64 fails {
+    let m = Regex.first(r"^(<[^>]+>|[A-Za-z]+)([-+]?[\d:]+)(?:(<[^>]+>|[A-Za-z]+)([-+]?[\d:]+)?,([^,]+),([^,]+))?$", rule) ?? { fail "a rule of time that is not understood: `{rule}`" }
+    let std = -Zone.clock_(m.groups[1])
+    if m.groups[2].is_empty() { return std }
+    let dst = if m.groups[3].is_empty() { std + 3600 } else { -Zone.clock_(m.groups[3]) }
+    let year = DateTime.from_ms((s + std) * 1000).date.year
+    let start = Zone.when_(m.groups[4], year)? - std
+    let end = Zone.when_(m.groups[5], year)? - dst
+    let summer = if start < end { s >= start && s < end } else { !(s >= end && s < start) }
+    if summer { dst } else { std }
+}
+/// `5`, `-3:30` or `25` as seconds.
+fn Zone.clock_(t: str) -> i64 { let neg = t.starts_with("-"); let p = t.replace("+", "").replace("-", "").split(":"); var v = 0; var unit = 3600; for x in p { v += (x.to_i64() ?? 0) * unit; unit = unit / 60 }; if neg { -v } else { v } }
+/// The moment, in local seconds since 1970, of `M3.5.0/3`, `J60` or `59` in a year.
+fn Zone.when_(t: str, year: i64) -> i64 fails {
+    let p = t.split("/")
+    let time = if p.len() > 1 { Zone.clock_(p[1]) } else { 7200 }
+    let day = if let Some(m) = Regex.first(r"^M(\d+)\.(\d)\.(\d)$", p[0]) {
+        let week = m.groups[1].to_i64() ?? 1
+        let wd = m.groups[2].to_i64() ?? 0
+        Zone.day_(year, m.groups[0].to_i64() ?? 1, if wd == 0 { 7 } else { wd }, if week == 5 { -1 } else { week }).days()
+    } else if p[0].starts_with("J") {
+        // J1 ... J365, without the 29th of February
+        let n = p[0].slice(1, p[0].len()).to_i64() ?? 1
+        let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+        (Date { year, month: 1, day: 1 }).days() + n - 1 + if leap && n >= 60 { 1 } else { 0 }
+    } else { (Date { year, month: 1, day: 1 }).days() + (p[0].to_i64() ?? { fail "a day of a rule of time that is not understood: `{t}`" }) }
+    day * 86400 + time
 }
 /// The clock on the wall of that place at a moment.
 fn Zone.local(name: str, ms: i64) -> DateTime fails { DateTime.from_ms(ms + Zone.offset(name, ms)? * 60000) }

@@ -1,10 +1,10 @@
-# کتابخانه‌های زُروان: ۱۰۶۴ مورد
+# کتابخانه‌های زُروان: ۱۰۶۵ مورد
 
 این فهرست را `tools/scripts/catalog.py` از خود کد می‌سازد؛ دستی عوض نکنید. «آماده» یعنی آزمونش در `tests/` سبز است، نه اینکه همهٔ امکانات کتابخانهٔ معروف را دارد. «بخشی» یعنی کار می‌کند ولی کامل یا آزموده نیست، و «در نقشه» یعنی هنوز نیست.
 
-- **کتابخانه‌های خود زُروان:** ۲۰۳ (۱۹۵ آماده، ۸ بخشی) با ۷۹۹ تابع، در `crates/zurvan/src/lib/`.
+- **کتابخانه‌های خود زُروان:** ۲۰۴ (۱۹۶ آماده، ۸ بخشی) با ۷۹۹ تابع، در `crates/zurvan/src/lib/`.
 - **همهٔ مرورگر، با نوع:** ۳۱۴ بخش از تعریف‌های رسمی W3C و WHATWG (@webref/idl 3.88.3)، ۱۵۲۰۷ تابع، به‌صورت `Web.*`. برنامه فقط آنچه را نام می‌برد می‌گیرد.
-- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۷ (۱۶۷ آماده، ۲۵۱ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
+- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۷ (۱۸۴ آماده، ۲۳۴ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
 
 ## کتابخانه‌های خود زُروان
 
@@ -65,12 +65,14 @@
 | `TestDb` | پایگاه دادهٔ آزمون | ۳ | آماده |
 | `Topic` | ارتباط زنده | ۲ | آماده |
 | `Url` | یکسان‌سازی نشانی | ۲ | آماده |
+| `Zone` | منطقهٔ زمانی | ۱ | آماده |
 | `Cache` | کش | ۳ | آماده |
 | `Cbor` | CBOR | ۲ | آماده |
-| `Data` | پرس‌وجو در JSON | ۶ | آماده |
+| `Data` | پرس‌وجو در JSON | ۷ | آماده |
 | `Float` | عدد به بایت | ۸ | آماده |
 | `Graph` | گراف | ۶ | آماده |
 | `Heap` | صف اولویت | ۴ | آماده |
+| `Ini` | تنظیمات INI | ۱ | آماده |
 | `MsgPack` | دادهٔ باینری فشرده | ۲ | آماده |
 | `Qr` | QR | ۲ | آماده |
 | `Queue` | صف و مجموعه | ۶ | آماده |
@@ -179,7 +181,6 @@
 | `Ical` | فایل تقویم | ۲ | آماده |
 | `Jalali` | تاریخ شمسی | ۸ | آماده |
 | `VCard` | کارت تماس | ۲ | آماده |
-| `Zone` | منطقهٔ زمانی | ۳ | آماده |
 | `Archive` | آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها | ۴ | آماده |
 | `Check` | بررسی ایمیل و نشانی | ۲ | آماده |
 | `Connector` | هر سرویس با آدرس، از روی توصیف: پیامک، ترب، باسلام، مدل‌ها، پیام‌رسان‌ها | ۳ | آماده |
@@ -633,8 +634,8 @@
 | stanza | تحلیل زبان با مدل |  | در نقشه |
 | parsivar / dadmatools | ابزار زبان فارسی | `Persian`, `Corpus.persian` | بخشی |
 | gensim | موضوع و بردار واژه |  | در نقشه |
-| rapidfuzz | شباهت سریع متن | `Text.likeness` | بخشی |
-| unidecode | آوانویسی لاتین | `Text.latin` | بخشی |
+| rapidfuzz | شباهت سریع متن | `Text.ratio`, `Text.ratio_sorted`, `Text.ratio_set` | آماده |
+| unidecode | آوانویسی لاتین | `Text.latin` | آماده |
 | emoji | ایموجی | `Emoji` | آماده |
 | textstat | سنجش خوانایی | `Readability` | آماده |
 | argilla | بازبینی داده |  | در نقشه |
@@ -773,14 +774,14 @@
 | pandas | جدول | `Table` | بخشی |
 | csv | CSV | `Csv` | آماده |
 | json | JSON | `Json` | آماده |
-| pyyaml | YAML | `Yaml` | بخشی |
+| pyyaml | YAML | `Yaml` | آماده |
 | toml | TOML | `Toml` | آماده |
-| lxml | XML | `Xml` | بخشی |
-| openpyxl | اکسل | `Xlsx` | بخشی |
-| pypdf | ساختن PDF و خواندن متنش | `Pdf` | بخشی |
-| python-docx | Word | `Word` | بخشی |
-| python-pptx | پاورپوینت | `Slides` | بخشی |
-| protobuf | Protobuf | `Proto` | بخشی |
+| lxml | XML | `Xml` | آماده |
+| openpyxl | اکسل | `Xlsx` | آماده |
+| pypdf | ساختن PDF و خواندن متنش | `Pdf` | آماده |
+| python-docx | Word | `Word` | آماده |
+| python-pptx | پاورپوینت | `Slides` | آماده |
+| protobuf | Protobuf | `Proto` | آماده |
 | polars | جدول سریع | `Table` | بخشی |
 | duckdb | پرس‌وجو روی فایل |  | در نقشه |
 | mongodb / mongoose | پایگاه داده سندی |  | در نقشه |
@@ -816,9 +817,9 @@
 | epub | کتاب الکترونیکی | `Pandoc.convert` | بخشی |
 | ods / odf | فایل‌های اداری باز | `Office.convert`, `Pandoc.convert` | بخشی |
 | markdown-it / remark | Markdown پیشرفته | `Markdown` | بخشی |
-| ini / configparser | تنظیمات INI | `Settings` | بخشی |
+| ini / configparser | تنظیمات INI | `Ini` | آماده |
 | xpath / css selectors | یافتن بخش سند | `Html`, `Xml` | بخشی |
-| jsonpath / jq | پرس‌وجو در JSON | `Data.at` | بخشی |
+| jsonpath | پرس‌وجو در JSON | `Data.find` | آماده |
 | json-schema | اعتبارسنجی JSON | `Json.schema` | آماده |
 | base64 / hex | بایت به متن | `Bytes` | آماده |
 | sqlcipher | SQLite رمزشده |  | در نقشه |
@@ -837,11 +838,11 @@
 
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
-| numpy | ماتریس و بردار | `Matrix`, `Vector` | بخشی |
+| numpy | ماتریس و بردار | `Matrix`, `Vector` | آماده |
 | scipy | حل معادله و بهینه‌سازی | `Solve`, `Fft`, `Curve`, `Poly`, `Dist`, `Hypothesis` | بخشی |
 | statistics | آمار | `Stats` | آماده |
 | scikit-learn | یادگیری ماشین | `Net`, `Forest`, `Tree`, `Boost`, `Linear`, `Logistic`, `Knn`, `KMeans`, `Bayes`, `Pca`, `Judge` | آماده |
-| sympy | جبر نمادین | `Sym` | بخشی |
+| sympy | جبر نمادین | `Sym` | آماده |
 | decimal | عدد دقیق پول | `Decimal` | آماده |
 | networkx | گراف | `Graph` | بخشی |
 | heapq | صف اولویت | `Heap` | آماده |
@@ -994,7 +995,7 @@
 | arabic reshaper | اتصال حروف عربی |  | در نقشه |
 | bidi (unicode) | راست‌به‌چپ و چپ‌به‌راست | `Site` | بخشی |
 | unicode normalization | یکسان‌سازی یونیکد | `Corpus.clean` | بخشی |
-| grapheme splitter | نویسه‌های دیداری | `Text.graphemes` | بخشی |
+| grapheme splitter | نویسه‌های دیداری | `Text.graphemes` | آماده |
 | html to markdown | HTML به Markdown | `Pandoc.text` | آماده |
 | readability | مقالهٔ اصلی صفحه | `Page.read` | بخشی |
 | summarizer | خلاصه‌سازی | `Ai` | بخشی |
@@ -1008,8 +1009,8 @@
 | jdatetime | تاریخ شمسی | `Jalali` | آماده |
 | croniter | زمان‌بندی | `Cron` | آماده |
 | celery | صف کار پس‌زمینه | `Jobs` | آماده |
-| luxon / dayjs | تاریخ و منطقهٔ زمانی | `DateTime` | بخشی |
-| pytz / zoneinfo | منطقهٔ زمانی | `Zone` | بخشی |
+| luxon / dayjs | تاریخ و منطقهٔ زمانی | `DateTime` | آماده |
+| pytz / zoneinfo | منطقهٔ زمانی | `Zone` | آماده |
 | hijri / umalqura | تقویم قمری | `Hijri` | بخشی |
 | holidays | تعطیلات | `Holidays.iran` | بخشی |
 | schedule / node-cron | کار زمان‌بندی‌شده | `Cron`, `zurvan service plan` | آماده |
@@ -1119,7 +1120,7 @@
 
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
-| docx (python-docx) | فایل Word | `Doc`, `Pandoc.convert` | بخشی |
+| docx (python-docx) | فایل Word | `Doc`, `Pandoc.convert` | آماده |
 | xlsx formulas | فرمول در اکسل | `Xlsx` | بخشی |
 | charts in sheets | نمودار در اکسل |  | در نقشه |
 | mail merge | نامهٔ گروهی | `Template`, `Mail` | بخشی |

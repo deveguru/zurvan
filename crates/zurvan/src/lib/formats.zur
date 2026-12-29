@@ -7,6 +7,98 @@ fn Data.at(self, path: str) -> Data? {
     for p in path.split(".") { d = match d { Named(m) => m.get(p)?, Many(l) => l.get(p.to_i64()?)?, _ => { return None } } }
     Some(d)
 }
+/// The parts that a JSONPath finds, in the order of the document: `$.store.book[0].title`, `$..price`, `$.n[1:4]`, `$.n[-2:]`, `$.n[0,3]`,
+/// `$.a.*`, `$["name"]`, `$..book[?(@.isbn)]` and `$..book[?(@.price < 15)]` (also `== != <= >=`, with a number or a quoted text).
+fn Data.find(self, path: str) -> List<Data> fails {
+    let steps = Data.steps_(path)?
+    var now = [self]
+    var i = 0
+    while i < steps.len() {
+        var from = now
+        if steps[i] == PDeep_ { i += 1; from = []; for d in now { Data.below_(d, mut from) } }
+        var next: List<Data> = []
+        for d in from { Data.step_(d, steps[i], mut next) }
+        now = next
+        i += 1
+    }
+    now
+}
+enum PathStep_ { PDeep_, PField_(str), PAll_, PIndex_(List<i64>), PSlice_(i64, i64, i64, bool, bool), PNames_(List<str>), PHas_(str), PCompare_(str, str, Data) }
+fn Data.below_(d: Data, mut out: List<Data>) { out.push(d); match d { Named(m) => { for v in m.values() { Data.below_(v, mut out) } }, Many(l) => { for v in l { Data.below_(v, mut out) } }, _ => {} } }
+fn Data.step_(d: Data, s: PathStep_, mut out: List<Data>) {
+    match s {
+        PField_(n) => match d { Named(m) => if let Some(v) = m.get(n) { out.push(v) }, _ => {} },
+        PNames_(ns) => match d { Named(m) => { for n in ns { if let Some(v) = m.get(n) { out.push(v) } } }, _ => {} },
+        PAll_ => match d { Named(m) => { for v in m.values() { out.push(v) } }, Many(l) => { for v in l { out.push(v) } }, _ => {} },
+        PIndex_(ks) => match d { Many(l) => { for k in ks { let j = if k < 0 { l.len() + k } else { k }; if j >= 0 && j < l.len() { out.push(l[j]) } } }, _ => {} },
+        PSlice_(a, b, step, has_a, has_b) => match d { Many(l) => {
+            let n = l.len()
+            let at = |x: i64| if x < 0 { max(0, n + x) } else { min(x, n) }
+            var j = if has_a { at(a) } else { 0 }
+            let end = if has_b { at(b) } else { n }
+            while j < end { out.push(l[j]); j += step }
+        }, _ => {} },
+        PHas_(f) => match d { Many(l) => { for v in l { if let Some(_) = v.at(f) { out.push(v) } } }, _ => {} },
+        PCompare_(f, op, want) => match d { Many(l) => { for v in l { if let Some(x) = v.at(f) { if Data.holds_(x, op, want) { out.push(v) } } } }, _ => {} },
+        PDeep_ => {}
+    }
+}
+fn Data.holds_(x: Data, op: str, want: Data) -> bool {
+    match x {
+        Number(a) => match want { Number(b) => match op { "==" => a == b, "!=" => a != b, "<" => a < b, "<=" => a <= b, ">" => a > b, ">=" => a >= b, _ => false }, _ => op == "!=" },
+        Words(a) => match want { Words(b) => match op { "==" => a == b, "!=" => a != b, "<" => a < b, "<=" => a <= b, ">" => a > b, ">=" => a >= b, _ => false }, _ => op == "!=" },
+        _ => op == "!="
+    }
+}
+fn Data.steps_(path: str) -> List<PathStep_> fails {
+    let cs = path.trim().chars()
+    if cs.is_empty() || cs[0] != "$" { fail "JSONPath: it starts with `$`" }
+    var steps: List<PathStep_> = []
+    var i = 1
+    while i < cs.len() {
+        if cs[i] == "." {
+            if i + 1 < cs.len() && cs[i + 1] == "." { steps.push(PDeep_); i += 2; if i < cs.len() && cs[i] == "[" { continue } } else { i += 1 }
+            var j = i
+            while j < cs.len() && cs[j] != "." && cs[j] != "[" { j += 1 }
+            if j == i { fail "JSONPath: a name is missing after `.` at {i}" }
+            let w = "".join(cs.slice(i, j))
+            steps.push(if w == "*" { PAll_ } else { PField_(w) })
+            i = j
+        } else if cs[i] == "[" {
+            var j = i + 1; var q = ""; var deep = 0
+            while j < cs.len() && !(q.is_empty() && deep == 0 && cs[j] == "]") { let c = cs[j]; if !q.is_empty() { if c == q { q = "" } } else if c == "'" || c == "\"" { q = c } else if c == "(" { deep += 1 } else if c == ")" { deep -= 1 }; j += 1 }
+            if j >= cs.len() { fail "JSONPath: `[` at {i} is never closed" }
+            steps.push(Data.bracket_("".join(cs.slice(i + 1, j)).trim())?)
+            i = j + 1
+        } else { fail "JSONPath: `{cs[i]}` at {i} was not expected" }
+    }
+    if !steps.is_empty() && steps[steps.len() - 1] == PDeep_ { fail "JSONPath: `..` needs something after it" }
+    steps
+}
+fn Data.bracket_(t: str) -> PathStep_ fails {
+    if t == "*" { return PAll_ }
+    if t.starts_with("?(") && t.ends_with(")") {
+        let inner = t.slice(2, t.len() - 1).trim()
+        if let Some(m) = Regex.first(r"^@\.([\w.\-]+)\s*(==|!=|<=|>=|<|>)\s*(.+)$", inner) {
+            let v = m.groups[2].trim()
+            let want = if v.starts_with("'") || v.starts_with("\"") { Words(v.slice(1, v.len() - 1)) } else { Number(v.to_f64() ?? { fail "JSONPath: `{v}` is no number and no quoted text" }) }
+            return PCompare_(m.groups[0], m.groups[1], want)
+        }
+        if let Some(m) = Regex.first(r"^@\.([\w.\-]+)$", inner) { return PHas_(m.groups[0]) }
+        fail "JSONPath: the filter `{inner}` is not understood"
+    }
+    if t.starts_with("'") || t.starts_with("\"") { return PNames_(t.split(",").map(|x| { let y = x.trim(); y.slice(1, y.len() - 1) })) }
+    if t.contains(":") {
+        let p = t.split(":").map(|x| x.trim())
+        if p.len() > 3 { fail "JSONPath: a slice has at most three parts: `{t}`" }
+        let step = if p.len() == 3 && !p[2].is_empty() { p[2].to_i64() ?? { fail "JSONPath: `{t}`" } } else { 1 }
+        if step <= 0 { fail "JSONPath: the step of a slice is above 0: `{t}`" }
+        return PSlice_(p[0].to_i64() ?? 0, p[1].to_i64() ?? 0, step, !p[0].is_empty(), !p[1].is_empty())
+    }
+    var ks: List<i64> = []
+    for x in t.split(",") { ks.push(x.trim().to_i64() ?? { fail "JSONPath: `{t}` is no index" }) }
+    PIndex_(ks)
+}
 fn Data.text(self) -> str? { match self { Words(s) => Some(s), _ => None } }
 fn Data.number(self) -> f64? { match self { Number(n) => Some(n), _ => None } }
 fn Data.list(self) -> List<Data> { match self { Many(l) => l, _ => [] } }
@@ -91,6 +183,57 @@ fn Data.word_(w: str) -> Data? {
     match w { "true" => Some(Yes(true)), "false" => Some(Yes(false)), "null" => Some(Nothing), "~" => Some(Nothing), _ => if Regex.test(r"^[-+]?(\d[\d_]*)(\.\d[\d_]*)?([eE][-+]?\d+)?$", w) { Some(Number(w.replace("_", "").to_f64()?)) } else { None } }
 }
 
+/// INI files with `[sections]`, as Python's configparser reads them: `=` or `:`, comments with `#` or `;` on their own line, names in
+/// small letters, values of many lines that are indented deeper, and `[DEFAULT]` given to every section.
+fn Ini.parse(text: str) -> Map<str, Map<str, str>> fails {
+    var out: Map<str, Map<str, str>> = [:]
+    var order: List<str> = []
+    var defaults: Map<str, str> = [:]
+    var cur: Map<str, str> = [:]
+    var section = ""
+    var key = ""
+    var key_deep = 0
+    var blank = ""
+    let ls = text.lines()
+    for n in 0..ls.len() {
+        let raw = ls[n]
+        let t = raw.trim()
+        let deep = raw.chars().len() - Regex.replace(r"^\s+", raw, "").chars().len()
+        if t.is_empty() { if !key.is_empty() { blank = blank + "\n" }; continue }
+        if t.starts_with("#") || t.starts_with(";") { continue }
+        if !key.is_empty() && deep > key_deep {
+            if section == "DEFAULT" { defaults[key] = (defaults.get(key) ?? "") + "\n" + blank + t } else { cur[key] = (cur.get(key) ?? "") + "\n" + blank + t }
+            blank = ""
+            continue
+        }
+        blank = ""
+        if t.starts_with("[") && t.ends_with("]") {
+            if !section.is_empty() && section != "DEFAULT" { out[section] = cur }
+            section = t.slice(1, t.len() - 1)
+            if out.has(section) || order.contains(section) { fail "line {n + 1}: the section [{section}] is there twice" }
+            if section != "DEFAULT" { order.push(section) }
+            cur = [:]
+            key = ""
+            continue
+        }
+        if section.is_empty() { fail "line {n + 1}: a value comes before the first [section]" }
+        let e = t.find("=") ?? -1
+        let c = t.find(":") ?? -1
+        let at = if e < 0 { c } else if c < 0 { e } else { min(e, c) }
+        if at < 0 { fail "line {n + 1}: `name = value` was expected" }
+        let cs = t.chars()
+        let k = "".join(cs.slice(0, at)).trim().lower()
+        let v = "".join(cs.slice(at + 1, cs.len())).trim()
+        if section == "DEFAULT" { defaults[k] = v } else { if cur.has(k) { fail "line {n + 1}: `{k}` is in [{section}] twice" }; cur[k] = v }
+        key = k
+        key_deep = deep
+    }
+    if !section.is_empty() && section != "DEFAULT" { out[section] = cur }
+    var all: Map<str, Map<str, str>> = [:]
+    for s in order { var m = out.get(s) ?? [:]; for k in defaults.keys() { if !m.has(k) { m[k] = defaults[k] } }; all[s] = m }
+    all
+}
+
 struct YamlLine_ { indent: i64, text: str, at: i64 }
 /// The YAML that people write in settings: nested names, lists, quotes, comments, `|` and `>` texts. No anchors, no tags.
 fn Yaml.parse(text: str) -> Data fails {
@@ -101,7 +244,7 @@ fn Yaml.parse(text: str) -> Data fails {
         let raw = all[i]
         i += 1
         let t = Yaml.clean_(raw)
-        if t.is_empty() || t == "---" { continue }
+        if t.is_empty() || t == "---" || t == "..." { continue }
         if raw.trim().starts_with("\t") || raw.starts_with("\t") { fail "line {i}: YAML does not allow tabs at the start" }
         let indent = raw.len() - Regex.replace("^ +", raw, "").len()
         if let Some(m) = Regex.first(r"^(.*?(?:^|[:\-]\s+))([|>])([-+]?)$", t) {
@@ -109,8 +252,10 @@ fn Yaml.parse(text: str) -> Data fails {
             var part: List<str> = []
             var deep = -1
             while i < all.len() { let l = all[i]; if !l.trim().is_empty() { let d = l.len() - Regex.replace("^ +", l, "").len(); if d <= indent { break }; if deep < 0 { deep = d } }; part.push(l.slice(max(deep, 0), l.len())); i += 1 }
-            while !part.is_empty() && (part.last() ?? "").trim().is_empty() { let _ = part.pop() }
-            let body = (if m.groups[1] == "|" { "\n" } else { " " }).join(part) + if m.groups[2] == "-" { "" } else { "\n" }
+            var kept = ""
+            while !part.is_empty() && (part.last() ?? "").trim().is_empty() { let _ = part.pop(); kept = kept + "\n" }
+            // `|+` keeps the empty lines at the end, `|-` takes even the last line break away
+            let body = (if m.groups[1] == "|" { "\n" } else { " " }).join(part) + if m.groups[2] == "-" { "" } else if m.groups[2] == "+" { "\n" + kept } else { "\n" }
             ls.push(YamlLine_ { indent, text: "{m.groups[0]}{Json.encode(body)}", at: i })
         } else { ls.push(YamlLine_ { indent, text: t, at: i }) }
     }
@@ -124,7 +269,16 @@ fn Yaml.parse(text: str) -> Data fails {
 fn Yaml.clean_(l: str) -> str { var q = ""; let cs = l.chars(); for i in 0..cs.len() { let c = cs[i]; if q.is_empty() { if c == "\"" || c == "'" { q = c } else if c == "#" && (i == 0 || cs[i - 1] == " ") { return "".join(cs.slice(0, i)).trim() } } else if c == q { q = "" } }; l.trim() }
 fn Yaml.one_(t: str, at: i64) -> Data fails {
     if t.starts_with("\"") || t.starts_with("'") || t.starts_with("[") || t.starts_with("\{") { return Yaml.short_(t) catch e { fail "line {at}: {e}" } }
-    Data.word_(t) ?? Words(t)
+    Yaml.word_(t) ?? Words(t)
+}
+fn Yaml.base_(w: str, base: i64) -> i64 { var n = 0; for c in w.slice(2, w.len()).lower().chars() { n = n * base + ("0123456789abcdef".find(c) ?? 0) }; n }
+/// The words of the core schema of YAML 1.2: `True` and `NULL` as well, `.inf`, `0x1F` and `0o17`; `yes` and `off` stay texts.
+fn Yaml.word_(w: str) -> Data? {
+    match w {
+        "True" | "TRUE" => Some(Yes(true)), "False" | "FALSE" => Some(Yes(false)), "Null" | "NULL" | "" => Some(Nothing),
+        ".inf" | ".Inf" | ".INF" | "+.inf" => Some(Number(1.0 / 0.0)), "-.inf" | "-.Inf" | "-.INF" => Some(Number(-1.0 / 0.0)),
+        _ => if Regex.test("^0x[0-9a-fA-F]+$", w) { Some(Number(f64(Yaml.base_(w, 16)))) } else if Regex.test("^0o[0-7]+$", w) { Some(Number(f64(Yaml.base_(w, 8)))) } else { Data.word_(w) }
+    }
 }
 /// The short forms; words without quotes are texts.
 fn Yaml.short_(t: str) -> Data fails {
@@ -258,7 +412,9 @@ fn Xml.parse(text: str) -> Xml fails {
         if m.text.starts_with("<![CDATA[") { open[top].text += m.groups[0]; continue }
         if !m.groups[1].is_empty() {
             if top == 0 || open[top].name != m.groups[1] { fail "`</{m.groups[1]}>` closes nothing" }
-            let done = open.pop() ?? open[0]
+            var done = open.pop() ?? open[0]
+            // the spaces and line breaks that only indent the parts inside are no text
+            if !done.parts.is_empty() && done.text.trim().is_empty() { done.text = "" }
             open[top - 1].parts.push(done)
         } else if !m.groups[2].is_empty() {
             var v: Map<str, str> = [:]

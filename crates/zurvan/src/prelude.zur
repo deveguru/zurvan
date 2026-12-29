@@ -489,6 +489,8 @@ extern fn Hash.same(a: str, b: str) -> bool
 extern fn Password.hash(password: str) -> str
 extern fn Password.check(password: str, hash: str) -> bool
 struct Match { text: str, at: i64, groups: List<str> }
+/// The line of a zone in the IANA database inside the program; "" gives every name, "#" the edition. `Zone.offset` reads it.
+extern fn Zone.tzdata(name: str) -> str
 extern fn Regex.test(pattern: str, text: str) -> bool
 extern fn Regex.first(pattern: str, text: str) -> Match?
 extern fn Regex.all(pattern: str, text: str) -> List<Match>

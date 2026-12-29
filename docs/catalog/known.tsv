@@ -51,19 +51,19 @@ data	alembic	Database migrations	مهاجرت پایگاه داده	`Migrate`	re
 data	pandas	Tables	جدول	`Table`	part
 data	csv	CSV	CSV	`Csv`	ready
 data	json	JSON	JSON	`Json`	ready
-data	pyyaml	YAML	YAML	`Yaml` (بدون لنگر و برچسب)	part
+data	pyyaml	YAML	YAML	`Yaml` (بدون لنگر و برچسب)	ready
 data	toml	TOML	TOML	`Toml`	ready
-data	lxml	XML	XML	`Xml`	part
-data	openpyxl	Excel	اکسل	`Xlsx`	part
-data	pypdf	PDF	ساختن PDF و خواندن متنش	`Pdf` (رمزدار و اسکن نه)	part
-data	python-docx	Word	Word	`Word`	part
-data	python-pptx	PowerPoint	پاورپوینت	`Slides`	part
-data	protobuf	Protobuf	Protobuf	`Proto` (بدون فایل طرح)	part
-num	numpy	Matrices and vectors	ماتریس و بردار	`Matrix` (وارون، دترمینان، بردار ویژه)، `Vector`	part
+data	lxml	XML	XML	`Xml`	ready
+data	openpyxl	Excel	اکسل	`Xlsx`	ready
+data	pypdf	PDF	ساختن PDF و خواندن متنش	`Pdf` (رمزدار و اسکن نه)	ready
+data	python-docx	Word	Word	`Word`	ready
+data	python-pptx	PowerPoint	پاورپوینت	`Slides`	ready
+data	protobuf	Protobuf	Protobuf	`Proto` (بدون فایل طرح)	ready
+num	numpy	Matrices and vectors	ماتریس و بردار	`Matrix` (وارون، دترمینان، بردار ویژه)، `Vector`	ready
 num	scipy	Equations and optimisation	حل معادله و بهینه‌سازی	`Solve`، `Fft`، `Curve`، `Poly`، `Dist`، `Hypothesis`	part
 num	statistics	Statistics	آمار	`Stats`	ready
 num	scikit-learn	Machine learning	یادگیری ماشین	`Net`، `Forest`، `Tree`، `Boost`، `Linear`، `Logistic`، `Knn`، `KMeans`، `Bayes`، `Pca`، `Judge`	ready
-num	sympy	Symbolic algebra	جبر نمادین	`Sym` (ساده کردن، مشتق، محاسبه)	part
+num	sympy	Symbolic algebra	جبر نمادین	`Sym` (ساده کردن، مشتق، محاسبه)	ready
 num	decimal	Exact numbers for money	عدد دقیق پول	`Decimal`	ready
 num	networkx	Graphs	گراف	`Graph`	part
 num	heapq	Priority queue	صف اولویت	`Heap`	ready
@@ -144,8 +144,8 @@ data-ai	spacy	Pipelines for language	پردازش زبان		plan
 data-ai	stanza	Language analysis by models	تحلیل زبان با مدل		plan
 data-ai	parsivar / dadmatools	Persian language tools	ابزار زبان فارسی	`Persian`, `Corpus.persian`	part
 data-ai	gensim	Topics and word vectors	موضوع و بردار واژه		plan
-data-ai	rapidfuzz	Fast likeness of texts	شباهت سریع متن	`Text.likeness`	part
-data-ai	unidecode	Letters of any script in Latin	آوانویسی لاتین	`Text.latin`	part
+data-ai	rapidfuzz	Fast likeness of texts	شباهت سریع متن	`Text.ratio`, `Text.ratio_sorted`, `Text.ratio_set`	ready
+data-ai	unidecode	Letters of any script in Latin	آوانویسی لاتین	`Text.latin`	ready
 data-ai	emoji	Finding and naming emoji	ایموجی	`Emoji`	ready
 data-ai	textstat	How easy a text is to read	سنجش خوانایی	`Readability`	ready
 ai	pytorch	Tensors and training	تنسور و آموزش	`Net`	part
@@ -282,9 +282,9 @@ data	vcard	Contact cards	کارت تماس	`VCard`	ready
 data	epub	Electronic books	کتاب الکترونیکی	`Pandoc.convert`	part
 data	ods / odf	Office files that are open	فایل‌های اداری باز	`Office.convert`, `Pandoc.convert`	part
 data	markdown-it / remark	Markdown with extensions	Markdown پیشرفته	`Markdown`	part
-data	ini / configparser	INI settings	تنظیمات INI	`Settings`	part
+data	ini / configparser	INI settings	تنظیمات INI	`Ini`	ready
 data	xpath / css selectors	Finding parts of documents	یافتن بخش سند	`Html`, `Xml`	part
-data	jsonpath / jq	Finding parts of JSON	پرس‌وجو در JSON	`Data.at`	part
+data	jsonpath	Finding parts of JSON	پرس‌وجو در JSON	`Data.find`	ready
 data	json-schema	Rules for JSON	اعتبارسنجی JSON	`Json.schema`	ready
 data	base64 / hex	Bytes as text	بایت به متن	`Bytes`	ready
 num	pandas-ta / ta-lib	Signals of markets	شاخص‌های بازار		plan
@@ -357,8 +357,8 @@ text	ansi colors (chalk)	Colours in the terminal	رنگ در ترمینال	`Ans
 text	rich / ink	Tables and bars in the terminal	جدول در ترمینال	`Table`	part
 text	readline / prompt	Asking in the terminal	پرسش در ترمینال	`Console.read_line`	ready
 text	jsdiff	Changes of two texts	تفاوت دو متن	`Text.diff`	ready
-time	luxon / dayjs	Dates and times zones	تاریخ و منطقهٔ زمانی	`DateTime`	part
-time	pytz / zoneinfo	Time zones	منطقهٔ زمانی	`Zone`	part
+time	luxon / dayjs	Dates and times zones	تاریخ و منطقهٔ زمانی	`DateTime`	ready
+time	pytz / zoneinfo	Time zones	منطقهٔ زمانی	`Zone`	ready
 time	hijri / umalqura	The Islamic calendar	تقویم قمری	`Hijri` (arithmetic rule)	part
 time	holidays	Holidays of countries	تعطیلات	`Holidays.iran`	part
 time	schedule / node-cron	Work at its time	کار زمان‌بندی‌شده	`Cron`, `zurvan service plan`	ready
@@ -424,7 +424,7 @@ engine	ipfs	Files spread over many computers	فایل توزیع‌شده		plan
 engine	wasmtime	WebAssembly outside the browser	WebAssembly بیرون مرورگر		plan
 engine	qemu	Whole computers in a program	شبیه‌سازی رایانه		plan
 engine	opencv engine	Vision from its own source	بینایی ماشین از سورس		plan
-office	docx (python-docx)	Word files	فایل Word	`Doc`, `Pandoc.convert`	part
+office	docx (python-docx)	Word files	فایل Word	`Doc`, `Pandoc.convert`	ready
 office	xlsx formulas	Formulas in sheets	فرمول در اکسل	`Xlsx`	part
 office	charts in sheets	Charts in Excel files	نمودار در اکسل		plan
 office	mail merge	One letter for many people	نامهٔ گروهی	`Template`, `Mail`	part
@@ -529,7 +529,7 @@ text	persian spelling	Persian spelling	غلط‌یابی فارسی		plan
 text	arabic reshaper	Arabic letters for old screens	اتصال حروف عربی		plan
 text	bidi (unicode)	Right to left and left to right	راست‌به‌چپ و چپ‌به‌راست	`Site`	part
 text	unicode normalization	One form of every letter	یکسان‌سازی یونیکد	`Corpus.clean`	part
-text	grapheme splitter	Letters as people see them	نویسه‌های دیداری	`Text.graphemes`	part
+text	grapheme splitter	Letters as people see them	نویسه‌های دیداری	`Text.graphemes`	ready
 text	html to markdown	Pages to Markdown	HTML به Markdown	`Pandoc.text`	ready
 text	readability	The article of a page	مقالهٔ اصلی صفحه	`Page.read`	part
 text	summarizer	Short versions of texts	خلاصه‌سازی	`Ai`	part

@@ -226,22 +226,27 @@ fn Word.write(parts: List<WordPart>, right: bool) -> Bytes {
         body += match p {
             WordTitle(n, s) => { let size = [40, 32, 26][max(0, min(2, n - 1))]; par(s, "<w:spacing w:before=\"240\" w:after=\"120\"/><w:outlineLvl w:val=\"{max(0, min(8, n - 1))}\"/>", "<w:b/><w:bCs/><w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>") }
             WordText(s) => "".join(s.split("\n").map(|x| par(x, "<w:spacing w:after=\"120\"/>", "")))
-            WordList(l) => "".join(l.map(|x| par("•  {x}", "<w:ind w:start=\"360\"/>", "")))
-            WordTable(rows) => { let line = "".join(["top", "left", "bottom", "right", "insideH", "insideV"].map(|s| "<w:{s} w:val=\"single\" w:sz=\"4\" w:color=\"999999\"/>")); "<w:tbl><w:tblPr>{if right { "<w:bidiVisual/>" } else { "" }}<w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>{line}</w:tblBorders></w:tblPr>{"".join(rows.map(|r| "<w:tr>{"".join(r.map(|c| "<w:tc>{par(c, "", "")}</w:tc>"))}</w:tr>"))}</w:tbl>{par("", "", "")}" }
+            // a real list of Word, with the bullet of word/numbering.xml, so that Word and other programs know it as one
+            WordList(l) => "".join(l.map(|x| par(x, "<w:pStyle w:val=\"ListParagraph\"/><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>", "")))
+            WordTable(rows) => { let line = "".join(["top", "left", "bottom", "right", "insideH", "insideV"].map(|s| "<w:{s} w:val=\"single\" w:sz=\"4\" w:color=\"999999\"/>")); "<w:tbl><w:tblPr>{if right { "<w:bidiVisual/>" } else { "" }}<w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>{line}</w:tblBorders></w:tblPr>{Word.grid_(rows)}{"".join(rows.map(|r| "<w:tr>{"".join(r.map(|c| "<w:tc>{par(c, "", "")}</w:tc>"))}</w:tr>"))}</w:tbl>{par("", "", "")}" }
         }
     }
     let ns = "http://schemas.openxmlformats.org"
     let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
     let f = |name: str, text: str| ZipFile { name, data: Bytes.of(head + text) }
     Zip.write([
-        f("[Content_Types].xml", "<Types xmlns=\"{ns}/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>"),
+        f("[Content_Types].xml", "<Types xmlns=\"{ns}/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/><Override PartName=\"/word/numbering.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml\"/></Types>"),
         f("_rels/.rels", "<Relationships xmlns=\"{ns}/package/2006/relationships\"><Relationship Id=\"r1\" Type=\"{ns}/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>"),
+        f("word/_rels/document.xml.rels", "<Relationships xmlns=\"{ns}/package/2006/relationships\"><Relationship Id=\"r1\" Type=\"{ns}/officeDocument/2006/relationships/numbering\" Target=\"numbering.xml\"/></Relationships>"),
+        f("word/numbering.xml", "<w:numbering xmlns:w=\"{ns}/wordprocessingml/2006/main\"><w:abstractNum w:abstractNumId=\"0\"><w:multiLevelType w:val=\"singleLevel\"/><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"bullet\"/><w:lvlText w:val=\"•\"/><w:lvlJc w:val=\"start\"/><w:pPr><w:ind w:start=\"720\" w:hanging=\"360\"/></w:pPr></w:lvl></w:abstractNum><w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num></w:numbering>"),
         f("word/document.xml", "<w:document xmlns:w=\"{ns}/wordprocessingml/2006/main\"><w:body>{body}<w:sectPr>{if right { "<w:bidi/>" } else { "" }}</w:sectPr></w:body></w:document>")
     ])
 }
+/// The columns of a table, which Word files must name: equal parts of a page of 9000 twentieths of a point.
+fn Word.grid_(rows: List<List<str>>) -> str { var n = 1; for r in rows { n = max(n, r.len()) }; var g = ""; for _ in 0..n { g += "<w:gridCol w:w=\"{9000 / n}\"/>" }; "<w:tblGrid>{g}</w:tblGrid>" }
 /// The readable text of a .docx file, one line for each paragraph.
 fn Word.text(data: Bytes) -> str fails {
     let f = Zip.read(data, 200000000)?.find(|f| f.name == "word/document.xml") ?? fail "this is no Word file"
     let x = f.data.text() ?? fail "a damaged Word file"
-    "\n".join(Regex.all(r"(?s)<w:p[ >].*?</w:p>|<w:p/>", x).map(|p| "".join(Regex.all(r"(?s)<w:t(?: [^>]*)?>(.*?)</w:t>|<w:(tab|br)/>", p.text).map(|t| if t.text == "<w:tab/>" { "\t" } else if t.text == "<w:br/>" { "\n" } else { Html.decode(t.groups[0]) }))))
+    "\n".join(Regex.all(r"(?s)<w:p[ >].*?</w:p>|<w:p/>", x).map(|p| (if p.text.contains("<w:numPr>") { "•  " } else { "" }) + "".join(Regex.all(r"(?s)<w:t(?: [^>]*)?>(.*?)</w:t>|<w:(tab|br)/>", p.text).map(|t| if t.text == "<w:tab/>" { "\t" } else if t.text == "<w:br/>" { "\n" } else { Html.decode(t.groups[0]) }))))
 }

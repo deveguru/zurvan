@@ -37,6 +37,7 @@ pub const TABLE: &[(&str, F)] = &[
     ("Bytes.gunzip", |c, a| { let mut o = vec![]; let r = flate2::read::GzDecoder::new(b(a[0])).take(1 << 30).read_to_end(&mut o); let r = r.map(|_| o).map_err(|_| "not gzip data".to_string()); c.res(r, |c, o| (give(c, o), true)) }),
     ("Bytes.deflate", |c, a| { let mut e = flate2::write::DeflateEncoder::new(vec![], flate2::Compression::default()); let _ = e.write_all(b(a[0])); give(c, e.finish().unwrap_or_default()) }),
     ("Bytes.inflate", |c, a| { let max = (a[1] as i64).max(0) as u64; let mut o = vec![]; let r = flate2::read::DeflateDecoder::new(b(a[0])).take(max.saturating_add(1)).read_to_end(&mut o); let r = match r { Err(_) => Err("the packed data is damaged".to_string()), Ok(_) if o.len() as u64 > max => Err(format!("the data is larger than {max} bytes")), _ => Ok(o) }; c.res(r, |c, o| (give(c, o), true)) }),
+    ("Zone.tzdata", |c, a| c.str(tzdata(text(a[0])))),
     ("Hash.crc32", |_, a| { let mut h = flate2::Crc::new(); h.update(b(a[0])); h.sum() as u64 }),
     #[cfg(all(feature = "full", not(target_arch = "wasm32")))] ("Secret.close", |c, a| match seal(b(a[0]), b(a[1])) { Ok(v) => give(c, v), Err(m) => c.fail(m) }), 
     #[cfg(all(feature = "full", not(target_arch = "wasm32")))] ("Secret.open", |c, a| { let r = unseal(b(a[0]), b(a[1])); c.res(r, |c, v| (give(c, v), true)) }),
@@ -54,3 +55,15 @@ pub const TABLE: &[(&str, F)] = &[
     ("f64.fixed", |c, a| { let s = format!("{:.*}", (a[1] as i64).clamp(0, 30) as usize, f64::from_bits(a[0])); c.str(&s) }), ("f64.atan2", |_, a| f64::from_bits(a[0]).atan2(f64::from_bits(a[1])).to_bits()), ("f64.log10", |_, a| f64::from_bits(a[0]).log10().to_bits()),
     ("log_", |c, a| { c.flush(); log(text(a[0])); 0 }),
 ];
+
+/// The line of a zone in the IANA database inside the program, every name with "" and the edition with "#".
+fn tzdata(name: &str) -> &'static str {
+    static T: std::sync::OnceLock<(String, String, std::collections::HashMap<String, (usize, usize)>)> = std::sync::OnceLock::new();
+    let (all, names, at) = T.get_or_init(|| {
+        let mut s = String::new(); flate2::read::GzDecoder::new(&include_bytes!("../data/tz.txt.gz")[..]).read_to_string(&mut s).expect("the time zones inside the program");
+        let mut at = std::collections::HashMap::new(); let mut names = String::new(); let mut i = 0;
+        for l in s.split_inclusive('\n') { if let Some(n) = l.split('\t').next().filter(|_| !l.starts_with('#')) { at.insert(n.to_string(), (i, i + l.trim_end().len())); names.push_str(n); names.push('\n') } i += l.len() }
+        (s, names, at)
+    });
+    match name { "" => names.trim_end(), "#" => all.lines().next().unwrap_or("#").trim_start_matches('#'), _ => at.get(name).map(|&(a, b)| &all[a..b]).unwrap_or("") }
+}

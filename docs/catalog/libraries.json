@@ -275,6 +275,17 @@
 {
 "kind": "own",
 "group": "core",
+"name": "Zone",
+"known": "",
+"use": "Time zones",
+"use_fa": "منطقهٔ زمانی",
+"state": "ready",
+"size": 1,
+"file": "prelude"
+},
+{
+"kind": "own",
+"group": "core",
 "name": "Regex",
 "known": "",
 "use": "Patterns",
@@ -940,7 +951,18 @@
 "use": "Finding parts of JSON",
 "use_fa": "پرس‌وجو در JSON",
 "state": "ready",
-"size": 6,
+"size": 7,
+"file": "formats"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "Ini",
+"known": "",
+"use": "INI settings",
+"use_fa": "تنظیمات INI",
+"state": "ready",
+"size": 1,
 "file": "formats"
 },
 {
@@ -1986,17 +2008,6 @@
 "use_fa": "زمان‌بندی",
 "state": "ready",
 "size": 2,
-"file": "time"
-},
-{
-"kind": "own",
-"group": "time",
-"name": "Zone",
-"known": "",
-"use": "Time zones",
-"use_fa": "منطقهٔ زمانی",
-"state": "ready",
-"size": 3,
 "file": "time"
 },
 {
@@ -6381,7 +6392,7 @@
 "known": "pyyaml",
 "use": "YAML",
 "use_fa": "YAML",
-"state": "part",
+"state": "ready",
 "note": "بدون لنگر و برچسب",
 "size": 0,
 "file": ""
@@ -6405,7 +6416,7 @@
 "known": "lxml",
 "use": "XML",
 "use_fa": "XML",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -6417,7 +6428,7 @@
 "known": "openpyxl",
 "use": "Excel",
 "use_fa": "اکسل",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -6429,7 +6440,7 @@
 "known": "pypdf",
 "use": "PDF",
 "use_fa": "ساختن PDF و خواندن متنش",
-"state": "part",
+"state": "ready",
 "note": "رمزدار و اسکن نه",
 "size": 0,
 "file": ""
@@ -6441,7 +6452,7 @@
 "known": "python-docx",
 "use": "Word",
 "use_fa": "Word",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -6453,7 +6464,7 @@
 "known": "python-pptx",
 "use": "PowerPoint",
 "use_fa": "پاورپوینت",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -6465,7 +6476,7 @@
 "known": "protobuf",
 "use": "Protobuf",
 "use_fa": "Protobuf",
-"state": "part",
+"state": "ready",
 "note": "بدون فایل طرح",
 "size": 0,
 "file": ""
@@ -6477,7 +6488,7 @@
 "known": "numpy",
 "use": "Matrices and vectors",
 "use_fa": "ماتریس و بردار",
-"state": "part",
+"state": "ready",
 "note": "وارون  دترمینان  بردار ویژه",
 "size": 0,
 "file": ""
@@ -6525,7 +6536,7 @@
 "known": "sympy",
 "use": "Symbolic algebra",
 "use_fa": "جبر نمادین",
-"state": "part",
+"state": "ready",
 "note": "ساده کردن  مشتق  محاسبه",
 "size": 0,
 "file": ""
@@ -7493,11 +7504,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "Text.likeness",
+"name": "Text.ratio, Text.ratio_sorted, Text.ratio_set",
 "known": "rapidfuzz",
 "use": "Fast likeness of texts",
 "use_fa": "شباهت سریع متن",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -7509,7 +7520,7 @@
 "known": "unidecode",
 "use": "Letters of any script in Latin",
 "use_fa": "آوانویسی لاتین",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9149,11 +9160,11 @@
 {
 "kind": "known",
 "group": "data",
-"name": "Settings",
+"name": "Ini",
 "known": "ini / configparser",
 "use": "INI settings",
 "use_fa": "تنظیمات INI",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9173,11 +9184,11 @@
 {
 "kind": "known",
 "group": "data",
-"name": "Data.at",
-"known": "jsonpath / jq",
+"name": "Data.find",
+"known": "jsonpath",
 "use": "Finding parts of JSON",
 "use_fa": "پرس‌وجو در JSON",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10053,7 +10064,7 @@
 "known": "luxon / dayjs",
 "use": "Dates and times zones",
 "use_fa": "تاریخ و منطقهٔ زمانی",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10065,7 +10076,7 @@
 "known": "pytz / zoneinfo",
 "use": "Time zones",
 "use_fa": "منطقهٔ زمانی",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10857,7 +10868,7 @@
 "known": "docx (python-docx)",
 "use": "Word files",
 "use_fa": "فایل Word",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -12117,7 +12128,7 @@
 "known": "grapheme splitter",
 "use": "Letters as people see them",
 "use_fa": "نویسه‌های دیداری",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""

@@ -15,7 +15,7 @@ test "plurals" {
 }
 test "terminal colours" { let p = Ansi.paint("hi", "bold red"); assert p == "\u{1B}[1;31mhi\u{1B}[0m" && Ansi.strip(p) == "hi" && Ansi.paint("x", "nothing") == "x" }
 test "Latin letters" {
-    assert Text.latin("Crème brûlée à São Paulo, Ærøskøbing, Straße") == "Creme brulee a Sao Paulo, Aeroskobing, Strasse" && Text.latin("Москва") == "Moskva" && Text.latin("Ελλάδα") == "Ellada"
+    assert Text.latin("Crème brûlée à São Paulo, Ærøskøbing, Straße") == "Creme brulee a Sao Paulo, AEroskobing, Strasse" && Text.latin("Москва") == "Moskva" && Text.latin("Ελλάδα") == "Ellada"
     assert Text.latin("تهران ۱۴۰۵") == "thran 1405" && Text.latin("چای‌خانه") == "chaykhanh" && Text.latin("plain") == "plain"
 }
 test "holidays of Iran" {

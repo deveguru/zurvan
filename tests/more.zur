@@ -189,3 +189,9 @@ test "github" {
         assert why(|| { let _ = g.readme("a/gone")?; Ok(1) }) == "GitHub answered 404 for /repos/a/gone/readme" && why(|| { let _ = g.repo("../x")?; Ok(1) }).starts_with("`../x` is no repository")
     }
 }
+test "the second step of signing in" {
+    // the examples of RFC 6238 and of the hash itself
+    let s = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+    assert Totp.at(s, 59)? == "287082" && Totp.at(s, 1111111109)? == "081804" && Totp.at(s, 1234567890)? == "005924" && Totp.at(s, 20000000000)? == "353130"
+    assert Totp.check(s, "۲۸۷ ۰۸۲", 80) == Some(1) && Totp.check(s, "287082", 150) == None && Totp.check("1", "287082", 59) == None && Totp.check(s, "", 59) == None && Totp.secret().len() == 32
+}

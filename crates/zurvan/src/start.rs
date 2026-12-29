@@ -9,6 +9,7 @@ pub const PIECES: &[(&str, &[&str], &str, &str)] = &[
     ("shop", &["users"], "products, basket, orders, payment with any gateway", include_str!("pieces/shop.zur")),
     ("form", &["users"], "a contact form", include_str!("pieces/form.zur")),
     ("docs", &["users"], "texts that can be searched", include_str!("pieces/docs.zur")),
+    ("server", &["users"], "the control panel of a server; `zurvan panel` installs it", include_str!("pieces/server.zur")),
     ("assistant", &["docs"], "an AI assistant that answers from these texts", include_str!("pieces/assistant.zur")),
 ];
 pub fn list() -> String { PIECES.iter().map(|p| format!("  {:<10} {}{}", p.0, p.2, if p.1.is_empty() { String::new() } else { format!(" (brings {})", p.1.join(", ")) })).collect::<Vec<_>>().join("\n") }
@@ -29,6 +30,8 @@ pub fn site(d: &Path, ask: &[String], lang: &str) -> Result<String, String> {
     fs::create_dir_all(d).map_err(e)?; fs::write(d.join("main.zur"), BASE.replace("%NAME%", &name).replace("%LANG%", lang)).map_err(e)?; for n in &have { fs::write(d.join(format!("{n}.zur")), PIECES.iter().find(|p| p.0 == *n).unwrap().3).map_err(e)? } fs::write(d.join("pieces.zur"), tie(&have)).map_err(e)?;
     Ok(format!("{} is ready with {}.\n  zurvan run {name}        look at it on http://localhost:8080\n  zurvan test {name}       its tests{}", d.display(), if have.is_empty() { "one page".into() } else { have.join(", ") }, if have.contains(&"users") { "\nThe first start prints a link for making your account." } else { "" }))
 }
+/// The sources of the control panel.
+pub fn panel(lang: &str) -> Vec<(String, String)> { let have = with_needs(&["server".into()]).unwrap(); let mut v = vec![("main.zur".to_string(), BASE.replace("%NAME%", "Zurvan").replace("%LANG%", if lang == "fa" { "fa" } else { "en" })), ("pieces.zur".into(), tie(&have))]; for n in have { v.push((format!("{n}.zur"), PIECES.iter().find(|p| p.0 == n).unwrap().3.into())) } v }
 /// Adds pieces to a site; files that are there already are never written over.
 pub fn with(d: &Path, ask: &[String]) -> Result<String, String> {
     if !fs::read_to_string(d.join("pieces.zur")).is_ok_and(|t| t.starts_with("// Written by `zurvan with`")) { return Err("this is no site made by `zurvan new NAME --with ...`: there is no pieces.zur".into()) } let had = present(d); let want: Vec<String> = had.iter().cloned().chain(ask.iter().cloned()).collect(); let have = with_needs(&want)?; let new: Vec<&&str> = have.iter().filter(|n| !had.iter().any(|h| h == *n)).collect();

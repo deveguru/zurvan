@@ -17,7 +17,7 @@ route POST "/contact" (req: Request) -> Response fails needs { Db, Clock } {
 route GET "/admin/messages" (req: Request) -> Response fails needs { Db, Clock } {
     inside(req, |v| { let all: List<Message> = Sql.all("SELECT id, name, contact, text, day FROM messages ORDER BY id DESC LIMIT 200", [])?; Ok(admin(v, t("Messages", "پیام‌ها"), [El.table(Table { columns: [t("Day", "روز"), t("Name", "نام"), t("Contact", "تماس"), t("Message", "پیام")], rows: all.map(|m| [m.day, m.name, m.contact, m.text]) })])) })?
 }
-test "a message arrives, and not too many" needs { Clock, Env, Fs, Http, Ai } {
+test "a message arrives, and not too many" needs { Clock, Env, Fs, Http, Ai, Tcp } {
     let m = TestDb.new()
     provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
         setup()?

@@ -48,7 +48,7 @@ route POST "/admin/blog/{id}" (req: Request, id: i64) -> Response fails needs { 
         Ok(Response.redirect("/admin/blog"))
     })?
 }
-test "writing, reading, changing and removing an article" needs { Clock, Env, Fs, Http, Ai } {
+test "writing, reading, changing and removing an article" needs { Clock, Env, Fs, Http, Ai, Tcp } {
     let m = TestDb.new()
     provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
         setup()?

@@ -69,7 +69,7 @@ fn main() fails {
     serve((Env.get("PORT") ?? "8080").to_i64() ?? 8080, app)?
 }
 
-test "the front page, and forms only from this site" needs { Clock, Env, Fs, Http, Ai } {
+test "the front page, and forms only from this site" needs { Clock, Env, Fs, Http, Ai, Tcp } {
     let m = TestDb.new()
     provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
         setup()?
@@ -80,5 +80,5 @@ test "the front page, and forms only from this site" needs { Clock, Env, Fs, Htt
     }
 }
 /// For the tests: a request of a visitor with this key.
-fn ask(method: str, path: str, key: str, body: str) -> Response needs { Db, Clock, Env, Fs, Http, Ai } { let p = path.split("?"); var q: Map<str, str> = [:]; for x in (p.get(1) ?? "").split("&") { let k = x.split("="); if k.len() == 2 { q[k[0]] = Url.decode(k[1]) } }; app(Request { method, path: p[0], query: q, headers: ["cookie": "visit={key}"], body }) }
-fn post(path: str, key: str, values: Map<str, str>) -> Response needs { Db, Clock, Env, Fs, Http, Ai } { let token = Csrf.token((kept("secret") catch _ { None }) ?? "", key); ask("POST", path, key, "&".join(["csrf={token}"].concat(values.keys().map(|k| "{k}={Url.encode(values[k])}")))) }
+fn ask(method: str, path: str, key: str, body: str) -> Response needs { Db, Clock, Env, Fs, Http, Ai, Tcp } { let p = path.split("?"); var q: Map<str, str> = [:]; for x in (p.get(1) ?? "").split("&") { let k = x.split("="); if k.len() == 2 { q[k[0]] = Url.decode(k[1]) } }; app(Request { method, path: p[0], query: q, headers: ["cookie": "visit={key}"], body }) }
+fn post(path: str, key: str, values: Map<str, str>) -> Response needs { Db, Clock, Env, Fs, Http, Ai, Tcp } { let token = Csrf.token((kept("secret") catch _ { None }) ?? "", key); ask("POST", path, key, "&".join(["csrf={token}"].concat(values.keys().map(|k| "{k}={Url.encode(values[k])}")))) }

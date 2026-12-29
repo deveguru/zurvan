@@ -1,0 +1,121 @@
+// The control panel. It has no rights of its own: everything is asked from the helper of the server, which knows only a few works
+// by name (see `zurvan panel`). Whoever signs in also needs the six digits of an authenticator app.
+struct Asked { do: str, name: str, which: str, who: str }
+struct Place { name: str, state: str, memory: i64, since: str, port: i64, backups: i64 }
+struct Machine { host: str, load: str, days: i64, cores: i64, memory: i64, free: i64, disk_free: i64, sites: List<Place> }
+struct Told { ok: bool, text: str, data: Machine? }
+struct Entry { at: str, who: str, do: str, name: str, ok: bool }
+fn server_menu() -> List<Menu> { [] }
+fn server_admin() -> List<Menu> { [Menu { to: "/server", words: t("Server", "سرور") }, Menu { to: "/server/diary", words: t("What was done", "کارهای انجام‌شده") }] }
+fn server_setup() fails needs { Db } { Sql.exec("CREATE TABLE IF NOT EXISTS seconds_ok(who VARCHAR(64) PRIMARY KEY, until BIGINT NOT NULL)", [])? }
+
+fn helper(q: Asked) -> Told fails needs { Tcp } {
+    var line = Stream.open("unix:/run/zurvan/helper.sock", 0, false)?
+    line.wait = 60000
+    line.send("{Json.encode(q)}\n")?
+    let a = line.until("\n")?
+    line.close()
+    Json.decode(a)?
+}
+/// Only for someone who is signed in and has given the digits in this session.
+fn guarded(req: Request, work: fn(Visitor, str) -> Result<Response, Error>) -> Response fails needs { Db, Clock } {
+    let u = match user(req)? { Some(u) => u, None => { return Response.redirect("/login") } }
+    let ok: Many? = Sql.first("SELECT COUNT(*) AS n FROM seconds_ok WHERE who = ? AND until > ?", [Text(Hash.sha256(Bytes.of(visit(req)))), Int(Clock.now_ms())])?
+    if (ok ?? Many { n: 0 }).n == 0 { Response.redirect("/server/code") } else { work(visitor(req)?, u.email)? }
+}
+fn code_page(v: Visitor, u: User, note: str) -> Response fails needs { Db } {
+    let form = Form { fields: [words("code", t("The six digits of your app", "شش رقمِ برنامهٔ تأیید"), "text").to(12.0)] }
+    var parts = [El.of("p").class("bad").say(note)]
+    if kept("second:{u.id}")? == None {
+        let new = match kept("second-new:{u.id}")? { Some(s) => s, None => { let s = Totp.secret(); keep("second-new:{u.id}", s)?; s } }
+        parts.append([El.of("p").say(t("Scan this once with an authenticator app, or type the letters into it.", "این را یک بار با برنامهٔ تأیید (Authenticator) اسکن کنید یا حرف‌ها را در آن بنویسید.")), El.of("div").set("style", "max-width:15rem;background:#fff").add(El.raw(Qr.of(Totp.link(NAME, u.email, new))?.svg())), El.of("p").add(El.of("code").set("dir", "ltr").say(new))])
+    }
+    shown(v, t("Second step", "مرحلهٔ دوم"), [], parts.concat([form.show("/server/code", t("Go on", "ادامه"), v.token, [:], [:])]))
+}
+route GET "/server/code" (req: Request) -> Response fails needs { Db, Clock } { match user(req)? { Some(u) => code_page(visitor(req)?, u, "")?, None => Response.redirect("/login") } }
+route POST "/server/code" (req: Request) -> Response fails needs { Db, Clock } {
+    let f = sent(req)?
+    let u = match user(req)? { Some(u) => u, None => { return Response.redirect("/login") } }
+    if !Limit.allow("second:{u.id}", 6, 900)? { return code_page(visitor(req)?, u, t("Too many tries. Wait a quarter of an hour.", "تلاش زیاد بود. یک ربع صبر کنید."))? }
+    let old = kept("second:{u.id}")?
+    let secret = old ?? kept("second-new:{u.id}")? ?? ""
+    let last = (kept("second-last:{u.id}")? ?? "0").to_i64() ?? 0
+    match Totp.check(secret, f.get("code") ?? "", Clock.now_ms() / 1000) {
+        Some(step) => { if step > last {
+            keep("second-last:{u.id}", "{step}")?
+            if old == None { keep("second:{u.id}", secret)?; Sql.exec("DELETE FROM kept WHERE name = ?", [Text("second-new:{u.id}")])? }
+            let who = Hash.sha256(Bytes.of(visit(req)))
+            Sql.exec("DELETE FROM seconds_ok WHERE who = ? OR until < ?", [Text(who), Int(Clock.now_ms())])?
+            Sql.exec("INSERT INTO seconds_ok(who, until) VALUES(?, ?)", [Text(who), Int(Clock.now_ms() + 12 * 3600000)])?
+            return Response.redirect("/server")
+        } }
+        None => {}
+    }
+    code_page(visitor(req)?, u, t("These digits do not fit, or were used already.", "این رقم‌ها درست نیست یا یک بار استفاده شده."))?
+}
+
+fn press(v: Visitor, what: str, name: str, which: str, label: str) -> El {
+    let hide = |k: str, x: str| El.of("input").set("type", "hidden").set("name", k).set("value", x)
+    El.of("form").set("method", "post").set("action", "/server/do").set("style", "display:inline-block;margin:.15rem").add(hide("csrf", v.token)).add(hide("do", what)).add(hide("name", name)).add(hide("which", which)).add(El.of("button").say(label))
+}
+fn gb(mb: i64) -> str { if mb < 1024 { "{mb} MB" } else { "{(f64(mb) / 1024.0).fixed(1)} GB" } }
+fn server_page(v: Visitor, who: str, note: str) -> Response fails needs { Tcp } {
+    let a = helper(Asked { do: "state", name: "", which: "", who })?
+    let m = a.data ?? fail a.text
+    let card = |label: str, value: str| El.of("tr").add(El.of("th").say(label)).add(El.of("td").set("dir", "ltr").say(value))
+    let rows = m.sites.map(|s| El.of("tr").add(El.of("td").add(El.of("b").say(s.name)).add(El.of("br")).add(El.of("small").set("dir", "ltr").say("127.0.0.1:{s.port}"))).add(El.of("td").say(s.state)).add(El.of("td").set("dir", "ltr").say("{s.memory} MB")).add(El.of("td").all([
+        press(v, if s.state == "active" { "restart" } else { "start" }, s.name, "", if s.state == "active" { t("Restart", "راه‌اندازی دوباره") } else { t("Start", "روشن") }), press(v, "stop", s.name, "", t("Stop", "خاموش")), press(v, "backup", s.name, "", t("Back up", "پشتیبان")), El.link("/server/{s.name}", t("Log and backups ({s.backups})", "گزارش و پشتیبان‌ها ({s.backups})"))
+    ])))
+    Ok(admin(v, m.host, [El.of("p").set("role", "status").say(note), El.of("table").all([card(t("Load", "بار"), "{m.load} / {m.cores}"), card(t("Memory free", "حافظهٔ آزاد"), "{gb(m.free)} / {gb(m.memory)}"), card(t("Disk free", "دیسک آزاد"), gb(m.disk_free)), card(t("Days running", "روزهای روشن"), "{m.days}")]), El.of("h2").say(t("Sites", "سایت‌ها")), El.of("table").all(rows)]))
+}
+route GET "/server" (req: Request) -> Response fails needs { Db, Clock, Tcp } { guarded(req, |v, who| server_page(v, who, ""))? }
+route POST "/server/do" (req: Request) -> Response fails needs { Db, Clock, Tcp } {
+    guarded(req, |v, who| {
+        let f = sent(req)?
+        let what = f.get("do") ?? ""
+        if !["start", "stop", "restart", "backup", "restore"].contains(what) { return Ok(trouble(400, t("There is no such work.", "چنین کاری نیست."))) }
+        let a = helper(Asked { do: what, name: f.get("name") ?? "", which: f.get("which") ?? "", who })?
+        server_page(v, who, a.text)
+    })?
+}
+route GET "/server/diary" (req: Request) -> Response fails needs { Db, Clock, Tcp } {
+    guarded(req, |v, who| {
+        let a = helper(Asked { do: "diary", name: "", which: "", who })?
+        let rows = a.text.lines().filter(|l| !l.is_empty()).map(|l| { let e: Entry = Json.decode(l) catch _ { Entry { at: "", who: "?", do: l.slice(0, 80), name: "", ok: false } }; [match e.at.to_i64() { Some(ms) => DateTime.from_ms(ms).text(), None => "" }, e.who, e.do, e.name, if e.ok { t("done", "انجام شد") } else { t("refused", "نشد") }] })
+        Ok(admin(v, t("What was done", "کارهای انجام‌شده"), [El.table(Table { columns: [t("Time", "زمان"), t("Who", "چه کسی"), t("Work", "کار"), t("Site", "سایت"), t("Result", "نتیجه")], rows })]))
+    })?
+}
+route GET "/server/{name}" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+    guarded(req, |v, who| {
+        let log = helper(Asked { do: "log", name, which: "", who })?
+        if !log.ok { return Ok(trouble(404, t("There is no such site.", "چنین سایتی نیست."))) }
+        let old = helper(Asked { do: "copies", name, which: "", who })?.text.lines().filter(|l| !l.is_empty()).reversed()
+        Ok(admin(v, name, [El.of("h2").say(t("Backups", "پشتیبان‌ها")), El.of("table").all(old.map(|b| El.of("tr").add(El.of("td").set("dir", "ltr").say(match b.to_i64() { Some(ms) => DateTime.from_ms(ms).text(), None => b })).add(El.of("td").add(press(v, "restore", name, b, t("Go back to this", "برگرد به این")))))), El.of("h2").say(t("Log", "گزارش")), El.of("pre").set("dir", "ltr").set("style", "overflow:auto;max-height:30rem;font-size:.85rem").say(log.text)]))
+    })?
+}
+test "the panel asks for the second step, and the helper for every work" needs { Clock, Env, Fs, Http, Ai, Tcp } {
+    let m = TestDb.new()
+    provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
+        setup()?
+        users_setup()?
+        server_setup()?
+        let key = signed_in()?
+        for path in ["/server", "/server/diary", "/server/shop"] { assert ask("GET", path, "ab".repeat(32), "").headers["location"] == "/login" && ask("GET", path, key, "").headers["location"] == "/server/code" }
+        assert post("/server/do", key, ["do": "stop", "name": "shop"]).headers["location"] == "/server/code"
+        assert ask("GET", "/server/code", key, "").body.contains("<svg")
+        let secret = kept("second-new:1")? ?? fail "no secret"
+        assert post("/server/code", key, ["code": "12"]).status == 200 && kept("second:1")? == None
+        let code = Totp.at(secret, Clock.now_ms() / 1000)?
+        assert post("/server/code", key, ["code": code]).headers["location"] == "/server"
+        // the same digits do not open a second session
+        assert post("/server/code", key, ["code": code]).status == 200 && !ask("GET", "/server/code", key, "").body.contains("<svg")
+        let state = "\{\"ok\":true,\"text\":\"\",\"data\":\{\"host\":\"box<1>\",\"load\":\"0.1\",\"days\":3,\"cores\":2,\"memory\":2000,\"free\":900,\"disk_free\":9000,\"sites\":[\{\"name\":\"shop\",\"state\":\"active\",\"memory\":28,\"since\":\"\",\"port\":8100,\"backups\":1\}]\}\}\n"
+        let heard = channel(9)
+        provide Tcp { open: |h, _, _| { assert h == "unix:/run/zurvan/helper.sock"; 1 }, secure: |_, _| {}, send: |_, b| { let _ = heard.send(b.text() ?? ""); }, receive: |_, _| Bytes.of(state), close: |_| {} } {
+            let r = ask("GET", "/server", key, "")
+            assert r.status == 200 && r.body.contains("box&lt;1&gt;") && r.body.contains("127.0.0.1:8100") && (heard.receive() ?? "").contains("\"do\":\"state\"")
+            assert post("/server/do", key, ["do": "reboot", "name": "shop"]).status == 400
+            assert post("/server/do", key, ["do": "stop", "name": "shop"]).status == 200 && heard.receive() == Some("\{\"do\":\"stop\",\"name\":\"shop\",\"which\":\"\",\"who\":\"a@b.ir\"\}\n")
+        }
+    }
+}

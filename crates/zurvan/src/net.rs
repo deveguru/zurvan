@@ -31,8 +31,11 @@ async fn reach(host: &str, port: u16) -> Result<TcpStream, String> {
     timeout(WAIT * 3, go).await.map_err(|_| format!("{host}: no answer in time"))?
 }
 async fn open(host: String, port: i64, secure: bool) -> Result<i64, String> {
-    static N: AtomicI64 = AtomicI64::new(1); let port = u16::try_from(port).map_err(|_| format!("{port} is not a port"))?; let t = reach(&host, port).await?; let _ = t.set_nodelay(true);
-    let t: Way = if secure { lock(Box::new(t), &host).await? } else { Box::new(t) }; let (r, w) = tokio::io::split(t); let l = Line { ear: Mutex::new(Some(r)), mouth: Mutex::new(Some(w)), used: std::sync::Mutex::new(Instant::now()) }; let id = N.fetch_add(1, SeqCst);
+    static N: AtomicI64 = AtomicI64::new(1);
+    // `unix:/run/x.sock` is a door on this computer; it never goes through a proxy
+    #[cfg(unix)] let near: Option<Way> = if let Some(p) = host.strip_prefix("unix:") { if !p.starts_with('/') || secure { return Err(format!("{host}: expected unix:/a/path, without encryption")) } Some(Box::new(tokio::net::UnixStream::connect(p).await.map_err(|e| why(&host, e))?)) } else { None };
+    #[cfg(not(unix))] let near: Option<Way> = None;
+    let t: Way = if let Some(t) = near { t } else { let port = u16::try_from(port).map_err(|_| format!("{port} is not a port"))?; let t = reach(&host, port).await?; let _ = t.set_nodelay(true); if secure { lock(Box::new(t), &host).await? } else { Box::new(t) } }; let (r, w) = tokio::io::split(t); let l = Line { ear: Mutex::new(Some(r)), mouth: Mutex::new(Some(w)), used: std::sync::Mutex::new(Instant::now()) }; let id = N.fetch_add(1, SeqCst);
     // a program that forgets to close does not keep connections for ever
     let mut g = LINES.lock().unwrap(); g.retain(|_, l| l.used.lock().unwrap().elapsed() < FORGET || Arc::strong_count(l) > 1); g.insert(id, Arc::new(l)); Ok(id)
 }

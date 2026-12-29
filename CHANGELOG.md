@@ -11,6 +11,8 @@
 - **A package can be allowed a service only in part:** `--allow Http:api.example.com,Fs:data`. It cannot follow a redirect to another host, hand the limit off to a task, or leave the folder.
 - **A whole site from pieces:** `zurvan new shop --with shop,blog,assistant --lang fa` writes ordinary Zurvan code with its tests: people, blog, shop, contact form, searchable texts, an AI assistant. `zurvan with NAME` adds a piece later and never touches your files.
 - **Programs as services of a Linux server:** `zurvan service add`, `list`, `log`, `backup`, `restore`, `remove`, `address`. Every site runs under a user of its own without any rights; a new version that does not answer is taken back.
+- **A control panel, first part:** `zurvan panel` installs it on a Linux server: load, sites, logs, backups and going back to one. It is written in Zurvan and has no rights of its own; a small helper does a closed list of works by name and writes down each one. Signing in needs the six digits of an authenticator app (`Totp` in the library).
+- `Tcp.open("unix:/run/x.sock", ...)` opens a door on the same computer.
 - **`zurvan hardware`** looks at the computer and says what Zurvan makes of it, with the reason for every decision. Services get their limits from it.
 - **Packages straight from GitHub:** `zurvan add github:owner/repo@tag`, fixed to one commit. `GitHub` in the library searches and reads open source projects.
 - **`zurvan mcp`:** the compiler as a tool server for coding agents: look things up, check, test.

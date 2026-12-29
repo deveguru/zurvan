@@ -69,7 +69,7 @@ route POST "/admin/users" (req: Request) -> Response fails needs { Db, Clock } {
 
 /// For the tests of the other pieces: a key of somebody who is signed in.
 fn signed_in() -> str fails needs { Db, Clock } { add_user("a@b.ir", "long enough 1") catch _ {}; Session.start(User { id: 1, email: "a@b.ir" }, 900)? }
-test "no account, then the first one, then signing in" needs { Clock, Env, Fs, Http, Ai } {
+test "no account, then the first one, then signing in" needs { Clock, Env, Fs, Http, Ai, Tcp } {
     let m = TestDb.new()
     provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
         setup()?

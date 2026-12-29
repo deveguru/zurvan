@@ -21,7 +21,7 @@ route POST "/admin/docs" (req: Request) -> Response fails needs { Db, Clock } {
         Ok(admin(v, t("Knowledge", "دانسته‌ها"), [El.of("p").say("{f["source"]}: {n}"), doc_form().show("/admin/docs", t("Keep", "نگه دار"), v.token, [:], [:])]))
     })?
 }
-test "what was put in is found" needs { Clock, Env, Fs, Http, Ai } {
+test "what was put in is found" needs { Clock, Env, Fs, Http, Ai, Tcp } {
     let m = TestDb.new()
     provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
         setup()?

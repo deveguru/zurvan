@@ -6,7 +6,7 @@ def ok(x,why):
     global n; n+=1
     if not x: print('FAILED',str(why)[:1500]); sys.exit(1)
 # every piece alone and all of them, in both languages
-for name,ask,lang in [('page','page','en'),('blog','blog','fa'),('shop','shop','en'),('form','form','fa'),('assistant','assistant','en'),('all','blog,shop,form,assistant','fa')]:
+for name,ask,lang in [('page','page','en'),('blog','blog','fa'),('shop','shop','en'),('form','form','fa'),('assistant','assistant','en'),('server','server','fa'),('all','blog,shop,form,assistant','fa')]:
     x=r('new',name,'--with',ask,'--lang',lang); ok(x.returncode==0,x.stderr); x=r('test',name,'--no-cache'); ok(x.returncode==0 and ' 0 failed' in x.stdout,x.stdout+x.stderr)
 # a piece that comes later leaves your own changes alone
 p=D+'/blog/blog.zur'; s=open(p,encoding='utf8').read(); open(p,'w',encoding='utf8').write(s+'// mine\n'); x=r('with','shop','--at','blog'); ok(x.stdout.strip()=='added shop' and open(p,encoding='utf8').read().endswith('// mine\n'),x.stdout+x.stderr); x=r('check','blog'); ok(x.returncode==0,x.stderr)

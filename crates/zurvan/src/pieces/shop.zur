@@ -117,7 +117,7 @@ route POST "/admin/shop/{id}" (req: Request, id: i64) -> Response fails needs { 
 route GET "/admin/orders" (req: Request) -> Response fails needs { Db, Clock } {
     inside(req, |v| { let all: List<Bought> = Sql.all("SELECT id, number, name, phone, address, items, total, paid, payment, reference, day FROM orders ORDER BY id DESC LIMIT 200", [])?; Ok(admin(v, t("Orders", "سفارش‌ها"), [El.table(Table { columns: [t("Number", "شماره"), t("Buyer", "خریدار"), t("Goods", "کالا"), t("Sum", "مبلغ"), t("Paid", "پرداخت")], rows: all.map(|o| [o.number, "{o.name}, {o.phone}, {o.address}", o.items, price(o.total), if o.paid == 1 { "{t("yes", "بله")} {o.reference}" } else { t("no", "نه") }]) })])) })?
 }
-test "buying, with and without a gateway" needs { Clock, Env, Fs, Http, Ai } {
+test "buying, with and without a gateway" needs { Clock, Env, Fs, Http, Ai, Tcp } {
     let m = TestDb.new()
     provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
         setup()?

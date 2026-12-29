@@ -1,0 +1,32 @@
+// A form for messages; you read them at /admin/messages.
+struct Message { id: i64, name: str, contact: str, text: str, day: str }
+fn form_menu() -> List<Menu> { [Menu { to: "/contact", words: t("Contact", "تماس") }] }
+fn form_admin() -> List<Menu> { [Menu { to: "/admin/messages", words: t("Messages", "پیام‌ها") }] }
+fn form_setup() fails needs { Db } { Sql.exec("CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY {if Db.kind() == "mysql" { "AUTO_INCREMENT" } else { "" }}, name TEXT NOT NULL, contact TEXT NOT NULL, text TEXT NOT NULL, day VARCHAR(10) NOT NULL)", [])? }
+fn contact() -> Form { Form { fields: [words("name", t("Name", "نام"), "text").to(120.0), words("contact", t("Email or phone", "ایمیل یا تلفن"), "text").to(190.0), words("text", t("Message", "پیام"), "textarea").from(3.0).to(5000.0)] } }
+route GET "/contact" (req: Request) -> Response fails needs { Db } { let v = visitor(req)?; show(v, t("Contact", "تماس"), [contact().show("/contact", t("Send", "فرستادن"), v.token, [:], [:])]) }
+route POST "/contact" (req: Request) -> Response fails needs { Db, Clock } {
+    let f = sent(req)?
+    let v = visitor(req)?
+    let bad = contact().check(f)
+    if bad.len() > 0 { return show(v, t("Contact", "تماس"), [contact().show("/contact", t("Send", "فرستادن"), v.token, f, told(bad))]) }
+    if !Limit.allow("contact:{v.key}", 5, 3600)? || !Limit.allow("contact", 300, 3600)? { return trouble(429, t("Too many messages. Please come back in an hour.", "پیام زیادی رسیده. یک ساعت دیگر بیایید.")) }
+    Sql.exec("INSERT INTO messages(name, contact, text, day) VALUES(?, ?, ?, ?)", [Text(f["name"]), Text(f["contact"]), Text(f["text"]), Text(DateTime.now().text().slice(0, 10))])?
+    show(v, t("Thank you, your message is here.", "سپاس، پیام شما رسید."), [])
+}
+route GET "/admin/messages" (req: Request) -> Response fails needs { Db, Clock } {
+    inside(req, |v| { let all: List<Message> = Sql.all("SELECT id, name, contact, text, day FROM messages ORDER BY id DESC LIMIT 200", [])?; Ok(admin(v, t("Messages", "پیام‌ها"), [El.table(Table { columns: [t("Day", "روز"), t("Name", "نام"), t("Contact", "تماس"), t("Message", "پیام")], rows: all.map(|m| [m.day, m.name, m.contact, m.text]) })])) })?
+}
+test "a message arrives, and not too many" needs { Clock, Env, Fs, Http, Ai } {
+    let m = TestDb.new()
+    provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
+        setup()?
+        users_setup()?
+        form_setup()?
+        let v = "ef".repeat(32)
+        assert post("/contact", v, ["name": "a", "contact": "b", "text": ""]).body.contains("role=\"alert\"")
+        for _ in 0..5 { assert post("/contact", v, ["name": "a", "contact": "b", "text": "<b>hello"]).status == 200 }
+        assert post("/contact", v, ["name": "a", "contact": "b", "text": "hello"]).status == 429
+        assert ask("GET", "/admin/messages", signed_in()?, "").body.contains("&lt;b&gt;hello")
+    }
+}

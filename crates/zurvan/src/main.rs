@@ -4,6 +4,8 @@ use zurvan::{image, ir::IProg, run::{self, Engine, Loaded}};
 const HELP: &str = "Zurvan - the programming language for agents and the modern web. By Guru DragonBlood, https://zurvan.guru
 
   zurvan new NAME              start a project
+  zurvan new NAME --with blog,shop [--lang fa]   a whole site from pieces; `zurvan with` lists them
+  zurvan with NAME [--at DIR]  add a piece to a site
   zurvan run [PATH] [ARGS]     run a file or project
   zurvan check [PATH]          find mistakes without running
   zurvan test [PATH]           run the tests; unchanged tests are skipped
@@ -11,6 +13,9 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
   zurvan build [PATH] -o FILE  make one program file that needs nothing else
       --target linux|windows   also from the other system
       --target web             a page: -o is the folder
+  zurvan service add PATH [--port N]   keep a site running on a Linux server; also list, log, stop, start,
+                               restart, backup, restore, remove, and address NAME DOMAIN (a file for nginx)
+  zurvan hardware              what this computer can do, and what Zurvan makes of it
   zurvan deploy [PATH] --to NAME   put it on a cPanel host (~/.zurvan/hosts.json)
   zurvan add NAME              add a package: a name, github:owner/repo, an https address or a folder
       --allow Http,Db          what it may touch; it says itself what it asks for
@@ -87,7 +92,19 @@ fn main() {
             println!("{n} file(s) {}", if look { "are not tidy" } else { "changed" }); exit((bad > 0 || look && n > 0) as i32)
         }
         "update" => match zurvan::update::update(flag("--check", false).is_some()) { Ok(m) => println!("{m}"), Err(e) => die(e) },
-        "new" => { let Some(n) = a.first() else { die("a name is needed: zurvan new hello".into()) }; let d = Path::new(n); if d.exists() { die(format!("{n} already exists")) } std::fs::create_dir_all(d).and_then(|_| std::fs::write(d.join("main.zur"), "fn greet(name: str) -> str { \"Hello, {name}!\" }\n\nfn main() { print(greet(\"Zurvan\")) }\n\ntest \"greets by name\" {\n    assert greet(\"Guru\") == \"Hello, Guru!\"\n}\n")).unwrap_or_else(|e| die(e.to_string())); println!("{n}/main.zur is ready: cd {n}, then `zurvan run` and `zurvan test`") }
+        "hardware" => { let s = zurvan::hardware::look(); let p = zurvan::hardware::plan(&s); if json { println!("{:#}", zurvan::hardware::json(&s, &p)) } else { println!("{}", zurvan::hardware::show(&s, &p)) } }
+        "service" => {
+            use zurvan::service as v; let port = flag("--port", true).map(|p| p.parse::<u16>().unwrap_or_else(|_| die("--port needs a number".into()))); let named = flag("--name", true); let what: String = if a.is_empty() { "list".into() } else { a.remove(0) }; if !cfg!(target_os = "linux") { die("services are for Linux servers; here use `zurvan run`".into()) }
+            let one = || a.first().cloned().unwrap_or_else(|| die(format!("which one? `zurvan service {what} NAME`")));
+            let r = match what.as_str() {
+                "list" => Ok(v::list()), "add" => { let at = one(); let n = named.unwrap_or_else(|| Path::new(&at).canonicalize().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_default()); let p = load(&at); if p.main.is_none() { die("there is no `fn main()`".into()) } v::add(&n, &pack(p, "linux"), port) }
+                "start" | "stop" | "restart" => v::turn(&one(), &what), "log" => v::log(&one(), 100), "remove" => v::remove(&one()), "backup" => v::backup(&one()), "restore" => v::restore(&one(), a.get(1).map(|s| s.as_str())), "address" => v::address(&one(), a.get(1).map_or("", |s| s)),
+                x => Err(format!("unknown: {x}; there are list, add, start, stop, restart, log, backup, restore, address, remove")),
+            }; match r { Ok(m) => println!("{m}"), Err(e) => die(e) }
+        }
+        "with" => { let at = flag("--at", true).unwrap_or(".".into()); let ask: Vec<String> = a.iter().flat_map(|x| x.split(',')).map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(); if ask.is_empty() { println!("{}", zurvan::start::list()); return } match zurvan::start::with(Path::new(&at), &ask) { Ok(m) => println!("{m}"), Err(e) => die(e) } }
+        "new" => { let lang = flag("--lang", true).unwrap_or("en".into()); if let Some(w) = flag("--with", true) { let Some(n) = a.first() else { die("a name is needed: zurvan new shop --with shop,blog".into()) }; let ask: Vec<String> = w.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty() && x != "page").collect(); match zurvan::start::site(Path::new(n), &ask, &lang) { Ok(m) => println!("{m}"), Err(e) => die(e) } return }
+            let Some(n) = a.first() else { die("a name is needed: zurvan new hello".into()) }; let d = Path::new(n); if d.exists() { die(format!("{n} already exists")) } std::fs::create_dir_all(d).and_then(|_| std::fs::write(d.join("main.zur"), "fn greet(name: str) -> str { \"Hello, {name}!\" }\n\nfn main() { print(greet(\"Zurvan\")) }\n\ntest \"greets by name\" {\n    assert greet(\"Guru\") == \"Hello, Guru!\"\n}\n")).unwrap_or_else(|e| die(e.to_string())); println!("{n}/main.zur is ready: cd {n}, then `zurvan run` and `zurvan test`") }
         "guide" => { // the same page that is in the repository; a word shows only the parts that have it
             let g = include_str!("../../../docs/guide.md"); let Some(w) = a.first() else { println!("{g}"); return }; let w = w.to_lowercase(); let parts: Vec<&str> = g.split("\n## ").skip(1).collect(); let hit: Vec<&&str> = parts.iter().filter(|p| p.lines().next().unwrap_or("").to_lowercase().contains(&w)).collect();
             let hit = if hit.is_empty() { parts.iter().filter(|p| p.to_lowercase().contains(&w)).collect() } else { hit }; if hit.is_empty() { die(format!("nothing about `{w}`; the parts are: {}", parts.iter().map(|p| p.lines().next().unwrap_or("")).collect::<Vec<_>>().join(", "))) } for p in hit { println!("## {}\n", p.trim_end()) }

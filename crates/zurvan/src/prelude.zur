@@ -297,6 +297,15 @@ extern fn rows_<T>(text: str) -> T fails
 fn Sql.all<T>(sql: str, args: List<Value>) -> List<T> fails needs { Db } { rows_(Db.run(sql, args)?)? }
 fn Sql.first<T>(sql: str, args: List<Value>) -> T? fails needs { Db } { let rows: List<T> = Sql.all(sql, args)?; rows.first() }
 fn Sql.exec(sql: str, args: List<Value>) fails needs { Db } { let _ = Db.change(sql, args)? }
+/// An empty SQLite database in memory for tests; no file is touched:
+/// `let m = TestDb.new()` and then `provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } { ... }`
+struct TestDb { id_: i64 }
+extern fn test_db_() -> i64
+extern fn test_run_(id: i64, sql: str, args: List<Value>) -> str fails
+extern fn test_change_(id: i64, sql: str, args: List<Value>) -> Changed fails
+fn TestDb.new() -> TestDb { TestDb { id_: test_db_() } }
+fn TestDb.run(self, sql: str, args: List<Value>) -> str fails { test_run_(self.id_, sql, args)? }
+fn TestDb.change(self, sql: str, args: List<Value>) -> Changed fails { test_change_(self.id_, sql, args)? }
 struct Found_ { n: i64 }
 /// Makes a table of the library when it is not there. In MySQL every CREATE quietly ends the open transaction, even
 /// `IF NOT EXISTS` for a table that exists, so it is only sent when it is really needed.

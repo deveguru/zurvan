@@ -1,0 +1,5 @@
+namespace trees
+enum Tree { Leaf, Node { a: Tree, b: Tree } }
+fn make(d: i64) -> Tree { if d == 0 { Tree.Leaf } else { Tree.Node { a: make(d - 1), b: make(d - 1) } } }
+fn count(t: Tree) -> i64 { match t { .Leaf => 1, .Node { a, b } => count(a) + count(b) + 1 } }
+pub fn main() needs { std.sys.Host } { let n = 0i64; for _i in 0..60u64 { let t = make(16); n += count(t) }; std.sys.Stdio.println("$n") }

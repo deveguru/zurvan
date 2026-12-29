@@ -1,0 +1,84 @@
+// Made by `zurvan new`. This is ordinary code and belongs to you: change whatever you like.
+// `pieces.zur` is written again by `zurvan with`; every other file stays as you left it.
+const NAME: str = "%NAME%"
+const LANG: str = "%LANG%"
+
+struct Menu { to: str, words: str }
+fn t(en: str, fa: str) -> str { if LANG == "fa" { fa } else { en } }
+
+fn look() -> str {
+    Css.empty()
+        .rule("*", ["box-sizing": "border-box"])
+        .rule("body", ["margin": "0 auto", "max-width": "60rem", "padding": "1rem", "font": "1.05rem/1.8 system-ui, Tahoma, sans-serif", "color": "#1c1b22", "background": "#fbfaf7"])
+        .rule("header, footer", ["display": "flex", "flex-wrap": "wrap", "gap": ".4rem 1.2rem", "align-items": "baseline", "padding": ".8rem 0"])
+        .rule("header a:first-child", ["font-weight": "700", "font-size": "1.25rem"])
+        .rule("a", ["color": "#4b2a86"])
+        .rule("input, textarea, select, button", ["font": "inherit", "padding": ".5rem .7rem", "border": "1px solid #9a94a8", "border-radius": ".3rem", "background": "#fff", "color": "inherit", "max-width": "100%"])
+        .rule("textarea", ["width": "100%", "min-height": "9rem"])
+        .rule("button", ["background": "#4b2a86", "color": "#fff", "border": "0", "cursor": "pointer"])
+        .rule("label", ["display": "block"])
+        .rule("small[role=alert], .bad", ["display": "block", "color": "#a01919"])
+        .rule("table", ["border-collapse": "collapse", "width": "100%", "display": "block", "overflow-x": "auto"])
+        .rule("td, th", ["text-align": "start", "padding": ".4rem .8rem .4rem 0", "border-bottom": "1px solid #ddd8e4"])
+        .when("(prefers-color-scheme: dark)", Css.empty().rule("body", ["color": "#ece9f2", "background": "#16131d"]).rule("a", ["color": "#c5a8ff"]).rule("input, textarea, select", ["background": "#221d2d"]).rule("small[role=alert], .bad", ["color": "#ff9a9a"]).rule("td, th", ["border-color": "#3a3348"]))
+        .text()
+}
+
+// ---- small values that must last, such as the secret of the forms
+struct Kept { value: str }
+fn setup() fails needs { Db } {
+    Sql.exec("CREATE TABLE IF NOT EXISTS kept(name VARCHAR(80) PRIMARY KEY, value TEXT NOT NULL)", [])?
+    if kept("secret")? == None { keep("secret", Bytes.random(32).hex())? }
+}
+fn kept(name: str) -> str? fails needs { Db } { let k: Kept? = Sql.first("SELECT value FROM kept WHERE name = ?", [Text(name)])?; Ok(match k { Some(k) => Some(k.value), None => None }) }
+fn keep(name: str, value: str) fails needs { Db } { Sql.transaction(|| { Sql.exec("DELETE FROM kept WHERE name = ?", [Text(name)])?; Sql.exec("INSERT INTO kept(name, value) VALUES(?, ?)", [Text(name), Text(value)])?; Ok(1) })?; }
+
+// ---- every visitor has a random key in a cookie; forms are only taken from pages of this site
+fn visit(req: Request) -> str { let v = req.cookie("visit") ?? ""; if Regex.test(r"^[0-9a-f]{64}$", v) { v } else { "" } }
+struct Visitor { key: str, fresh: bool, token: str }
+fn visitor(req: Request) -> Visitor fails needs { Db } { let v = visit(req); let key = if v.is_empty() { Bytes.random(32).hex() } else { v }; Visitor { key, fresh: v.is_empty(), token: Csrf.token(kept("secret")? ?? "", key) } }
+/// The values of a form, only when it was opened on this site by the same visitor.
+fn sent(req: Request) -> Map<str, str> fails needs { Db } { let f = req.form(); let v = visit(req); if v.is_empty() || !Csrf.ok(f.get("csrf") ?? "", kept("secret")? ?? "", v) { fail t("This page was open for too long. Go back, load it again and send it once more.", "این صفحه زمان زیادی باز بوده. برگردید، صفحه را تازه کنید و دوباره بفرستید.") }; f }
+
+fn show(v: Visitor, title: str, parts: List<El>) -> Response { shown(v, title, menu(), parts) }
+fn shown(v: Visitor, title: str, links: List<Menu>, parts: List<El>) -> Response {
+    var site = Site.of(LANG, if title.is_empty() { NAME } else { "{title} | {NAME}" })
+    site.style = look()
+    let head = El.of("header").add(El.link("/", NAME)).add(El.of("nav").all(links.map(|m| El.of("span").add(El.link(m.to, m.words)).say("  "))))
+    var main = El.of("main")
+    if !title.is_empty() { main = main.add(El.of("h1").say(title)) }
+    var r = Response.html(site.page([head, main.all(parts), El.of("footer").say(NAME)]))
+    r.guard([])
+    if v.fresh { r.set_cookie("visit", v.key, 30 * 86400) }
+    r
+}
+/// A page about something that went wrong; what really happened goes to the log, not to the visitor.
+fn trouble(status: i64, words: str) -> Response { var r = shown(Visitor { key: "", fresh: false, token: "" }, words, menu(), []); r.status = status; r }
+fn words(name: str, label: str, kind: str) -> Field { Field.of(name, label, kind) }
+/// The marks of `Form.check` in words.
+fn told(bad: Map<str, str>) -> Map<str, str> { var m = bad; for k in bad.keys() { m[k] = match bad[k] { "missing" => t("Please fill this in.", "این را پر کنید."), "low" => t("This is too short or too small.", "کوتاه‌تر یا کمتر از حد مجاز است."), "high" => t("This is too long or too large.", "بلندتر یا بیشتر از حد مجاز است."), _ => t("This does not look right.", "درست به نظر نمی‌رسد.") } }; m }
+
+route GET "/" (req: Request) -> Response fails needs { Db } { let v = visitor(req)?; show(v, "", home()) }
+fn home() -> List<El> { [El.of("h1").say(t("Welcome to {NAME}", "به {NAME} خوش آمدید")), El.of("ul").all(menu().map(|m| El.of("li").add(El.link(m.to, m.words))))] }
+route GET "/health" () -> str { "ok" }
+route GET "/robots.txt" () -> str { "User-agent: *\nDisallow: /admin\n" }
+
+fn main() fails {
+    setup()?
+    pieces_setup()?
+    serve((Env.get("PORT") ?? "8080").to_i64() ?? 8080, app)?
+}
+
+test "the front page, and forms only from this site" needs { Clock, Env, Fs, Http, Ai } {
+    let m = TestDb.new()
+    provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
+        setup()?
+        pieces_setup()?
+        let r = ask("GET", "/", "", "")
+        assert r.status == 200 && r.body.contains(NAME) && r.headers["set-cookie"].contains("HttpOnly") && r.headers.has("content-security-policy")
+        assert (sent(Request { method: "POST", path: "/", query: [:], headers: [:], body: "csrf=x" }) catch _ { ["no": "no"] }).has("no")
+    }
+}
+/// For the tests: a request of a visitor with this key.
+fn ask(method: str, path: str, key: str, body: str) -> Response needs { Db, Clock, Env, Fs, Http, Ai } { let p = path.split("?"); var q: Map<str, str> = [:]; for x in (p.get(1) ?? "").split("&") { let k = x.split("="); if k.len() == 2 { q[k[0]] = Url.decode(k[1]) } }; app(Request { method, path: p[0], query: q, headers: ["cookie": "visit={key}"], body }) }
+fn post(path: str, key: str, values: Map<str, str>) -> Response needs { Db, Clock, Env, Fs, Http, Ai } { let token = Csrf.token((kept("secret") catch _ { None }) ?? "", key); ask("POST", path, key, "&".join(["csrf={token}"].concat(values.keys().map(|k| "{k}={Url.encode(values[k])}")))) }

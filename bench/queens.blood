@@ -1,0 +1,12 @@
+namespace queens
+fn place(row: i64, n: i64, mut cols: Vec<i64>) -> i64 {
+    if row == n { return 1 }
+    let found = 0i64
+    for c in 0..n {
+        let ok = true
+        for r in 0..row { let d = cols[r.to_u64()] - c; if d == 0 || d == row - r || d == r - row { ok = false; break } }
+        if ok { cols[row.to_u64()] = c; found += place(row + 1, n, mut cols) }
+    }
+    found
+}
+pub fn main() needs { std.sys.Host } { let cols = Vec.filled<i64>(11, 0); let n = place(0, 11, mut cols); std.sys.Stdio.println("$n") }

@@ -14,6 +14,9 @@ pub mod check; pub mod expand; pub mod fmt; pub mod front; pub mod lex; pub mod 
 #[cfg(not(target_arch = "wasm32"))] pub mod page;
 #[cfg(not(target_arch = "wasm32"))] pub mod project;
 #[cfg(not(target_arch = "wasm32"))] pub mod mcp;
+#[cfg(not(target_arch = "wasm32"))] pub mod start;
+#[cfg(not(target_arch = "wasm32"))] pub mod hardware;
+#[cfg(not(target_arch = "wasm32"))] pub mod service;
 #[cfg(not(target_arch = "wasm32"))] pub mod run;
 #[cfg(not(target_arch = "wasm32"))] pub mod sched;
 #[cfg(not(target_arch = "wasm32"))] pub mod stacks;

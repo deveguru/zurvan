@@ -1,0 +1,156 @@
+// Products, a basket and orders. With `gateway.json` (see examples/gateways) and PAY_KEY the buyer pays at once;
+// without them the order is kept and you talk to the buyer.
+struct Product { id: i64, name: str, about: str, price: i64, stock: i64 }
+struct InBasket { id: i64, name: str, price: i64, stock: i64, many: i64 }
+struct Bought { id: i64, number: str, name: str, phone: str, address: str, items: str, total: i64, paid: i64, payment: str, reference: str, day: str }
+fn shop_menu() -> List<Menu> { [Menu { to: "/shop", words: t("Shop", "فروشگاه") }, Menu { to: "/basket", words: t("Basket", "سبد خرید") }] }
+fn shop_admin() -> List<Menu> { [Menu { to: "/admin/shop", words: t("Products", "کالاها") }, Menu { to: "/admin/orders", words: t("Orders", "سفارش‌ها") }] }
+fn shop_setup() fails needs { Db } {
+    let key = "INTEGER PRIMARY KEY {if Db.kind() == "mysql" { "AUTO_INCREMENT" } else { "" }}"
+    Sql.exec("CREATE TABLE IF NOT EXISTS products(id {key}, name TEXT NOT NULL, about TEXT NOT NULL, price BIGINT NOT NULL, stock BIGINT NOT NULL)", [])?
+    Sql.exec("CREATE TABLE IF NOT EXISTS baskets(who VARCHAR(64) NOT NULL, product BIGINT NOT NULL, many BIGINT NOT NULL, PRIMARY KEY(who, product))", [])?
+    Sql.exec("CREATE TABLE IF NOT EXISTS orders(id {key}, number VARCHAR(40) NOT NULL UNIQUE, name TEXT NOT NULL, phone VARCHAR(40) NOT NULL, address TEXT NOT NULL, items TEXT NOT NULL, total BIGINT NOT NULL, paid BIGINT NOT NULL, payment VARCHAR(190) NOT NULL, reference VARCHAR(190) NOT NULL, day VARCHAR(10) NOT NULL)", [])?
+}
+fn price(n: i64) -> str { if LANG == "fa" { Persian.toman(n) } else { Math.grouped(n) } }
+fn who(v: Visitor) -> str { Hash.sha256(Bytes.of("basket:{v.key}")) }
+fn basket(v: Visitor) -> List<InBasket> fails needs { Db } { Sql.all("SELECT p.id AS id, p.name AS name, p.price AS price, p.stock AS stock, b.many AS many FROM baskets b JOIN products p ON p.id = b.product WHERE b.who = ? ORDER BY p.id", [Text(who(v))])? }
+fn total(b: List<InBasket>) -> i64 { b.map(|x| x.price * x.many).sum() }
+fn button(to: str, token: str, name: str, value: str, label: str) -> El { El.of("form").set("method", "post").set("action", to).add(El.of("input").set("type", "hidden").set("name", "csrf").set("value", token)).add(El.of("input").set("type", "hidden").set("name", name).set("value", value)).add(El.of("button").say(label)) }
+
+route GET "/shop" (req: Request, page: str?) -> Response fails needs { Db } {
+    let v = visitor(req)?
+    let at = clamp((page ?? "1").to_i64() ?? 1, 1, 100000)
+    let all: List<Product> = Sql.all("SELECT id, name, about, price, stock FROM products ORDER BY id DESC LIMIT 25 OFFSET ?", [Int((at - 1) * 24)])?
+    var parts = all.slice(0, 24).map(|p| El.of("article").add(El.of("h2").add(El.link("/shop/{p.id}", p.name))).add(El.of("p").say(price(p.price))))
+    if all.is_empty() { parts.push(El.of("p").say(t("Nothing here yet.", "هنوز چیزی نیست."))) }
+    if all.len() > 24 { parts.push(El.link("/shop?page={at + 1}", t("More", "بیشتر"))) }
+    show(v, t("Shop", "فروشگاه"), parts)
+}
+route GET "/shop/{id}" (req: Request, id: i64) -> Response fails needs { Db } {
+    let v = visitor(req)?
+    let p: Product? = Sql.first("SELECT id, name, about, price, stock FROM products WHERE id = ?", [Int(id)])?
+    match p { Some(p) => show(v, p.name, [El.of("p").say(price(p.price)), El.of("div").add(El.raw(Markdown.to_html(p.about))), if p.stock > 0 { button("/basket", v.token, "add", "{p.id}", t("Put into the basket", "افزودن به سبد")) } else { El.of("p").say(t("Sold out", "ناموجود")) }]), None => trouble(404, t("There is no such product.", "چنین کالایی نیست.")) }
+}
+route GET "/api/products" () -> List<Product> fails needs { Db } { Sql.all("SELECT id, name, about, price, stock FROM products ORDER BY id DESC LIMIT 200", [])? }
+
+fn buyer() -> Form { Form { fields: [words("name", t("Name", "نام"), "text").to(120.0), words("phone", t("Phone", "تلفن"), "tel"), words("address", t("Address", "نشانی"), "textarea").to(1000.0)] } }
+fn basket_page(v: Visitor, note: str, typed: Map<str, str>, bad: Map<str, str>) -> Response fails needs { Db } {
+    let b = basket(v)?
+    if b.is_empty() { return show(v, t("Basket", "سبد خرید"), [El.of("p").say(t("Your basket is empty.", "سبد شما خالی است."))]) }
+    let rows = b.map(|x| El.of("tr").add(El.of("td").say(x.name)).add(El.of("td").say("{x.many}")).add(El.of("td").say(price(x.price * x.many))).add(El.of("td").add(button("/basket", v.token, "drop", "{x.id}", t("Remove", "حذف")))))
+    show(v, t("Basket", "سبد خرید"), [El.of("p").class("bad").say(note), El.of("table").all(rows), El.of("p").say("{t("Together", "جمع")}: {price(total(b))}"), buyer().show("/order", t("Order", "ثبت سفارش"), v.token, typed, bad)])
+}
+route GET "/basket" (req: Request) -> Response fails needs { Db } { basket_page(visitor(req)?, "", [:], [:])? }
+route POST "/basket" (req: Request) -> Response fails needs { Db } {
+    let f = sent(req)?
+    let v = visitor(req)?
+    let drop = (f.get("drop") ?? "").to_i64()
+    if let Some(id) = drop { Sql.exec("DELETE FROM baskets WHERE who = ? AND product = ?", [Text(who(v)), Int(id)])? }
+    if let Some(id) = (f.get("add") ?? "").to_i64() {
+        Sql.transaction(|| {
+            let p: Product? = Sql.first("SELECT id, name, about, price, stock FROM products WHERE id = ?", [Int(id)])?
+            let old = basket(v)?.find(|x| x.id == id)
+            let many = (match old { Some(x) => x.many, None => 0 }) + 1
+            if let Some(p) = p { if many <= min(p.stock, 99) { Sql.exec("DELETE FROM baskets WHERE who = ? AND product = ?", [Text(who(v)), Int(id)])?; Sql.exec("INSERT INTO baskets(who, product, many) VALUES(?, ?, ?)", [Text(who(v)), Int(id), Int(many)])? } }
+            Ok(1)
+        })?;
+    }
+    Response.redirect("/basket")
+}
+fn gateway() -> Gateway? needs { Fs, Clock } { let s = Fs.read("gateway.json") catch _ { return None }; Some(Gateway.read(s) catch e { Log.error("gateway.json: {e.message}"); return None }) }
+route POST "/order" (req: Request) -> Response fails needs { Db, Http, Fs, Env, Clock } {
+    let f = sent(req)?
+    let v = visitor(req)?
+    let bad = buyer().check(f)
+    if bad.len() > 0 { return basket_page(v, "", f, told(bad))? }
+    let number = "{DateTime.now().text().slice(0, 10).replace("-", "")}-{Bytes.random(8).hex()}"
+    // the prices are read again here, and the goods are taken from the stock in the same step
+    let sum = Sql.transaction(|| {
+        let b = basket(v)?
+        if b.is_empty() { fail "empty" }
+        for x in b { let c = Sql.change("UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?", [Int(x.many), Int(x.id), Int(x.many)])?; if c.rows != 1 { fail "sold out" } }
+        Sql.exec("INSERT INTO orders(number, name, phone, address, items, total, paid, payment, reference, day) VALUES(?, ?, ?, ?, ?, ?, 0, '', '', ?)", [Text(number), Text(f["name"]), Text(f["phone"]), Text(f["address"]), Text("\n".join(b.map(|x| "{x.many} × {x.name}"))), Int(total(b)), Text(DateTime.now().text().slice(0, 10))])?
+        Sql.exec("DELETE FROM baskets WHERE who = ?", [Text(who(v))])?
+        Ok(total(b))
+    }) catch e { Log.error("order: {e.message}"); return basket_page(v, t("Something in your basket has just been sold out. Look at it again.", "یکی از کالاهای سبد همین حالا تمام شد. سبد را دوباره ببینید."), f, [:])? }
+    if let Some(g) = gateway() {
+        let back = "{(Env.get("SITE_URL") ?? "").trim()}/paid/{number}"
+        let p = g.start(Order { number, amount: sum, about: "{NAME} {number}", back }, ["merchant": Env.get("PAY_KEY") ?? ""]) catch e { Log.error("payment of {number}: {e.message}"); return show(v, t("Your order is kept", "سفارش شما ثبت شد"), [El.of("p").say(t("The payment page cannot be reached now. We will call you. Number: {number}", "صفحهٔ پرداخت الان در دسترس نیست. با شما تماس می‌گیریم. شماره: {number}"))]) }
+        Sql.exec("UPDATE orders SET payment = ? WHERE number = ?", [Text(p.id), Text(number)])?
+        return Response.redirect(p.url)
+    }
+    show(v, t("Thank you", "سپاس"), [El.of("p").say("{t("Your order is kept. Number:", "سفارش شما ثبت شد. شماره:")} {number}")])
+}
+/// The gateway sends the buyer here; whether the money came is asked from the gateway itself.
+fn paid(req: Request, number: str) -> Response fails needs { Db, Http, Fs, Env, Clock } {
+    let o: Bought? = Sql.first("SELECT id, number, name, phone, address, items, total, paid, payment, reference, day FROM orders WHERE number = ?", [Text(number)])?
+    let o = match o { Some(o) => o, None => { return trouble(404, t("There is no such order.", "چنین سفارشی نیست.")) } }
+    if o.paid == 0 {
+        let g = match gateway() { Some(g) => g, None => { return trouble(404, t("There is no such order.", "چنین سفارشی نیست.")) } }
+        if o.payment.is_empty() { return trouble(404, t("There is no such order.", "چنین سفارشی نیست.")) }
+        let r = g.confirm(o.payment, Order { number, amount: o.total, about: "", back: "" }, ["merchant": Env.get("PAY_KEY") ?? ""]) catch e { Log.error("payment of {number}: {e.message}"); return trouble(402, t("The payment is not confirmed. If money was taken, it comes back or we call you. Number: {number}", "پرداخت تأیید نشد. اگر پولی کم شده، برمی‌گردد یا با شما تماس می‌گیریم. شماره: {number}")) }
+        Sql.exec("UPDATE orders SET paid = 1, reference = ? WHERE number = ? AND paid = 0", [Text(r), Text(number)])?
+    }
+    show(visitor(req)?, t("Paid, thank you", "پرداخت شد، سپاس"), [El.of("p").say("{t("Number of your order:", "شمارهٔ سفارش:")} {number}")])
+}
+route GET "/paid/{number}" (req: Request, number: str) -> Response fails needs { Db, Http, Fs, Env, Clock } { paid(req, number)? }
+route POST "/paid/{number}" (req: Request, number: str) -> Response fails needs { Db, Http, Fs, Env, Clock } { paid(req, number)? }
+
+fn product_form() -> Form { Form { fields: [words("name", t("Name", "نام"), "text").to(180.0), words("about", t("About it (Markdown)", "توضیح (Markdown)"), "textarea").free(), words("price", t("Price", "قیمت"), "number").from(0.0).to(1000000000000.0), words("stock", t("How many are there", "موجودی"), "number").from(0.0).to(1000000000.0)] } }
+route GET "/admin/shop" (req: Request) -> Response fails needs { Db, Clock } {
+    inside(req, |v| { let all: List<Product> = Sql.all("SELECT id, name, about, price, stock FROM products ORDER BY id DESC LIMIT 500", [])?; Ok(admin(v, t("Products", "کالاها"), [El.of("table").all(all.map(|p| El.of("tr").add(El.of("td").add(El.link("/admin/shop/{p.id}", p.name))).add(El.of("td").say(price(p.price))).add(El.of("td").say("{p.stock}")))), El.of("h2").say(t("A new one", "کالای تازه")), product_form().show("/admin/shop/0", t("Add", "افزودن"), v.token, [:], [:])])) })?
+}
+route GET "/admin/shop/{id}" (req: Request, id: i64) -> Response fails needs { Db, Clock } {
+    inside(req, |v| { let p: Product? = Sql.first("SELECT id, name, about, price, stock FROM products WHERE id = ?", [Int(id)])?; Ok(match p { Some(p) => admin(v, p.name, [product_form().show("/admin/shop/{id}", t("Save", "ذخیره"), v.token, ["name": p.name, "about": p.about, "price": "{p.price}", "stock": "{p.stock}"], [:])]), None => trouble(404, t("There is no such product.", "چنین کالایی نیست.")) }) })?
+}
+route POST "/admin/shop/{id}" (req: Request, id: i64) -> Response fails needs { Db, Clock } {
+    inside(req, |v| {
+        let f = sent(req)?
+        var bad = product_form().check(f)
+        for k in ["price", "stock"] { if !bad.has(k) && (f[k].trim().to_i64()) == None { bad[k] = "wrong" } }
+        if bad.len() > 0 { return Ok(admin(v, t("Products", "کالاها"), [product_form().show("/admin/shop/{id}", t("Save", "ذخیره"), v.token, f, told(bad))])) }
+        let values = [Text(f["name"].trim()), Text(f.get("about") ?? ""), Int(f["price"].trim().to_i64() ?? 0), Int(f["stock"].trim().to_i64() ?? 0)]
+        if id > 0 { Sql.exec("UPDATE products SET name = ?, about = ?, price = ?, stock = ? WHERE id = ?", values.concat([Int(id)]))? } else { Sql.exec("INSERT INTO products(name, about, price, stock) VALUES(?, ?, ?, ?)", values)? }
+        Ok(Response.redirect("/admin/shop"))
+    })?
+}
+route GET "/admin/orders" (req: Request) -> Response fails needs { Db, Clock } {
+    inside(req, |v| { let all: List<Bought> = Sql.all("SELECT id, number, name, phone, address, items, total, paid, payment, reference, day FROM orders ORDER BY id DESC LIMIT 200", [])?; Ok(admin(v, t("Orders", "سفارش‌ها"), [El.table(Table { columns: [t("Number", "شماره"), t("Buyer", "خریدار"), t("Goods", "کالا"), t("Sum", "مبلغ"), t("Paid", "پرداخت")], rows: all.map(|o| [o.number, "{o.name}, {o.phone}, {o.address}", o.items, price(o.total), if o.paid == 1 { "{t("yes", "بله")} {o.reference}" } else { t("no", "نه") }]) })])) })?
+}
+test "buying, with and without a gateway" needs { Clock, Env, Fs, Http, Ai } {
+    let m = TestDb.new()
+    provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
+        setup()?
+        users_setup()?
+        shop_setup()?
+        let key = signed_in()?
+        assert post("/admin/shop/0", key, ["name": "Tea", "about": "good", "price": "5000", "stock": "2"]).status == 303 && post("/admin/shop/0", key, ["name": "x", "price": "1.5", "stock": "1"]).body.contains("role=\"alert\"")
+        let v = "cd".repeat(32)
+        for _ in 0..5 { let _ = post("/basket", v, ["add": "1"]) }
+        assert ask("GET", "/basket", v, "").body.contains(price(10000))
+        let buy = ["name": "Ali", "phone": "0912000000", "address": "Tehran"]
+        assert post("/order", v, ["name": "Ali"]).body.contains("role=\"alert\"")
+        provide Env { get: |_| Some("k"), args: || [] } { provide Fs { read: |_| fail "no file" } {
+            assert post("/order", v, buy).body.contains("20") && ask("GET", "/basket", v, "").body.contains("<table>") == false
+            // nothing is left now
+            let _ = post("/basket", v, ["add": "1"])
+            assert ask("GET", "/basket", v, "").body.contains("<table>") == false && ask("GET", "/paid/none", v, "").status == 404
+        } }
+        assert post("/admin/shop/1", key, ["name": "Tea", "price": "5000", "stock": "1"]).status == 303
+        let _ = post("/basket", v, ["add": "1"])
+        let gate = r#"{"name":"G","unit":1,"start":{"url":"https://g.example/s","body":"{\"a\":{amount},\"b\":\"{back}\"}","ok":"ok","good":["1"]},"id":"id","page":"https://g.example/p/{id}","confirm":{"url":"https://g.example/c","body":"{\"id\":\"{id}\"}","ok":"ok","good":["1"]},"amount":"paid","reference":"ref"}"#
+        provide Env { get: |k| if k == "SITE_URL" { Some("https://shop.example") } else { Some("k") }, args: || [] } { provide Fs { read: |_| gate } {
+            let money = channel(1)
+            provide Http { send: |_, u, _, b| Response { status: 200, headers: [:], body: if u.ends_with("/s") { assert b.contains("\"a\":5000,\"b\":\"https://shop.example/paid/"); r#"{"ok":1,"id":"77"}"# } else { r#"{"ok":1,"paid":4000,"ref":"r"}"# } } } {
+                assert post("/order", v, buy).headers["location"] == "https://g.example/p/77"
+                // less money than the order says is no payment
+                let o: Bought? = Sql.first("SELECT id, number, name, phone, address, items, total, paid, payment, reference, day FROM orders ORDER BY id DESC", [])?
+                let number = (o ?? fail "no order").number
+                assert ask("GET", "/paid/{number}", v, "").status == 402
+                assert money.send(number)
+            }
+            let number = money.receive() ?? ""
+            provide Http { send: |_, _, _, _| Response { status: 200, headers: [:], body: r#"{"ok":1,"paid":5000,"ref":"r9"}"# } } { assert ask("GET", "/paid/{number}", v, "").status == 200 && ask("GET", "/admin/orders", key, "").body.contains("r9") }
+        } }
+    }
+}

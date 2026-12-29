@@ -1,0 +1,65 @@
+// Articles, written in Markdown at /admin/blog.
+struct Post { id: i64, slug: str, title: str, text: str, day: str }
+fn blog_menu() -> List<Menu> { [Menu { to: "/blog", words: t("Articles", "مقاله‌ها") }] }
+fn blog_admin() -> List<Menu> { [Menu { to: "/admin/blog", words: t("Articles", "مقاله‌ها") }] }
+fn blog_setup() fails needs { Db } { Sql.exec("CREATE TABLE IF NOT EXISTS posts(id INTEGER PRIMARY KEY {if Db.kind() == "mysql" { "AUTO_INCREMENT" } else { "" }}, slug VARCHAR(190) NOT NULL UNIQUE, title TEXT NOT NULL, text TEXT NOT NULL, day VARCHAR(10) NOT NULL)", [])? }
+fn post_form() -> Form { Form { fields: [words("title", t("Title", "عنوان"), "text").to(180.0), words("text", t("Text (Markdown)", "متن (Markdown)"), "textarea").to(200000.0)] } }
+fn day_words(day: str) -> str { if LANG == "fa" { match Date.parse(day) { Some(d) => Persian.to_persian(Jalali.of(d).text()), None => day } } else { day } }
+
+route GET "/blog" (req: Request, page: str?) -> Response fails needs { Db } {
+    let at = clamp((page ?? "1").to_i64() ?? 1, 1, 100000)
+    let all: List<Post> = Sql.all("SELECT id, slug, title, '' AS text, day FROM posts ORDER BY id DESC LIMIT 21 OFFSET ?", [Int((at - 1) * 20)])?
+    var parts = all.slice(0, 20).map(|p| El.of("article").add(El.of("h2").add(El.link("/blog/{p.slug}", p.title))).add(El.of("time").set("datetime", p.day).say(day_words(p.day))))
+    if all.is_empty() { parts.push(El.of("p").say(t("Nothing here yet.", "هنوز چیزی نیست."))) }
+    if all.len() > 20 { parts.push(El.link("/blog?page={at + 1}", t("Older", "قدیمی‌ترها"))) }
+    show(visitor(req)?, t("Articles", "مقاله‌ها"), parts)
+}
+route GET "/blog/{slug}" (req: Request, slug: str) -> Response fails needs { Db } {
+    let p: Post? = Sql.first("SELECT id, slug, title, text, day FROM posts WHERE slug = ?", [Text(slug)])?
+    match p { Some(p) => show(visitor(req)?, p.title, [El.of("time").set("datetime", p.day).say(day_words(p.day)), El.of("div").add(El.raw(Markdown.to_html(p.text)))]), None => trouble(404, t("There is no such article.", "چنین مقاله‌ای نیست.")) }
+}
+route GET "/api/posts" () -> List<Post> fails needs { Db } { Sql.all("SELECT id, slug, title, text, day FROM posts ORDER BY id DESC LIMIT 50", [])? }
+
+route GET "/admin/blog" (req: Request) -> Response fails needs { Db, Clock } {
+    inside(req, |v| {
+        let all: List<Post> = Sql.all("SELECT id, slug, title, '' AS text, day FROM posts ORDER BY id DESC LIMIT 500", [])?
+        Ok(admin(v, t("Articles", "مقاله‌ها"), [El.of("ul").all(all.map(|p| El.of("li").add(El.link("/admin/blog/{p.id}", p.title)))), El.of("h2").say(t("A new one", "مقالهٔ تازه")), post_form().show("/admin/blog/0", t("Publish", "انتشار"), v.token, [:], [:])]))
+    })?
+}
+route GET "/admin/blog/{id}" (req: Request, id: i64) -> Response fails needs { Db, Clock } {
+    inside(req, |v| {
+        let p: Post? = Sql.first("SELECT id, slug, title, text, day FROM posts WHERE id = ?", [Int(id)])?
+        Ok(match p { Some(p) => admin(v, p.title, [post_form().show("/admin/blog/{id}", t("Save", "ذخیره"), v.token, ["title": p.title, "text": p.text], [:]), El.of("p").say(t("An empty title and text take the article away.", "با عنوان و متن خالی، مقاله برداشته می‌شود."))]), None => trouble(404, t("There is no such article.", "چنین مقاله‌ای نیست.")) })
+    })?
+}
+route POST "/admin/blog/{id}" (req: Request, id: i64) -> Response fails needs { Db, Clock } {
+    inside(req, |v| {
+        let f = sent(req)?
+        let title = (f.get("title") ?? "").trim()
+        if id > 0 && title.is_empty() && (f.get("text") ?? "").trim().is_empty() { Sql.exec("DELETE FROM posts WHERE id = ?", [Int(id)])?; return Ok(Response.redirect("/admin/blog")) }
+        let bad = post_form().check(f)
+        if bad.len() > 0 { return Ok(admin(v, t("Articles", "مقاله‌ها"), [post_form().show("/admin/blog/{id}", t("Save", "ذخیره"), v.token, f, told(bad))])) }
+        if id > 0 { Sql.exec("UPDATE posts SET title = ?, text = ? WHERE id = ?", [Text(title), Text(f["text"]), Int(id)])? } else {
+            let slug = Text.slug(title).slice(0, 80)
+            let taken: Many? = Sql.first("SELECT COUNT(*) AS n FROM posts WHERE slug = ?", [Text(slug)])?
+            let free = if slug.is_empty() || (taken ?? Many { n: 0 }).n > 0 { "{slug}-{Bytes.random(3).hex()}" } else { slug }
+            Sql.exec("INSERT INTO posts(slug, title, text, day) VALUES(?, ?, ?, ?)", [Text(free), Text(title), Text(f["text"]), Text(DateTime.now().text().slice(0, 10))])?
+        }
+        Ok(Response.redirect("/admin/blog"))
+    })?
+}
+test "writing, reading, changing and removing an article" needs { Clock, Env, Fs, Http, Ai } {
+    let m = TestDb.new()
+    provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
+        setup()?
+        users_setup()?
+        blog_setup()?
+        let key = signed_in()?
+        assert post("/admin/blog/0", "ab".repeat(32), ["title": "x", "text": "y"]).headers["location"] == "/login"
+        for _ in 0..2 { assert post("/admin/blog/0", key, ["title": "سلام دنیا", "text": "**hi** <script>"]).status == 303 }
+        let one = ask("GET", "/blog/سلام-دنیا", "", "")
+        assert one.body.contains("<strong>hi</strong> &lt;script&gt;") && ask("GET", "/blog", "", "").body.split("<article>").len() == 3 && ask("GET", "/blog/no", "", "").status == 404
+        assert post("/admin/blog/1", key, ["title": "New", "text": "z"]).status == 303 && ask("GET", "/blog/سلام-دنیا", "", "").body.contains("New")
+        assert post("/admin/blog/1", key, ["title": "", "text": ""]).status == 303 && ask("GET", "/blog/سلام-دنیا", "", "").status == 404
+    }
+}

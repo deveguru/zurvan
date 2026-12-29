@@ -1,0 +1,33 @@
+// What the site knows: texts you put in at /admin/docs and everybody can search.
+fn docs_menu() -> List<Menu> { [Menu { to: "/search", words: t("Search", "جستجو") }] }
+fn docs_admin() -> List<Menu> { [Menu { to: "/admin/docs", words: t("Knowledge", "دانسته‌ها") }] }
+fn docs_setup() fails needs { Db } { Docs.setup()? }
+fn doc_form() -> Form { Form { fields: [words("source", t("Name of the text", "نام متن"), "text").to(180.0), words("text", t("Text; empty takes it away", "متن؛ خالی یعنی برداشتن"), "textarea").free().to(500000.0)] } }
+route GET "/search" (req: Request, q: str?) -> Response fails needs { Db } {
+    let q = (q ?? "").trim().slice(0, 300)
+    let hits = if q.is_empty() { [] } else { Docs.search(q, 10)? }
+    let form = El.of("form").add(El.of("input").set("type", "search").set("name", "q").set("aria-label", t("Search", "جستجو")).set("value", q)).add(El.of("button").say(t("Search", "جستجو")))
+    var parts = [form].concat(hits.map(|h| El.of("article").add(El.of("h2").say(h.source)).add(El.of("p").say(h.text))))
+    if hits.is_empty() && !q.is_empty() { parts.push(El.of("p").say(t("Nothing was found.", "چیزی پیدا نشد."))) }
+    show(visitor(req)?, t("Search", "جستجو"), parts)
+}
+route GET "/admin/docs" (req: Request) -> Response fails needs { Db, Clock } { inside(req, |v| Ok(admin(v, t("Knowledge", "دانسته‌ها"), [doc_form().show("/admin/docs", t("Keep", "نگه دار"), v.token, [:], [:])])))? }
+route POST "/admin/docs" (req: Request) -> Response fails needs { Db, Clock } {
+    inside(req, |v| {
+        let f = sent(req)?
+        let bad = doc_form().check(f)
+        if bad.len() > 0 { return Ok(admin(v, t("Knowledge", "دانسته‌ها"), [doc_form().show("/admin/docs", t("Keep", "نگه دار"), v.token, f, told(bad))])) }
+        let n = Docs.add(f["source"].trim(), f.get("text") ?? "")?
+        Ok(admin(v, t("Knowledge", "دانسته‌ها"), [El.of("p").say("{f["source"]}: {n}"), doc_form().show("/admin/docs", t("Keep", "نگه دار"), v.token, [:], [:])]))
+    })?
+}
+test "what was put in is found" needs { Clock, Env, Fs, Http, Ai } {
+    let m = TestDb.new()
+    provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
+        setup()?
+        users_setup()?
+        docs_setup()?
+        assert post("/admin/docs", signed_in()?, ["source": "delivery", "text": "Tehran takes one day"]).status == 200
+        assert ask("GET", "/search?q=Tehran", "", "").body.contains("one day") && !ask("GET", "/search?q=nothing", "", "").body.contains("one day")
+    }
+}

@@ -1,0 +1,88 @@
+// People who may work on the site. There is no first password: a site without an account prints a link for making it.
+struct User { id: i64, email: str }
+struct UserRow { id: i64, email: str, password: str }
+struct Many { n: i64 }
+fn users_menu() -> List<Menu> { [] }
+fn users_admin() -> List<Menu> { [Menu { to: "/admin/users", words: t("People", "افراد") }] }
+fn users_setup() fails needs { Db, Clock, Env } {
+    Sql.exec("CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY {if Db.kind() == "mysql" { "AUTO_INCREMENT" } else { "" }}, email VARCHAR(190) NOT NULL UNIQUE, password TEXT NOT NULL)", [])?
+    if nobody()? { let key = Bytes.random(24).base64_url(); keep("first", Hash.sha256(Bytes.of(key)))?; Log.info("no account yet; make yours at /first?key={key}") }
+}
+fn nobody() -> bool fails needs { Db } { let m: Many? = Sql.first("SELECT COUNT(*) AS n FROM users", [])?; (m ?? Many { n: 0 }).n == 0 }
+fn user(req: Request) -> User? fails needs { Db, Clock } { let v = visit(req); if v.is_empty() { return Ok(None) }; let u: User? = Session.get(v)?; match u { Some(u) => Sql.first("SELECT id, email FROM users WHERE id = ?", [Int(u.id)])?, None => None } }
+/// Runs `work` only for someone who is signed in.
+fn inside(req: Request, work: fn(Visitor) -> Result<Response, Error>) -> Response fails needs { Db, Clock } { if user(req)? == None { Response.redirect("/login") } else { work(visitor(req)?)? } }
+fn admin(v: Visitor, title: str, parts: List<El>) -> Response { shown(v, title, admin_links(), parts.concat([El.of("form").set("method", "post").set("action", "/logout").add(El.of("input").set("type", "hidden").set("name", "csrf").set("value", v.token)).add(El.of("button").say(t("Sign out", "خروج")))])) }
+fn add_user(email: str, password: str) fails needs { Db } { Sql.exec("INSERT INTO users(email, password) VALUES(?, ?)", [Text(email.trim().lower()), Text(Password.hash(password))])? }
+
+fn account() -> Form { Form { fields: [words("email", t("Email", "ایمیل"), "email"), words("password", t("Password, at least 10 letters", "رمز، حداقل ۱۰ حرف"), "password").from(10.0).to(200.0)] } }
+fn first_ok(key: str) -> bool fails needs { Db } { nobody()? && !key.is_empty() && Hash.same(Hash.sha256(Bytes.of(key)), kept("first")? ?? "") }
+route GET "/first" (req: Request, key: str?) -> Response fails needs { Db } {
+    if !first_ok(key ?? "")? { return trouble(404, t("This link does not work any more.", "این پیوند دیگر کار نمی‌کند.")) }
+    let v = visitor(req)?
+    show(v, t("Your account", "حساب شما"), [account().show("/first?key={Url.encode(key ?? "")}", t("Make it", "بساز"), v.token, [:], [:])])
+}
+route POST "/first" (req: Request, key: str?) -> Response fails needs { Db } {
+    if !first_ok(key ?? "")? { return trouble(404, t("This link does not work any more.", "این پیوند دیگر کار نمی‌کند.")) }
+    let f = sent(req)?
+    let bad = account().check(f)
+    if bad.len() > 0 { let v = visitor(req)?; return show(v, t("Your account", "حساب شما"), [account().show("/first?key={Url.encode(key ?? "")}", t("Make it", "بساز"), v.token, f, told(bad))]) }
+    add_user(f["email"], f["password"])?
+    keep("first", "")?
+    Response.redirect("/login")
+}
+
+fn login_page(v: Visitor, note: str) -> Response {
+    let form = Form { fields: [words("email", t("Email", "ایمیل"), "email"), words("password", t("Password", "رمز"), "password")] }
+    show(v, t("Sign in", "ورود"), [El.of("p").class("bad").say(note), form.show("/login", t("Sign in", "ورود"), v.token, [:], [:])])
+}
+route GET "/login" (req: Request) -> Response fails needs { Db } { login_page(visitor(req)?, "") }
+route POST "/login" (req: Request) -> Response fails needs { Db, Clock } {
+    let f = sent(req)?
+    let email = (f.get("email") ?? "").trim().lower()
+    if !Limit.allow("login:{email}", 8, 900)? || !Limit.allow("login", 200, 900)? { return login_page(visitor(req)?, t("Too many tries. Wait a quarter of an hour.", "تلاش زیاد بود. یک ربع صبر کنید.")) }
+    let u: UserRow? = Sql.first("SELECT id, email, password FROM users WHERE email = ?", [Text(email)])?
+    // the same work is done for an address that does not exist, so the time gives nothing away
+    let hash = match u { Some(x) => x.password, None => match kept("nobody")? { Some(h) => h, None => { let h = Password.hash(Bytes.random(16).hex()); keep("nobody", h)?; h } } }
+    let right = Password.check(f.get("password") ?? "", hash)
+    match u {
+        Some(x) => { if right { let key = Session.start(User { id: x.id, email: x.email }, 14 * 86400)?; var r = Response.redirect("/admin"); r.set_cookie("visit", key, 14 * 86400); return r } }
+        None => {}
+    }
+    login_page(visitor(req)?, t("The email or the password is wrong.", "ایمیل یا رمز درست نیست."))
+}
+route POST "/logout" (req: Request) -> Response fails needs { Db } { let _ = sent(req)?; Session.end(visit(req))?; Response.redirect("/") }
+
+route GET "/admin" (req: Request) -> Response fails needs { Db, Clock } { inside(req, |v| Ok(admin(v, t("Management", "مدیریت"), [El.of("ul").all(admin_links().map(|m| El.of("li").add(El.link(m.to, m.words))))])))? }
+route GET "/admin/users" (req: Request) -> Response fails needs { Db, Clock } {
+    inside(req, |v| { let all: List<User> = Sql.all("SELECT id, email FROM users ORDER BY email", [])?; Ok(admin(v, t("People", "افراد"), [El.items(all.map(|u| u.email)), El.of("h2").say(t("Add somebody", "افزودن فرد")), account().show("/admin/users", t("Add", "افزودن"), v.token, [:], [:])])) })?
+}
+route POST "/admin/users" (req: Request) -> Response fails needs { Db, Clock } {
+    inside(req, |v| {
+        let f = sent(req)?
+        let bad = account().check(f)
+        if bad.len() > 0 { return Ok(admin(v, t("People", "افراد"), [account().show("/admin/users", t("Add", "افزودن"), v.token, f, told(bad))])) }
+        add_user(f["email"], f["password"]) catch _ { return Ok(admin(v, t("This email is already there.", "این ایمیل از قبل هست."), [])) }
+        Ok(Response.redirect("/admin/users"))
+    })?
+}
+
+/// For the tests of the other pieces: a key of somebody who is signed in.
+fn signed_in() -> str fails needs { Db, Clock } { add_user("a@b.ir", "long enough 1") catch _ {}; Session.start(User { id: 1, email: "a@b.ir" }, 900)? }
+test "no account, then the first one, then signing in" needs { Clock, Env, Fs, Http, Ai } {
+    let m = TestDb.new()
+    provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } {
+        setup()?
+        users_setup()?
+        let v = "ab".repeat(32)
+        assert ask("GET", "/admin", v, "").headers["location"] == "/login" && ask("GET", "/first?key=guess", v, "").status == 404
+        keep("first", Hash.sha256(Bytes.of("k")))?
+        assert post("/first?key=k", v, ["email": "me@x.ir", "password": "short"]).body.contains("role=\"alert\"") && nobody()?
+        assert post("/first?key=k", v, ["email": "Me@x.ir", "password": "long enough 1"]).headers["location"] == "/login" && ask("GET", "/first?key=k", v, "").status == 404
+        assert post("/login", v, ["email": "me@x.ir", "password": "wrong"]).status == 200 && post("/login", v, ["email": "you@x.ir", "password": "wrong"]).status == 200
+        let r = post("/login", v, ["email": "me@x.ir", "password": "long enough 1"])
+        let key = r.headers["set-cookie"].split(";")[0].slice(6, 200)
+        assert key != v && ask("GET", "/admin", key, "").body.contains("/admin/users") && ask("GET", "/admin", v, "").status == 303
+        assert ask("POST", "/logout", key, "").status >= 400 && post("/logout", key, [:]).status == 303 && ask("GET", "/admin", key, "").status == 303
+    }
+}

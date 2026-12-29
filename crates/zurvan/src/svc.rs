@@ -98,6 +98,9 @@ fn ask(c: &mut Ctx, a: &[u64], then: impl FnOnce(&mut Ctx, Result<(String, u64, 
     // a light task gives the connection back after every question, unless a transaction is open
     c.away(move || { let mut h = have.unwrap_or_else(|| { let conn = REST.lock().unwrap().get_mut(&at).and_then(|l| l.pop()); Box::new(Held { at, conn, pass: None }) }); let r = db(&mut h, &sql, args); if !h.conn.as_ref().is_some_and(|c| c.busy()) { h.pass = None } (h, r) }, |c, (h, r)| { if c.native == 0 || h.conn.as_ref().is_some_and(|c| c.busy()) { c.db = Some(h) } then(c, r) })
 }
+/// Databases in memory, only for tests.
+static MADE_UP: Mutex<Vec<Option<Held>>> = Mutex::new(vec![]);
+fn made_up(a: &[u64]) -> Result<(String, u64, u64), String> { let mut g = MADE_UP.lock().unwrap(); let h = g.get_mut(a[0] as usize).and_then(|h| h.as_mut()).ok_or("this is no test database")?; db(h, text(a[1]), db_args(a[2])) }
 fn db_name() -> String { std::env::var("ZURVAN_DB").unwrap_or("app.db".into()) }
 /// New tables also get InnoDB: with the old MyISAM a transaction that fails would silently keep half of its work.
 /// Many hosts still create databases with an old alphabet that turns Persian into `???`.
@@ -201,6 +204,9 @@ pub const TABLE: &[(&str, F)] = &[
     // every piece goes into a channel at once; the whole answer, as if it had come in one, is the result
     ("Ai.live", |c, a| { let (req, id) = (text(a[0]).to_string(), fields(a[1])[0] as i64); soon(c, live_chat(req, id), |c, r| c.res(r, |c, s| (c.str(&s), true))) }),
     ("Ai.chat", |c, a| { let w = chat(text(a[0]).into()); soon(c, w, |c, r| c.res(r, |c, s| (c.str(&s), true))) }),
+    ("test_db_", |_, _| { let mut g = MADE_UP.lock().unwrap(); g.push(rusqlite::Connection::open_in_memory().ok().map(|c| Held { at: String::new(), conn: Some(Conn::Lite(c)), pass: None })); g.len() as u64 - 1 }),
+    ("test_run_", |c, a| { let r = made_up(a); c.res(r, |c, s| (c.str(&s.0), true)) }),
+    ("test_change_", |c, a| { let r = made_up(a); c.res(r, |c, s| (c.rec(0, 0, &[s.1, s.2]), true)) }),
     ("Db.run", |c, a| ask(c, a, |c, r| c.res(r, |c, s| (c.str(&s.0), true)))),
     ("Db.change", |c, a| ask(c, a, |c, r| c.res(r, |c, s| (c.rec(0, 0, &[s.1, s.2]), true)))),
     ("Db.kind", |c, _| c.str(if db_name().starts_with("mysql://") { "mysql" } else { "sqlite" })),

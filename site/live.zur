@@ -1,0 +1,73 @@
+// The moving parts of the pages: the race of the languages, the way of a question through an agent, the box of pieces, the sky
+// of the libraries and the way of a text to machine code. All of it is readable without a script; live.js only makes it move.
+struct Team { id: str, name: str }
+fn teams() -> List<Team> { [Team { id: "z", name: "Zurvan" }, Team { id: "r", name: "Rust" }, Team { id: "b", name: "Blood" }, Team { id: "n", name: "Node.js" }] }
+/// Numbers of one subject: a row for each test, a value for each team; below zero means that there is none.
+struct Lane { name: str, values: List<f64> }
+struct Race { id: str, title: str, title_fa: str, unit: str, lanes: List<Lane> }
+fn shown_(v: f64, unit: str) -> str { let s = if v >= 100.0 { v.fixed(0) } else if v >= 10.0 { v.fixed(1) } else { v.fixed(2) }; "{s} {unit}" }
+/// The mean of the ratios to Rust, over the tests that both have.
+fn mean_(r: Race, team: i64) -> f64? { var s = 0.0; var n = 0; for l in r.lanes { if l.values[team] > 0.0 && l.values[1] > 0.0 { s += (l.values[team] / l.values[1]).ln(); n += 1 } }; if n == 0 { None } else { Some((s / f64(n)).exp()) } }
+fn legend(l: str) -> El { El.of("div").class("legend").set("role", "group").set("aria-label", say(l, "Languages", "زبان‌ها")).all(teams().map(|t| El.of("button").set("type", "button").set("data-team", t.id).set("aria-pressed", "true").add(El.of("i").class("dot {t.id}")).say(t.name))) }
+fn figure(l: str, r: Race) -> El {
+    var most = 0.0001
+    for x in r.lanes { for v in x.values { most = max_(most, v) } }
+    let title = say(l, r.title, r.title_fa)
+    let lanes = r.lanes.map(|x| {
+        var row = El.of("div").class("lane").add(El.of("b").set("dir", "ltr").say(x.name))
+        var bars = El.of("div").class("bars_").set("dir", "ltr")
+        for i in 0..x.values.len() { let v = x.values[i]; let t = teams()[i]; if v >= 0.0 { bars = bars.add(El.of("span").class("run_ {t.id}").set("data-team", t.id).set("data-v", "{v}").set("tabindex", "0").set("data-tip", "{t.name}, {x.name}: {shown_(v, r.unit)}").set("style", "--w:{(v / most * 100.0).fixed(2)}").add(El.of("i")).add(El.of("em").say(shown_(v, r.unit)))) } }
+        row.add(bars)
+    })
+    let table = El.table(Table { columns: [say(l, "test", "آزمون")].concat(teams().map(|t| "{t.name}, {r.unit}")), rows: r.lanes.map(|x| [x.name].concat(x.values.map(|v| if v < 0.0 { "–" } else { shown_(v, "").trim() }))) }).class("plain")
+    El.of("figure").class("race").set("data-most", "{most}").add(El.of("figcaption").say(title)).all(lanes).add(El.of("details").add(El.of("summary").say(say(l, "The numbers as a table", "همین عددها در جدول"))).add(El.of("div").class("wide").add(table)))
+}
+fn max_(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+/// Four figures behind tabs, the means above them, and a button that lets them run again.
+fn races(l: str) -> El {
+    let all = measured()
+    let tile = |r: Race, words: str| {
+        let best = teams()
+        var bars = El.of("div").class("mini").set("dir", "ltr")
+        var most = 1.0
+        for i in 0..best.len() { if let Some(m) = mean_(r, i) { most = max_(most, m) } }
+        for i in 0..best.len() { if let Some(m) = mean_(r, i) { bars = bars.add(El.of("span").set("data-team", best[i].id).add(El.of("small").say(best[i].name)).add(El.of("i").class(best[i].id).set("style", "--w:{(m / most * 100.0).fixed(1)}")).add(El.of("em").say("{m.fixed(2)}×"))) } }
+        El.of("div").class("tile slab").add(El.of("h3").say(words)).add(bars)
+    }
+    var tiles = El.of("div").class("tiles")
+    for r in all { tiles = tiles.add(tile(r, match r.id { "work" => say(l, "Work", "کار"), "build" => say(l, "Building", "ساختن برنامه"), "size" => say(l, "Size of the program", "اندازهٔ برنامه"), _ => say(l, "Memory", "حافظه") })) }
+    El.of("div").class("races").add(tiles).add(small(say(l, "Rust is 1.00 everywhere; the mean of the ratios, shorter is better.", "همه جا Rust برابر ۱٫۰۰ است؛ میانگین نسبت‌ها، کوتاه‌تر بهتر است."))).add(El.of("div").class("track slab").add(El.of("div").class("bar_top").add(legend(l)).add(El.of("button").class("again").set("type", "button").say(say(l, "Let them run again", "دوباره مسابقه بده")))).add(tabs("race", all.map(|r| match r.id { "work" => say(l, "Work", "کار"), "build" => say(l, "Building", "ساختن"), "size" => say(l, "Size", "اندازه"), _ => say(l, "Memory", "حافظه") }), all.map(|r| figure(l, r))))).add(small("{MACHINE}. {say(l, "Same machine, same programs, the usual release build of each language, the fastest of 9 runs. Run it yourself:", "یک ماشین، یک برنامه، ساخت معمول انتشار هر زبان، سریع‌ترین از ۹ اجرا. خودتان هم اجرا کنید:")} bench/compare.py"))
+}
+
+/// A drawing with places on a grid of 100 by 40 and lines between them; lights travel along the lines.
+fn flow(l: str) -> El {
+    let place = |x: i64, y: i64, k: str, title: str, words: str| El.of("div").class("stop_ {k}").set("style", "--x:{x};--y:{y}").add(El.of("b").say(title)).add(El.of("small").say(words))
+    let way = |d: str, n: i64| "<path class=\"road\" d=\"{d}\"/><path class=\"glow\" style=\"--n:{n}\" pathLength=\"100\" d=\"{d}\"/>"
+    El.of("div").class("flow slab").set("dir", "ltr").add(El.raw("<svg viewBox=\"0 0 1000 380\" aria-hidden=\"true\" preserveAspectRatio=\"none\">{way("M132 190 H390", 0)}{way("M500 150 C500 60 600 60 720 60", 1)}{way("M720 90 C620 100 540 110 530 150", 2)}{way("M500 230 C500 320 600 320 720 320", 3)}{way("M720 290 C620 280 540 270 530 230", 4)}{way("M550 190 H862", 5)}</svg>"))
+        .add(place(9, 50, "ask", say(l, "Question", "پرسش"), "POST /ask")).add(place(47, 50, "agent", "agent Seller", say(l, "decides what is needed", "تصمیم می‌گیرد چه لازم است"))).add(place(80, 16, "tool", "tool fn price_of", say(l, "your function, its types checked", "تابع شما، با نوع‌های بررسی‌شده"))).add(place(80, 84, "tool", "Docs.search", say(l, "your texts, with their source", "متن‌های شما، با منبع"))).add(place(92, 50, "done", say(l, "Answer", "جواب"), say(l, "word by word", "کلمه‌به‌کلمه")))
+        .add(El.of("div").class("meter").add(El.of("span").say("budget: 5000")).add(El.of("i")))
+}
+
+struct Piece { id: str, brings: str, name: str, words: str, shape: str }
+fn builder(l: str) -> El {
+    let all = [
+        Piece { id: "blog", brings: "users", name: say(l, "Blog", "وبلاگ"), words: say(l, "articles in Markdown", "مقاله با Markdown"), shape: "M8 8h32M8 16h24M8 24h32M8 32h18M8 40h28" },
+        Piece { id: "shop", brings: "users", name: say(l, "Shop", "فروشگاه"), words: say(l, "basket, orders, any payment gateway", "سبد، سفارش، هر درگاه پرداخت"), shape: "M6 10h6l5 22h20l5-16H14M19 40a2 2 0 1 0 .1 0M34 40a2 2 0 1 0 .1 0" },
+        Piece { id: "form", brings: "users", name: say(l, "Contact form", "فرم تماس"), words: say(l, "messages, and a limit against floods", "پیام‌ها، با سقف در برابر هجوم"), shape: "M6 12h36v24H6zM6 12l18 14 18-14" },
+        Piece { id: "docs", brings: "users", name: say(l, "Knowledge", "دانسته‌ها"), words: say(l, "your texts, searchable", "متن‌های شما، با جستجو"), shape: "M10 6h20l8 8v28H10zM30 6v8h8M16 22h16M16 30h16" },
+        Piece { id: "assistant", brings: "users docs", name: say(l, "AI assistant", "دستیار هوش مصنوعی"), words: say(l, "answers only from these texts", "فقط از همین متن‌ها جواب می‌دهد"), shape: "M24 6l4 12 12 6-12 6-4 12-4-12-12-6 12-6z" },
+        Piece { id: "users", brings: "", name: say(l, "People", "افراد"), words: say(l, "sign in, and a management page", "ورود، و صفحهٔ مدیریت"), shape: "M24 8a7 7 0 1 0 .1 0M8 42c2-12 30-12 32 0" }
+    ]
+    let start = ["shop", "blog", "users"]
+    El.of("div").class("maker_ slab").set("data-lang", l).add(El.of("div").class("pieces").all(all.map(|p| El.of("button").set("type", "button").set("data-piece", p.id).set("data-brings", p.brings).set("aria-pressed", if start.contains(p.id) { "true" } else { "false" }).add(El.raw("<svg viewBox=\"0 0 48 48\" aria-hidden=\"true\"><path d=\"{p.shape}\"/></svg>")).add(El.of("b").say(p.name)).add(El.of("small").say(p.words)))))
+        .add(El.of("div").class("sheet").set("aria-hidden", "true").add(El.of("div").class("bar_").add(El.of("i")).add(El.of("i")).add(El.of("i"))).add(El.of("div").class("mock").all(["users", "shop", "blog", "form", "docs", "assistant"].map(|n| El.of("div").class("m_{n}").set("data-for", n).all((0).until(4).map(|_| El.of("i")))))))
+        .add(El.of("div").class("orders").add(command(l, "zurvan new my-site --with blog,shop --lang {l}")).add(command(l, "zurvan service add my-site")).add(command(l, "zurvan panel --lang {l}")).add(small(say(l, "The first line writes ordinary Zurvan code with its tests; the second keeps it running on a Linux server, under a user of its own; the third adds a control panel with logs and backups. Measured on a small server: 1.5 seconds from the command to the first page.", "خط اول کد معمولی زُروان را با آزمون‌هایش می‌نویسد؛ خط دوم آن را روی سرور لینوکس، با کاربر جدای خودش، روشن نگه می‌دارد؛ خط سوم یک کنترل پنل با گزارش و پشتیبان اضافه می‌کند. اندازه‌گیری روی یک سرور کوچک: ۱٫۵ ثانیه از دستور تا اولین صفحه."))).add(small(say(l, "On the main branch, in the next version.", "روی شاخهٔ اصلی، در نسخهٔ بعد."))))
+}
+/// The sky: every library is a star, drawn from the table that stands below.
+fn heavens(l: str) -> El { El.of("div").class("heavens slab").add(El.of("canvas").set("role", "img").set("aria-label", say(l, "A map of the libraries: every star is one, bright when it is ready. The same list stands below as a table.", "نقشهٔ کتابخانه‌ها: هر ستاره یک کتابخانه است و آماده‌ها روشن‌ترند. همین فهرست پایین‌تر در جدول هست."))).add(El.of("p").class("star").set("role", "status").say(say(l, "Point at a star. Gold: ready. Violet: in part. Hollow: planned.", "روی یک ستاره بروید. طلایی: آماده. بنفش: بخشی. توخالی: در نقشه."))) }
+fn forge(l: str) -> El {
+    let steps = [[say(l, "Text", "متن"), "let x = a + 1"], [say(l, "Tree", "درخت"), "Add(a, 1)"], [say(l, "Checked", "بررسی‌شده"), "i64 + i64"], [say(l, "Registers", "ثبات‌ها"), "r3 = add r1, 1"], [say(l, "Machine", "ماشین"), "48 8d 43 01"]]
+    var row = El.of("ol").class("forge").set("dir", "ltr")
+    for i in 0..steps.len() { row = row.add(El.of("li").set("style", "--n:{i}").add(El.of("b").say(steps[i][0])).add(El.of("code").say(steps[i][1]))) }
+    row
+}

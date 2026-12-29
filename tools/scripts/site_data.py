@@ -1,5 +1,6 @@
 """Writes site/data.zur: the samples, the guide and the list of libraries, taken from where they are kept, so the site never
 says something else than the repository. usage: site_data.py"""
+import re
 import glob,os,re
 R=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..')
 rd=lambda p:open(os.path.join(R,p),encoding='utf8').read()
@@ -33,12 +34,12 @@ val=lambda k,p,t: (lambda v: -1.0 if v is None else v/1048576 if k=='size' else 
 def mean(k,t,by='Rust'):
     r=[val(k,p,t)/val(k,p,by) for p in P if val(k,p,t)>0 and val(k,p,by)>0]; return math.exp(sum(map(math.log,r))/len(r)) if r else None
 fa=lambda x: x.translate(str.maketrans('0123456789.','۰۱۲۳۴۵۶۷۸۹٫')); L=[('work','Milliseconds of work, without the start of the program. Shorter is better.','هزارم ثانیه کار، بدون زمان شروع برنامه. کوتاه‌تر بهتر است.','ms'),('build','Milliseconds to build the program again after its text changed.','هزارم ثانیه برای ساختن دوبارهٔ برنامه، بعد از تغییر متنش.','ms'),('size','Megabytes of the finished program.','مگابایت برنامهٔ آماده.','MB'),('memory','Megabytes of memory at the highest point.','مگابایت حافظه در بالاترین نقطه.','MB')]
-o+='const MACHINE: str = '+q(f"{M['machine']}, {', '.join(M['versions'][t] for t in T)}")+'\n'
+o+='const MACHINE: str = '+q(f"{M['machine']}, {', '.join(t+' '+re.search(r'[0-9]+[.][0-9.]+',M['versions'][t])[0]+(' (main branch)' if t=='Zurvan' else '') for t in T)}")+'\n'
 z,b=mean('work','Zurvan'),mean('work','Zurvan','Blood'); zb,bb=mean('build','Zurvan'),mean('build','Zurvan','Blood')
 far=lambda x,by,l: (f"{1/x:.1f} times faster than {by}" if x<.95 else f"{x:.1f} times slower than {by}" if x>1.05 else f"as fast as {by}") if l=='en' else fa(f"{1/x:.1f} برابر سریع‌تر از {by}" if x<.95 else f"{x:.1f} برابر کندتر از {by}" if x>1.05 else f"هم‌سرعت {by}")
 W=[p for p in P if val('work',p,'Blood')>0]; won=sum(val('work',p,'Zurvan')<val('work',p,'Blood') for p in W)
 o+='const FAST: str = '+q(f'{z:.2f}')+'\n'
-o+='const SPEED: str = '+q(f"On average over eight small tests Zurvan is {far(z,'Rust','en')} and {far(b,'Blood','en')}: it wins {won} of {len(W)} against Blood. Building is {far(zb,'Rust','en')} and {far(bb,'Blood','en')}. The finished program is larger, because it carries the whole library.")+'\n'
-o+='const SPEED_FA: str = '+q(f"در میانگین هشت آزمون کوچک، زُروان {far(z,'Rust','fa')} و {far(b,'Blood','fa')} است و از {fa(str(len(W)))} آزمون در برابر Blood، {fa(str(won))} تا را می‌برد. ساختن برنامه {far(zb,'Rust','fa')} و {far(bb,'Blood','fa')} است. فایل نهایی بزرگ‌تر است، چون همهٔ کتابخانه را با خود دارد.")+'\n'
+o+='const SPEED: str = '+q(f"On average over eight small tests Zurvan is {far(z,'Rust','en')} and {far(b,'Blood','en')}: it wins {won} of {len(W)} against Blood. Building is {far(zb,'Rust','en')} and {far(bb,'Blood','en')}. Blood makes far smaller programs that need less memory; that is where Zurvan has the most to do.")+'\n'
+o+='const SPEED_FA: str = '+q(f"در میانگین هشت آزمون کوچک، زُروان {far(z,'Rust','fa')} و {far(b,'Blood','fa')} است و از {fa(str(len(W)))} آزمون در برابر Blood، {fa(str(won))} تا را می‌برد. ساختن برنامه {far(zb,'Rust','fa')} و {far(bb,'Blood','fa')} است. برنامه‌های Blood خیلی کوچک‌ترند و حافظهٔ کمتری می‌خواهند؛ بیشترین کار باقی‌ماندهٔ زُروان همین‌جاست.")+'\n'
 o+='fn measured() -> List<Race> {\n    ['+',\n    '.join(f"Race {{ id: {q(k)}, title: {q(e)}, title_fa: {q(f)}, unit: {q(u)}, lanes: [{', '.join('Lane { name: %s, values: [%s] }'%(q(p),', '.join(repr(round(val(k,p,t),3)) for t in T)) for p in P)}] }}" for k,e,f,u in L)+']\n}\n'
 open(os.path.join(R,'site/data.zur'),'w',encoding='utf8',newline='\n').write(o); print(len(rows),'libraries,',len(ORDER),'samples')

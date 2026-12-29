@@ -43,3 +43,4 @@ if (seals.length) {
   } else for (const s of seals) { const i = new Image(); i.src = `/static/${s.face}.webp${stamp}`; i.alt = s.c.getAttribute("aria-label"); i.className = "seal"; i.style.borderRadius = "50%"; s.c.replaceWith(i) }
 }
 if ($(".bench")) import("./bench.js" + stamp);
+if ($(".races, .maker_, .heavens, .flow, .forge, .slab")) import("./live.js" + stamp);

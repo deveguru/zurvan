@@ -360,3 +360,15 @@ fn walk_names(start: str, most: i64) -> List<str> {
     out
 }
 test "a list that is known by another name grows in a loop" { assert walk_names("a", 5) == ["a", "a0", "a1", "a00", "a01"] }
+
+service Shout { fn say(s: str) -> str  fn twice(s: str) -> str }
+fn shouted(s: str) -> str needs { Shout } { Shout.say(s) }
+test "a service that is replaced can still use the one outside" {
+    provide Shout { say: |s| "<{s}>", twice: |s| s + s } {
+        provide Shout { say: |s| "[{shouted(s)}]", twice: |s| Shout.twice(Shout.say(s)) } {
+            provide Shout { say: |s| Shout.say("{s}!"), twice: |s| Shout.twice(s) } { assert shouted("a") == "[<a!>]" && Shout.twice("b") == "[<b!>][<b!>]" && shouted("c") == "[<c!>]" }
+            assert shouted("a") == "[<a>]"
+        }
+        assert shouted("a") == "<a>"
+    }
+}

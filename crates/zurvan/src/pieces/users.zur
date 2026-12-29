@@ -9,7 +9,8 @@ fn users_setup() fails needs { Db, Clock, Env } {
     if nobody()? { let key = Bytes.random(24).base64_url(); keep("first", Hash.sha256(Bytes.of(key)))?; Log.info("no account yet; make yours at /first?key={key}") }
 }
 fn nobody() -> bool fails needs { Db } { let m: Many? = Sql.first("SELECT COUNT(*) AS n FROM users", [])?; (m ?? Many { n: 0 }).n == 0 }
-fn user(req: Request) -> User? fails needs { Db, Clock } { let v = visit(req); if v.is_empty() { return Ok(None) }; let u: User? = Session.get(v)?; match u { Some(u) => Sql.first("SELECT id, email FROM users WHERE id = ?", [Int(u.id)])?, None => None } }
+/// The number and the address must fit: a number can come again after an account was taken away.
+fn user(req: Request) -> User? fails needs { Db, Clock } { let v = visit(req); if v.is_empty() { return Ok(None) }; let u: User? = Session.get(v)?; match u { Some(u) => Sql.first("SELECT id, email FROM users WHERE id = ? AND email = ?", [Int(u.id), Text(u.email)])?, None => None } }
 /// Runs `work` only for someone who is signed in.
 fn inside(req: Request, work: fn(Visitor) -> Result<Response, Error>) -> Response fails needs { Db, Clock } { if user(req)? == None { Response.redirect("/login") } else { work(visitor(req)?)? } }
 fn admin(v: Visitor, title: str, parts: List<El>) -> Response { shown(v, title, admin_links(), parts.concat([El.of("form").set("method", "post").set("action", "/logout").add(El.of("input").set("type", "hidden").set("name", "csrf").set("value", v.token)).add(El.of("button").say(t("Sign out", "خروج")))])) }

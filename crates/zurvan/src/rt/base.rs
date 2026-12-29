@@ -52,7 +52,9 @@ pub const PURE: &[(&str, F)] = &[
     ("%unprovide", |c, a| { // the newest `provide` block: its operations are the ones on top
         let n = a[0] as usize; let ops = c.prov_order(n); for o in ops { let v = c.prov[o].pop().unwrap(); c.release(v) } 0 }),
     ("%limit", |c, a| { c.limits.push(a[0] as u32); 0 }), ("%unlimit", |c, _| { c.limits.pop(); 0 }),
-    ("%service", |c, a| match c.prov.get(a[0] as usize).and_then(|p| p.last()) { Some(1) => { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("`{n}` was used, but this `provide` does not define it")) } Some(v) => *v, None => 0 }),
+    // while a provided function works it is out of the way: when it asks the same service, it means the one outside of it
+    ("%service", |c, a| match c.prov.get(a[0] as usize).and_then(|p| p.last()) { Some(1) => { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("`{n}` was used, but this `provide` does not define it")) } Some(_) => c.prov[a[0] as usize].pop().unwrap(), None => 0 }),
+    ("%back", |c, a| { c.prov[a[0] as usize].push(a[1]); 0 }),
     ("%missing", |c, a| { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("nothing provides `{n}` here")) }),
     ("%concat", concat),
     ("%list", |c, a| c.h.list_of((a[0] >> 1) as u8, a[0] & 1 != 0, &a[1..])),

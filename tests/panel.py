@@ -7,8 +7,8 @@ P=int(re.search(r'control-panel\s+\S+\s+http://127\.0\.0\.1:(\d+)',run(Z,'servic
 def ok(name,good,more=''):
     global n; n+=1
     if not good: sys.exit(f'FAILED {name}: {str(more)[-900:]}')
-def ask(m,p,v='',body=None,kind='application/x-www-form-urlencoded',**f):
-    c=http.client.HTTPConnection('127.0.0.1',P,timeout=100); c.request(m,p,body if body is not None else urlencode(f) if f else None,{'cookie':'visit='+v,'content-type':kind}); a=c.getresponse(); b=a.read(); return a.status,{k.lower():x for k,x in a.getheaders()},b.decode(errors='replace'),b
+def ask(m,p,v='',body=None,type_='application/x-www-form-urlencoded',**f):
+    c=http.client.HTTPConnection('127.0.0.1',P,timeout=100); c.request(m,p,body if body is not None else urlencode(f) if f else None,{'cookie':'visit='+v,'content-type':type_}); a=c.getresponse(); b=a.read(); return a.status,{k.lower():x for k,x in a.getheaders()},b.decode(errors='replace'),b
 tok=lambda t: re.search('name="csrf" value="([^"]+)"',t)[1]; vis=lambda a: re.search('visit=([0-9a-f]{64})',a[1]['set-cookie'])[1]
 key=re.findall(r'/first\?key=[\w-]+',run('journalctl','-u','zurvan-app-control-panel','-o','cat','--no-pager').stdout)[-1]
 a=ask('GET',key); v=vis(a); pw=secrets.token_urlsafe(16); ask('POST',key,v,csrf=tok(a[2]),email='t@example.com',password=pw); a=ask('POST','/login',v,csrf=tok(ask('GET','/login',v)[2]),email='t@example.com',password=pw); w=vis(a)
@@ -59,7 +59,7 @@ def ended(i):
     return run('systemctl','show','--value','-p','Result',f'zurvan-job-{SITE}-{i}.service').stdout.strip()
 time.sleep(2); post('/works',do='now',id='1'); ok('and it reaches the site',ended(1)=='success',run('journalctl','-u',f'zurvan-job-{SITE}-1','-n','5','-o','cat').stdout); ok('the page says so','went well' in ask('GET',S+'/works',w)[2])
 post('/works',do='plan',kind='every 15m',path='/nobody-here'); post('/works',do='now',id='2'); ok('a page that is not there is a failure',ended(2)!='success')
-for q in ({'which':'daily 03:30\nUser=root','path':'/'},{'which':'daily 03:30','path':'/ --x'},{'which':'daily 03:30','path':'//evil.com'},{'which':'daily 03:30','path':'/$(id)'}): ok('not planned '+str(q),not raw({'do':'plan','name':SITE,**q})['ok'])
+for q in ({'which':'daily 03:30\nUser=root','path':'/'},{'which':'daily 03:30','path':'/ --x'},{'which':'daily 03:30','path':'//bad.com'},{'which':'daily 03:30','path':'/$(id)'}): ok('not planned '+str(q),not raw({'do':'plan','name':SITE,**q})['ok'])
 ok('no other unit',not raw({'do':'unplan','name':SITE,'which':'../ssh'})['ok'] and not raw({'do':'now','name':SITE,'which':'01'})['ok'] and not raw({'do':'plan','name':'control-panel','which':'daily 03:30','path':'/'})['ok'])
 for i in '12': post('/works',do='unplan',id=i)
 ok('and they go',not [x for x in os.listdir('/etc/systemd/system') if x.startswith('zurvan-job-')]); post('/settings',do='unset',key='JOB_KEY')

@@ -274,7 +274,7 @@ impl Lw<'_> {
             TK::CallV(g, args) => { let mut v: Vec<&TE> = vec![g]; v.extend(args); let vs = self.many(&v, false); let d = self.reg(); self.i(I::CallV(d, vs[0].r, vs[1..].iter().map(|v| v.r).collect())); for v in vs.into_iter().rev() { self.release(v) } self.owned(d, &e.ty) }
             TK::Op(op, args) => {
                 let refs: Vec<&TE> = args.iter().collect(); let vs = self.many(&refs, false); let a: Vec<V> = vs.iter().map(|v| v.r).collect(); let (d, c, o) = (self.reg(), self.reg(), self.konst(*op as i64));
-                self.rt(c, "%service", vec![o], e.sp); let (y, n, end) = (self.blk(), self.blk(), self.blk()); self.i(I::Br(c, y, n)); self.at(y); self.i(I::CallV(d, c, a.clone())); self.i(I::Jmp(end)); self.at(n);
+                self.rt(c, "%service", vec![o], e.sp); let (y, n, end) = (self.blk(), self.blk(), self.blk()); self.i(I::Br(c, y, n)); self.at(y); self.i(I::CallV(d, c, a.clone())); let b = self.reg(); self.rt(b, "%back", vec![o, c], e.sp); self.i(I::Jmp(end)); self.at(n);
                 let s = &self.p.ops[*op as usize]; if s.ext { let lim = self.limits(&s.needs, e.sp); self.limit(&lim, e.sp); self.rt(d, &s.name, a, e.sp); self.unlimit(&lim, e.sp) } else { self.rt(d, "%missing", vec![o], e.sp) } self.i(I::Jmp(end)); self.at(end); for v in vs.into_iter().rev() { self.release(v) } self.owned(d, &e.ty)
             }
             TK::Field(b, i) => { let v = self.e(b); let d = self.reg(); self.i(I::Get(d, v.r, *i as u32)); self.project(v, d, &e.ty) }

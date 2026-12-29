@@ -68,7 +68,7 @@ struct World { elem: Vec<u8>, is_ref: Vec<bool>, get: u16, fill: u16, list: u16,
 /// Built-in functions that change an argument in place; a test compares this list with the declarations of the library.
 pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert", "List.remove", "List.clear", "List.sort", "List.append", "List.reserve", "List.reverse", "Map.remove", "%map_set", "%map_raw", "%fill", "%map_add"];
 /// Built-in functions that keep an argument, so that it may have another owner afterwards.
-const KEEPS: &[&str] = &["%map_add", "%list", "%map", "%map_set", "%map_raw", "%provide", "List.insert", "List.filled"];
+const KEEPS: &[&str] = &["%map_add", "%list", "%map", "%map_set", "%map_raw", "%provide", "%back", "List.insert", "List.filled"];
 /// Built-in functions that only calculate: they never give a value another owner.
 const CALM: &[&str] = &["%frem", "%eq", "%cmp", "%concat", "print", "str.len", "str.bytes", "f64.sin", "f64.cos", "f64.tan", "f64.exp", "f64.ln", "f64.pow", "f64.round", "f64.is_nan", "f64.atan2", "f64.log10", "f64.fixed", "abs", "div_ceil", "shift_left", "shift_right", "str.push", "str.contains", "str.starts_with", "str.ends_with", "Map.has", "Map.get_or_", "Map.len", "panic", "%assert"];
 /// Built-in functions that only look at their arguments, but may give what is inside them another owner.

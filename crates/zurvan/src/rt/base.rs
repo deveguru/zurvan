@@ -16,6 +16,9 @@ pub(super) fn f(v: u64) -> f64 { f64::from_bits(v) }
 /// The byte where letter `n` starts.
 fn ch_at(v: u64, n: i64) -> usize { let s = text(v); if n <= 0 { 0 } else if ascii(v) { (n as usize).min(s.len()) } else { s.char_indices().nth(n as usize).map_or(s.len(), |x| x.0) } }
 fn inside(c: &mut Ctx, l: u64, i: u64, extra: usize) -> Option<usize> { let len = len(l); if (i as i64) < 0 || i as usize >= len + extra { c.fail(format!("position {} is outside the list, it has {len} element(s)", i as i64)); None } else { Some(i as usize) } }
+/// Text from pieces, and counting in a map: machine code calls these two without looking them up in the table.
+pub fn concat(c: &mut Ctx, a: &[u64]) -> u64 { let t = &c.prog().types; if let Some(v) = c.h.join(t, a) { return v } let mut s = core::mem::take(&mut c.scratch); s.clear(); for p in a.chunks(2) { c.show(&mut s, p[0], p[1] as u32, true) } let r = c.str(&s); if s.len() <= 1 << 16 { c.scratch = s } r }
+pub fn map_add(c: &mut Ctx, a: &[u64]) -> u64 { if c.h.map_add(a[0], a[1], a[2] as i64, a[3] as i64) { 0 } else { c.fail(overflow(IK::I64)) } }
 impl Ctx {
     /// True when a value is nested so deeply that following it would use up the stack.
     pub fn low(&self) -> bool { let l = here() < self.deepest_native(); if l { self.deep.set(true) } l }
@@ -51,7 +54,7 @@ pub const PURE: &[(&str, F)] = &[
     ("%limit", |c, a| { c.limits.push(a[0] as u32); 0 }), ("%unlimit", |c, _| { c.limits.pop(); 0 }),
     ("%service", |c, a| match c.prov.get(a[0] as usize).and_then(|p| p.last()) { Some(1) => { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("`{n}` was used, but this `provide` does not define it")) } Some(v) => *v, None => 0 }),
     ("%missing", |c, a| { let n = &c.prog().ops[a[0] as usize]; c.fail(format!("nothing provides `{n}` here")) }),
-    ("%concat", |c, a| { let t = &c.prog().types; if let Some(v) = c.h.join(t, a) { return v } let mut s = core::mem::take(&mut c.scratch); s.clear(); for p in a.chunks(2) { c.show(&mut s, p[0], p[1] as u32, true) } let r = if s.len() > 1 << 16 { return c.str(&s) } else { c.str(&s) }; c.scratch = s; r }),
+    ("%concat", concat),
     ("%list", |c, a| c.h.list_of((a[0] >> 1) as u8, a[0] & 1 != 0, &a[1..])),
     ("%map", |c, a| { let (s, r) = (matches!(c.ty(a[0]), RT::Str), c.ty(a[1]).is_ref()); let m = c.h.map(s, r, a.len() / 2 - 1); for p in a[2..].chunks(2) { if let Some(old) = c.h.map_put(m, p[0], p[1]) { if r { c.release(old) } } if s { c.release(p[0]) } } m }),
     ("%map_at", |c, a| match c.h.map_get(a[0], key(a[0], a[1])) { Some(v) => v, None => { let mut t = String::new(); c.show(&mut t, a[1], a[2] as u32, false); c.fail(format!("the map has no key {t}")) } }),
@@ -59,7 +62,7 @@ pub const PURE: &[(&str, F)] = &[
     ("%map_set", |c, a| { if let Some(old) = c.h.map_put(a[0], a[1], a[2]) { if obj(a[0]).flag != 0 { c.release(old) } } 0 }),
     // a loop that only adds the same number: all turns but the last at once; gives the counter from which the loop goes on
     ("%fill", |c, a| { let n = (a[3] as i64).saturating_sub(a[2] as i64).saturating_sub(1); if n < 8 || n > 1 << 30 { return a[2] } c.h.fill(a[0], a[1], n as usize); a[3] - 1 }),
-    ("%map_add", |c, a| if c.h.map_add(a[0], a[1], a[2] as i64, a[3] as i64) { 0 } else { c.fail(overflow(IK::I64)) }),
+    ("%map_add", map_add),
     ("%assert", |c, a| if a.is_empty() { c.fail("assert failed") } else { let (mut x, mut y) = (String::new(), String::new()); c.show(&mut x, a[1], a[3] as u32, false); c.show(&mut y, a[2], a[3] as u32, false); let op = ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">="][a[0] as usize]; c.fail(format!("assert failed: {x} {op} {y}")) }),
     ("%eq", |c, a| c.eq(a[0], a[1], a[2] as u32) as u64),
     ("%frem", |_, a| (f(a[0]) % f(a[1])).to_bits()),

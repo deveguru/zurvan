@@ -4,8 +4,12 @@
 use crate::{heap::*, obj::*};
 use core::hash::Hasher;
 
-#[repr(C)] pub(crate) struct Tab { _head: u64, pairs: *mut [u64; 2], slots: *mut u64, gone: *mut u64, len: u32, live: u32, cap: u32, mask: u32, sip: u32, /** where the last key was found: `m[k] = (m.get(k) ?? 0) + 1` looks twice for the same one */ last: core::cell::Cell<u32> }
-const FEW: u32 = 8; const LONG: usize = 128; const FREE: u64 = 0;
+#[repr(C)] pub(crate) struct Tab { _head: u64, pairs: *mut [u64; 2], /** for every place of the index: where the pair is (4 bytes), and behind all of them one byte that says what the place holds */ slots: *mut u8, gone: *mut u64, len: u32, live: u32, cap: u32, mask: u32, sip: u32, /** where the last key was found: `m[k] = (m.get(k) ?? 0) + 1` looks twice for the same one */ last: core::cell::Cell<u32> }
+const FEW: u32 = 8; const LONG: usize = 24;
+/// What the byte of a place says: seven bits of the hash, nobody yet, or somebody who left.
+const FREE: u8 = 0x80; const LEFT: u8 = 0xFE;
+/// Bytes of an index with `n` places; the first eight bytes stand at the end once more, so that eight can be read anywhere.
+fn size_of_index(n: usize) -> usize { n * 5 + 8 }
 fn tab<'a>(v: u64) -> &'a mut Tab { unsafe { &mut *(v as *mut Tab) } }
 pub fn map_len(v: u64) -> usize { tab(v).live as usize }
 #[cfg(test)] pub(crate) fn uses_sip(v: u64) -> bool { tab(v).sip != 0 }
@@ -35,16 +39,29 @@ pub(crate) fn hash_of(k: Key, seed: (u64, u64), sip: bool) -> u32 {
 }
 #[inline(always)] fn same(k: Key, have: u64) -> bool { match k { Key::I(n) => n == have, Key::S(s) => alike(raw(have), s) } }
 
-/// A slot holds the hash above and the position plus one below; 0 is free.
-unsafe fn seek(t: &Tab, k: Key, h: u32) -> Option<(usize, usize)> { unsafe { let mut s = (h & t.mask) as usize; loop { let x = *t.slots.add(s); if x == FREE { return None } if (x >> 32) as u32 == h { let i = x as u32 as usize - 1; if same(k, (*t.pairs.add(i))[0]) { return Some((s, i)) } } s = (s + 1) & t.mask as usize } } }
+/// Eight places are looked at together. Bits of the bytes that may be `t`; the key itself is compared afterwards.
+#[inline(always)] fn like(g: u64, t: u8) -> u64 { let x = g ^ (t as u64).wrapping_mul(0x0101_0101_0101_0101); x.wrapping_sub(0x0101_0101_0101_0101) & !x & 0x8080_8080_8080_8080 }
+/// Bits of the bytes that are free: only they have the highest bit and not the one below it.
+#[inline(always)] fn free(g: u64) -> u64 { g & !(g << 1) & 0x8080_8080_8080_8080 }
+impl Tab {
+    #[inline(always)] unsafe fn bytes(&self) -> *mut u8 { unsafe { self.slots.add((self.mask as usize + 1) * 4) } }
+    #[inline(always)] unsafe fn group(&self, s: usize) -> u64 { unsafe { u64::from_le((self.bytes().add(s) as *const u64).read_unaligned()) } }
+    #[inline(always)] unsafe fn pos(&self, s: usize) -> *mut u32 { unsafe { (self.slots as *mut u32).add(s) } }
+    unsafe fn mark(&mut self, s: usize, b: u8) { unsafe { *self.bytes().add(s) = b; if s < 8 { *self.bytes().add(self.mask as usize + 1 + s) = b } } }
+}
+#[inline(always)] unsafe fn seek(t: &Tab, k: Key, h: u32) -> Option<(usize, usize)> {
+    unsafe { let mask = t.mask as usize; let mut s = h as usize & mask; let mut step = 0; loop {
+        let g = t.group(s); let mut m = like(g, (h >> 25) as u8); while m != 0 { let at = (s + m.trailing_zeros() as usize / 8) & mask; let i = *t.pos(at) as usize; if same(k, (*t.pairs.add(i))[0]) { return Some((at, i)) } m &= m - 1 }
+        if free(g) != 0 { return None } step += 8; s = (s + step) & mask } }
+}
 /// Puts a new position into the index and says how far it had to go.
-unsafe fn place(t: &mut Tab, h: u32, i: usize) -> usize { unsafe { let mut s = (h & t.mask) as usize; let mut far = 0; while *t.slots.add(s) != FREE { s = (s + 1) & t.mask as usize; far += 1 } *t.slots.add(s) = (h as u64) << 32 | (i as u64 + 1); far } }
+unsafe fn place(t: &mut Tab, h: u32, i: usize) -> usize { unsafe { let mask = t.mask as usize; let mut s = h as usize & mask; let (mut step, mut far) = (0, 0); loop { let m = t.group(s) & 0x8080_8080_8080_8080; if m != 0 { let at = (s + m.trailing_zeros() as usize / 8) & mask; *t.pos(at) = i as u32; t.mark(at, (h >> 25) as u8); return far } far += 1; step += 8; s = (s + step) & mask } } }
 
-pub(crate) fn free_tables(h: &mut Heap, v: u64) { let t = tab(v); unsafe { if t.cap > 0 { h.free(t.pairs as *mut u8, t.cap as usize * 16) } if t.mask > 0 { h.free(t.slots as *mut u8, (t.mask as usize + 1) * 8) } if !t.gone.is_null() { h.free(t.gone as *mut u8, (t.cap as usize).div_ceil(64) * 8) } } }
+pub(crate) fn free_tables(h: &mut Heap, v: u64) { let t = tab(v); unsafe { if t.cap > 0 { h.free(t.pairs as *mut u8, t.cap as usize * 16) } if t.mask > 0 { h.free(t.slots, size_of_index(t.mask as usize + 1)) } if !t.gone.is_null() { h.free(t.gone as *mut u8, (t.cap as usize).div_ceil(64) * 8) } } }
 pub(crate) fn copy(h: &mut Heap, v: u64) -> u64 {
     let (n, t) = (h.map(obj(v).sub != 0, obj(v).flag != 0, map_len(v)), tab(v)); let (s, r) = (obj(v).sub != 0, obj(v).flag != 0); tab(n).sip = t.sip; let m = tab(n);
     for (i, (k, x)) in pairs(v).enumerate() { if s { dup(k); } if r { dup(x); } unsafe { *m.pairs.add(i) = [k, x] } } m.len = t.live; m.live = t.live;
-    if m.mask > 0 { if t.mask == m.mask && t.gone.is_null() { unsafe { core::ptr::copy_nonoverlapping(t.slots, m.slots, m.mask as usize + 1) } } else { h.index(n) } } n
+    if m.mask > 0 { if t.mask == m.mask && t.gone.is_null() { unsafe { core::ptr::copy_nonoverlapping(t.slots, m.slots, size_of_index(m.mask as usize + 1)) } } else { h.index(n) } } n
 }
 
 impl Heap {
@@ -57,11 +74,11 @@ impl Heap {
             if t.gone.is_null() && t.cap > 0 { t.pairs = self.resize(t.pairs as *mut u8, t.cap as usize * 16, cap * 16) as *mut [u64; 2] }
             else { let p = self.alloc(cap * 16) as *mut [u64; 2]; let mut i = 0; for (k, x) in pairs(v) { *p.add(i) = [k, x]; i += 1 } if t.cap > 0 { self.free(t.pairs as *mut u8, t.cap as usize * 16) } if !t.gone.is_null() { self.free(t.gone as *mut u8, (t.cap as usize).div_ceil(64) * 8); t.gone = core::ptr::null_mut() } t.pairs = p; t.len = t.live }
         }
-        t.cap = cap as u32; if cap as u32 > FEW { let m = (cap * 2).next_power_of_two(); if t.mask as usize + 1 != m { if t.mask > 0 { unsafe { self.free(t.slots as *mut u8, (t.mask as usize + 1) * 8) } } t.slots = self.alloc(m * 8) as *mut u64; t.mask = m as u32 - 1 } self.index(v) } else if t.mask > 0 { unsafe { self.free(t.slots as *mut u8, (t.mask as usize + 1) * 8) } t.slots = core::ptr::null_mut(); t.mask = 0 }
+        t.cap = cap as u32; if cap as u32 > FEW { let m = (cap + cap / 7 + 1).next_power_of_two().max(16); if t.mask as usize + 1 != m { if t.mask > 0 { unsafe { self.free(t.slots, size_of_index(t.mask as usize + 1)) } } t.slots = self.alloc(size_of_index(m)); t.mask = m as u32 - 1 } self.index(v) } else if t.mask > 0 { unsafe { self.free(t.slots, size_of_index(t.mask as usize + 1)) } t.slots = core::ptr::null_mut(); t.mask = 0 }
     }
     fn index(&mut self, v: u64) {
         let t = tab(v); loop {
-            unsafe { core::ptr::write_bytes(t.slots, 0, t.mask as usize + 1) } let mut far = 0;
+            unsafe { core::ptr::write_bytes(t.bytes(), FREE, t.mask as usize + 9) } let mut far = 0;
             for i in 0..t.len as usize { let k = key(v, unsafe { (*t.pairs.add(i))[0] }); let h = hash_of(k, self.seed, t.sip != 0); far = far.max(unsafe { place(t, h, i) }) }
             if far <= LONG || t.sip != 0 { return } t.sip = 1
         }
@@ -92,10 +109,8 @@ impl Heap {
         let (s, i) = self.find(v, k)?; let t = tab(v);
         unsafe {
             let [kv, x] = *t.pairs.add(i);
-            if t.mask > 0 { // close the hole: whoever was pushed past it moves back
-                let m = t.mask as usize; let (mut hole, mut j) = (s, (s + 1) & m);
-                loop { let y = *t.slots.add(j); if y == FREE { break } let home = (y >> 32) as usize & m; if (j.wrapping_sub(home) & m) >= (j.wrapping_sub(hole) & m) { *t.slots.add(hole) = y; hole = j } j = (j + 1) & m } *t.slots.add(hole) = FREE;
-            }
+            // whoever was put behind it is still looked for beyond this place
+            if t.mask > 0 { t.mark(s, LEFT) }
             t.live -= 1;
             if i as u32 + 1 == t.len { t.len -= 1 } else {
                 if t.gone.is_null() { let n = (t.cap as usize).div_ceil(64); t.gone = self.alloc(n * 8) as *mut u64; core::ptr::write_bytes(t.gone, 0, n) } *t.gone.add(i / 64) |= 1 << (i % 64);

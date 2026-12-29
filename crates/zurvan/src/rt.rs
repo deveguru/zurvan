@@ -28,7 +28,7 @@ use zurvan_core::Page;
 }
 unsafe impl Send for Ctx {}
 impl Drop for Ctx { fn drop(&mut self) { self.stop.leave(self); } }
-pub const HELPS: usize = 8;
+pub const HELPS: usize = 10;
 /// Where machine code finds things.
 pub const C_TRAP: i32 = offset_of!(Ctx, trap) as i32; pub const C_LIMIT: i32 = offset_of!(Ctx, limit) as i32; pub const C_TABLE: i32 = offset_of!(Ctx, table) as i32; pub const C_OUT: i32 = offset_of!(Ctx, out) as i32; pub const C_STRS: i32 = offset_of!(Ctx, strs) as i32; pub const C_POKE: i32 = offset_of!(Ctx, poke) as i32; pub const C_NATIVE: i32 = offset_of!(Ctx, native) as i32; pub const C_SP: i32 = offset_of!(Ctx, sp) as i32; pub const C_PARKED: i32 = offset_of!(Ctx, parked) as i32; pub const C_GO: i32 = offset_of!(Ctx, go) as i32; pub const C_ENTRY: i32 = offset_of!(Ctx, entry) as i32; pub const C_RESULT: i32 = offset_of!(Ctx, result) as i32; pub const C_REAL: i32 = offset_of!(Ctx, real) as i32;
 pub const C_NOW: i32 = (offset_of!(Ctx, h) + offset_of!(Heap, now)) as i32; pub const P_FREE: i32 = offset_of!(Page, free) as i32; pub const P_USED: i32 = offset_of!(Page, used) as i32;

@@ -12,11 +12,15 @@ use zurvan_core::{O_CAP, O_FIELDS, O_LEN, O_PTR, O_TAG, class, ek, rec_head, rec
 #[derive(Clone, Default)] pub struct Code { pub bytes: Vec<u8>, pub at: Vec<u32>, /** the way in, into a light task, its first step, and the ways to the built-in functions */ pub ways: Vec<u32> }
 pub use crate::opt::NONE;
 // what machine code calls, by its place in `Ctx::help`
-const H_RT: usize = 0; const H_NEW: usize = 1; const H_END: usize = 2; const H_UNIQ: usize = 3; const H_PUSH: usize = 4; const H_TRAP: usize = 5; const H_REM: usize = 6; const H_POKE: usize = 7;
+const H_RT: usize = 0; const H_NEW: usize = 1; const H_END: usize = 2; const H_UNIQ: usize = 3; const H_PUSH: usize = 4; const H_TRAP: usize = 5; const H_REM: usize = 6; const H_POKE: usize = 7; const H_JOIN: usize = 8; const H_ADD: usize = 9;
 pub const W_ENTER: usize = 0; pub const W_RESUME: usize = 1; pub const W_START: usize = 2; pub const W_HELP: usize = 3;
-pub const HELP: [*const (); HELPS] = [h_rt as *const (), h_new as *const (), h_end as *const (), h_uniq as *const (), h_push as *const (), h_trap as *const (), h_rem as *const (), h_poke as *const ()];
+pub const HELP: [*const (); HELPS] = [h_rt as *const (), h_new as *const (), h_end as *const (), h_uniq as *const (), h_push as *const (), h_trap as *const (), h_rem as *const (), h_poke as *const (), h_join as *const (), h_add as *const ()];
 fn args<'a>(a: *const u64, n: u64) -> &'a [u64] { if n == 0 { &[] } else { unsafe { std::slice::from_raw_parts(a, n as usize) } } }
 extern "sysv64" fn h_rt(c: &mut Ctx, f: u64, a: *const u64, n: u64, s: u64) -> u64 { c.site = s as u32; c.native(TABLE[f as usize].1, args(a, n)) }
+extern "sysv64" fn h_join(c: &mut Ctx, a: *const u64, n: u64, s: u64) -> u64 { c.site = s as u32; let r = crate::rt::base::concat(c, args(a, n)); c.after(); r }
+extern "sysv64" fn h_add(c: &mut Ctx, a: *const u64, n: u64, s: u64) -> u64 { c.site = s as u32; crate::rt::base::map_add(c, args(a, n)) }
+/// The two built-in functions that have a way of their own.
+static DIRECT: std::sync::LazyLock<[(u16, usize); 2]> = std::sync::LazyLock::new(|| [(crate::rt::id("%concat"), H_JOIN), (crate::rt::id("%map_add"), H_ADD)]);
 /// Somebody poked, or (`deep`) the stack is used up.
 extern "sysv64" fn h_poke(c: &mut Ctx, deep: u64) {
     use std::sync::atomic::Ordering::SeqCst; if c.poke.swap(0, SeqCst) != 0 { let at = c.floor; c.deepest(at); if c.cancelled() { c.fail("cancelled"); } else if c.native != 0 { c.parked = crate::wait::ROOM } return }
@@ -51,6 +55,11 @@ const O: u8 = 0; const B: u8 = 2; const AE: u8 = 3; const E: u8 = 4; const NE: u
 
 struct Asm { b: Vec<u8>, labels: Vec<usize>, fix: Vec<(usize, u32)>, calls: Vec<(usize, u32)>, pool: Vec<u64>, pfix: Vec<(usize, u32)>, pool2: Vec<u64>, pfix2: Vec<(usize, u32)>, tables: Vec<(usize, usize, u32)> }
 impl Asm {
+    /// Fills up with as few instructions as possible, because they are run.
+    fn align(&mut self, to: usize) {
+        const NOP: [&[u8]; 9] = [&[0x90], &[0x66, 0x90], &[0x0F, 0x1F, 0], &[0x0F, 0x1F, 0x40, 0], &[0x0F, 0x1F, 0x44, 0, 0], &[0x66, 0x0F, 0x1F, 0x44, 0, 0], &[0x0F, 0x1F, 0x80, 0, 0, 0, 0], &[0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0], &[0x66, 0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]];
+        let mut n = self.b.len().next_multiple_of(to) - self.b.len(); while n > 0 { let k = n.min(9); self.b.extend(NOP[k - 1]); n -= k }
+    }
     fn label(&mut self) -> u32 { self.labels.push(usize::MAX); self.labels.len() as u32 - 1 }
     fn here(&mut self, l: u32) { self.labels[l as usize] = self.b.len() }
     fn i32(&mut self, v: i32) { self.b.extend(v.to_le_bytes()) }
@@ -422,7 +431,8 @@ impl<'a> Gen<'a> {
             I::CallV(d, f, a) => { let live = self.keep.get(&k).cloned().unwrap_or_default(); self.save(&live); let mut v = vec![*f]; v.extend(a); let mv = self.pass(&v); self.puts(mv); self.a.op(0, false, &[0x8B], AX, M::B(DI, O_TAG as i32), false); self.a.load(CX, M::B(CTX, C_TABLE)); self.a.op(0, false, &[0xFF], 2, M::I(CX, AX, 3, 0), false); self.result(*d, &live) }
             I::Rt(d, f, a, s) => {
                 let live = self.keep.get(&k).cloned().unwrap_or_default(); self.save(&live); for (i, v) in a.iter().enumerate() { let m = M::B(SP, 8 * i as i32); let l = self.at(*v); match l { L::K(k) if k as i32 as i64 != k => { self.a.imm(AX, k); self.a.store(AX, m) } L::S(_) => { self.put(L::R(AX), l); self.a.store(AX, m) } _ => self.write(*v, m, ek::W8) } }
-                self.a.imm(SI, *f as i64); self.a.mov(DX, SP); self.a.imm(CX, a.len() as i64); self.a.imm(8, *s as i64); self.a.mov(DI, CTX); self.a.help(H_RT); self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); let o = self.out; self.a.jc(NE, o); self.back(&live); self.fin(*d, AX)
+                if let Some((_, h)) = DIRECT.iter().find(|d| d.0 == *f) { self.a.mov(SI, SP); self.a.imm(DX, a.len() as i64); self.a.imm(CX, *s as i64); self.a.mov(DI, CTX); self.a.help(*h) }
+                else { self.a.imm(SI, *f as i64); self.a.mov(DX, SP); self.a.imm(CX, a.len() as i64); self.a.imm(8, *s as i64); self.a.mov(DI, CTX); self.a.help(H_RT) } self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); let o = self.out; self.a.jc(NE, o); self.back(&live); self.fin(*d, AX)
             }
             I::New(d, t, mk, a) => {
                 let (from, end) = (self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); let ld = self.at(*d); let ls: Vec<L> = a.iter().map(|v| self.at(*v)).collect(); self.late.push(Late::Slow { from, back: end, live, call: H_NEW, a: vec![], buf: ls, extra: vec![(SI, *t as i64), (DX, *mk as i64), (8, a.len() as i64)], to: Some(ld), put: None });
@@ -520,13 +530,13 @@ impl<'a> Gen<'a> {
         let narrow = self.a.label(); self.a.op(0, false, &[0xF6], 0, M::B(CTX, C_AVX), false); self.a.b.push(1); self.a.jc(E, narrow); let plans: Vec<(u8, Vec<u8>)> = [4u8, 2, 1].into_iter().filter_map(|l| Some((l, broad(l)?))).collect(); let plans = match plans.len() { 0 => vec![], 1 => plans, _ => vec![plans[0].clone(), plans[plans.len() - 1].clone()] };
         if plans.is_empty() { self.a.jmp(narrow) } else { for (_, r) in &wide { self.a.vex(3, 0x18, *r, *r, M::R(*r)); self.a.b.push(1) } let clean = self.a.label();
         for (lanes, at) in &plans { let lanes = *lanes; let next = self.a.label(); let four = self.a.label(); let turn = 4 * lanes as i32; let regs = |v: &PV, l: u8| match v { PV::T(t) => at[*t as usize] * lanes + l, PV::A(a) => wide.iter().find(|w| w.0 == *a).unwrap().1 }; let more = if lanes == 1 { 0 } else { turn - 4 };
-        self.a.mov(CX, 11); if more > 0 { self.a.alu_i(5, true, M::R(CX), more); self.a.jc(O, next) } self.a.alu(7, true, AX, M::R(CX)); self.a.jc(GE, next); while self.a.b.len() % 32 != 0 { self.a.b.push(0x90) } self.a.here(four);
+        self.a.mov(CX, 11); if more > 0 { self.a.alu_i(5, true, M::R(CX), more); self.a.jc(O, next) } self.a.alu(7, true, AX, M::R(CX)); self.a.jc(GE, next); self.a.align(32); self.a.here(four);
         for (i, s) in p.steps.iter().enumerate() { for l in 0..lanes { let d = at[i] * lanes + l; let m = M::I(steps[i].0, AX, 3, 32 * l as i32);
             match s { PS::Load(..) if gone[i] => {} PS::Op(op, x, y) if from[i].is_some() => { let m = M::I(steps[from[i].unwrap()].0, AX, 3, 32 * l as i32); self.a.vex(1, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, d, regs(if turned[i] { y } else { x }, l), m) } PS::Load(..) => self.a.vex(1, 0x10, d, 0, m), PS::Store(_, _, v) => self.a.vex(1, 0x11, regs(v, l), 0, m), PS::Sqrt(v) => self.a.vex(1, 0x51, d, 0, M::R(regs(v, l))), PS::Op(op, x, y) => self.a.vex(1, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, d, regs(x, l), M::R(regs(y, l))) }
         } }
         self.a.alu_i(0, true, M::R(AX), turn); self.a.alu(7, true, AX, M::R(CX)); self.a.jc(LT, four); self.a.here(next) }
         self.a.here(clean); self.a.b.extend([0xC5, 0xF8, 0x77]); self.a.alu(7, true, AX, M::R(11)); self.a.jc(GE, no) } self.a.here(narrow);
-        while self.a.b.len() % 16 != 0 { self.a.b.push(0x90) } self.a.here(top);
+        self.a.align(16); self.a.here(top);
         for (i, s) in p.steps.iter().enumerate() { for l in 0..lanes {
             let reg = |v: &PV| match v { PV::T(t) => at[*t as usize] * lanes + l, PV::A(a) => wide.iter().find(|w| w.0 == *a).unwrap().1 }; let d = at[i] * lanes + l; let m = M::I(steps[i].0, AX, 3, 16 * l as i32);
             match s { PS::Load(..) => self.a.sse(0x66, 0x10, d, m), PS::Store(_, _, v) => self.a.sse(0x66, 0x11, reg(v), m), PS::Sqrt(v) => self.a.sse(0x66, 0x51, d, M::R(reg(v))), PS::Op(op, x, y) => { let (x, mut y) = (reg(x), reg(y)); if y == d && x != d { self.a.fmov(tmp, y); y = tmp } self.a.fmov(d, x); self.a.sse(0x66, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, d, M::R(y)) } }

@@ -62,7 +62,7 @@ export async function start(root, given) {
       case 2: { const t = document.createElement("template"); t.innerHTML = s; inside(root, t.content); return }
       case 3: stage.draw(JSON.parse(s)); return;
       case 4: console.error(s); root.dispatchEvent(new CustomEvent("zurvan-stop", { detail: s, bubbles: true })); if (stage) stage.end(); return;
-      case 5: stage = s.startsWith("zurvan-three") ? space(root, JSON.parse(s.slice(12)), i => p.event(i)) : flat(root, i => p.event(i)); return;
+      case 5: stage = s.startsWith("zurvan-three") ? space(root, JSON.parse(s.slice(s.indexOf("{"))), i => p.event(i), s.slice(12, s.indexOf("{")).replace("+", "").split(",").filter(Boolean)) : flat(root, i => p.event(i)); return;
       case 6: { const [k, v] = a(); try { localStorage.setItem(k, v) } catch { console.warn("nothing can be kept here") } return }
       case 7: try { return localStorage.getItem(s) } catch { return null }
       case 8: try { localStorage.removeItem(a()[0]) } catch { } return;
@@ -86,14 +86,15 @@ export async function start(root, given) {
 
 /// The clock of a game and what the player does.
 function loop(canvas, input, size) {
-  const held = new Set(), fresh = new Set(); let x = 0, y = 0, down = false, clicked = false, last = 0, on = true;
+  const held = new Set(), fresh = new Set(); let x = 0, y = 0, down = false, clicked = false, last = 0, on = true, other = null, more = null;
   const key = e => e.key.length === 1 ? e.key.toLowerCase() : e.key;
   addEventListener("keydown", e => { if (/^(input|textarea|select)$/i.test(e.target.tagName)) return; if (!e.repeat) fresh.add(key(e)); held.add(key(e)); if (/^(Arrow|\s$|Page)/.test(e.key)) e.preventDefault() });
   addEventListener("keyup", e => held.delete(key(e))); addEventListener("blur", () => { held.clear(); down = false });
   const at = e => { const r = canvas.getBoundingClientRect(); x = e.clientX - r.left; y = e.clientY - r.top };
   canvas.style.touchAction = "none"; canvas.addEventListener("pointermove", at); canvas.addEventListener("pointerdown", e => { at(e); down = clicked = true; canvas.setPointerCapture(e.pointerId) }); addEventListener("pointerup", () => down = false); addEventListener("pointercancel", () => down = false);
-  const frame = t => { if (!on) return; const [width, height] = size(); const step = last ? Math.min((t - last) / 1000, .05) : 0; last = t; input({ step, time: t / 1000, keys: [...held], pressed: [...fresh], x, y, down, clicked, width, height }); fresh.clear(); clicked = false; requestAnimationFrame(frame) };
-  return { go: () => requestAnimationFrame(frame), end: () => on = false };
+  const frame = t => { if (!on || other && t !== undefined && !other.now) return; const [width, height] = size(); const step = last ? Math.min((t - last) / 1000, .05) : 0; last = t; input({ step, time: t / 1000, keys: [...held], pressed: [...fresh], x, y, down, clicked, width, height, ...more?.() }); fresh.clear(); clicked = false; if (!other) requestAnimationFrame(frame) };
+  // `lead`: somebody else, such as glasses, says when the next picture is due; `tell` adds to what the program hears
+  return { go: () => requestAnimationFrame(frame), end: () => on = false, tell: f => more = f, lead: o => { other = o; last = 0; if (!o) requestAnimationFrame(frame) }, turn: t => { other.now = true; frame(t); other && (other.now = false) } };
 }
 function surface(root) { const c = document.createElement("canvas"); c.style.cssText = "display:block;width:100%;height:100%"; if (!root.style.height && root.clientHeight < 50) { root.style.height = "100vh"; document.body.style.margin = "0" } root.append(c); return c }
 function flat(root, input) {
@@ -109,8 +110,8 @@ function flat(root, input) {
 }
 
 /// Scenes of `Three`: things are made once and then only moved.
-function space(root, meshes, input) {
-  const c = surface(root); let T = null, view, scene, eye, models, wait = null; const things = new Map(), lights = [];
+function space(root, meshes, input, modes = []) {
+  const c = surface(root); let T = null, view, scene, eye, models, wait = null, rig, ear = null, glasses = null, clock = 0; const things = new Map(), lights = [];
   const v = a => new T.Vector3(a.x, a.y, a.z);
   const shape = d => {
     const { x, y, z } = d.size;
@@ -120,26 +121,47 @@ function space(root, meshes, input) {
       default: return new T.BoxGeometry(1, 1, 1);
     }
   };
-  const drop = o => { scene.remove(o); o.traverse(k => { k.geometry?.dispose(); k.material?.dispose?.() }) };
+  const drop = o => { o.userData.sound?.stop(); scene.remove(o); o.traverse(k => { k.geometry?.dispose(); k.material?.dispose?.() }) };
   const make = async d => {
-    const o = d.kind === "model" ? new T.Group() : new T.Mesh(shape(d), new T.MeshStandardMaterial()); o.userData.key = `${d.kind} ${d.source} ${d.kind === "ring" ? d.size.x + " " + d.size.y : ""}`; o.castShadow = o.receiveShadow = true; scene.add(o); things.set(d.id, o);
-    if (d.kind === "model") { models ??= import("three/addons/loaders/GLTFLoader.js").then(m => new m.GLTFLoader()); try { o.add((await (await models).loadAsync(d.source)).scene) } catch { console.warn(`${d.source} could not be loaded`) } } return o;
+    const o = d.kind === "model" || d.kind === "sound" ? new T.Group() : new T.Mesh(shape(d), new T.MeshStandardMaterial()); o.userData.key = `${d.kind} ${d.source} ${d.kind === "ring" ? d.size.x + " " + d.size.y : ""}`; o.castShadow = o.receiveShadow = true; scene.add(o); things.set(d.id, o);
+    if (d.kind === "model") { models ??= import("three/addons/loaders/GLTFLoader.js").then(m => new m.GLTFLoader()); try { const m = await (await models).loadAsync(d.source); o.add(m.scene); m.scene.traverse(k => { if (k.isMesh) k.castShadow = k.receiveShadow = true }); o.userData.moves = m.animations; o.userData.mixer = new T.AnimationMixer(m.scene) } catch { console.warn(`${d.source} could not be loaded`) } }
+    // a browser plays nothing before somebody has touched the page
+    if (d.kind === "sound") { if (!ear) { ear = new T.AudioListener(); eye.add(ear) } const n = new T.PositionalAudio(ear); o.add(n); o.userData.sound = n; new T.AudioLoader().load(d.source, b => { n.setBuffer(b); n.setLoop(true); const play = () => { if (things.get(d.id) === o && !n.isPlaying) ear.context.resume().then(() => n.play()) }; if (ear.context.state === "running") play(); else for (const k of ["pointerdown", "keydown"]) addEventListener(k, play, { once: true }) }, undefined, () => console.warn(`${d.source} could not be loaded`)) } return o;
   };
   const size = () => { const w = c.clientWidth, h = c.clientHeight; if (view && (w !== view.w || h !== view.h)) { view.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); view.setSize(w, h, false); view.w = w; view.h = h; eye.aspect = w / h } return [w, h] };
   const draw = s => {
-    if (!T) { wait = s; return } size(); scene.background = s.back ? new T.Color(s.back) : null; eye.position.copy(v(s.eye.at)); eye.fov = s.eye.wide; eye.updateProjectionMatrix(); eye.lookAt(v(s.eye.to));
-    s.lights.forEach((l, i) => { if (lights[i]?.userData.kind !== l.kind) { if (lights[i]) scene.remove(lights[i]); lights[i] = l.kind === "sun" ? new T.DirectionalLight() : l.kind === "lamp" ? new T.PointLight() : new T.AmbientLight(); lights[i].userData.kind = l.kind; if (l.kind === "sun") { lights[i].castShadow = true; Object.assign(lights[i].shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 200 }) } scene.add(lights[i]) } lights[i].color.set(l.color); lights[i].intensity = l.power; lights[i].position.copy(v(l.at)) });
+    if (!T) { wait = s; return } if (!glasses) size(); scene.background = s.back && glasses?.mode !== "ar" ? new T.Color(s.back) : null; const time = performance.now() / 1000, gone = clock ? Math.min(time - clock, .1) : 0; clock = time;
+    // with glasses the head moves the camera, and the program moves the ground under it
+    if (glasses) { rig.position.copy(v(s.eye.at)); rig.rotation.set(0, Math.atan2(s.eye.at.x - s.eye.to.x, s.eye.at.z - s.eye.to.z), 0) } else { rig.position.set(0, 0, 0); rig.rotation.set(0, 0, 0); eye.position.copy(v(s.eye.at)); eye.fov = s.eye.wide; eye.updateProjectionMatrix(); eye.lookAt(v(s.eye.to)) }
+    s.lights.forEach((l, i) => { if (lights[i]?.userData.kind !== l.kind) { if (lights[i]) scene.remove(lights[i]); lights[i] = l.kind === "sun" ? new T.DirectionalLight() : l.kind === "lamp" ? new T.PointLight() : new T.AmbientLight(); lights[i].userData.kind = l.kind; if (l.kind === "sun") { lights[i].castShadow = true; lights[i].shadow.bias = -.0004; lights[i].shadow.normalBias = .03; Object.assign(lights[i].shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, far: 200 }) } scene.add(lights[i]) } lights[i].color.set(l.color); lights[i].intensity = l.power; lights[i].position.copy(v(l.at)) });
     while (lights.length > s.lights.length) scene.remove(lights.pop());
     const now = new Set();
     for (const d of s.things) {
       now.add(d.id); let o = things.get(d.id); if (o && o.userData.key !== `${d.kind} ${d.source} ${d.kind === "ring" ? d.size.x + " " + d.size.y : ""}`) { drop(o); things.delete(d.id); o = null } if (!o) { make(d); o = things.get(d.id) }
-      o.position.copy(v(d.at)); o.quaternion.set(d.turn.x, d.turn.y, d.turn.z, d.turn.w); if (d.kind === "ball") o.scale.setScalar(d.size.x); else if (d.kind !== "ring") o.scale.copy(v(d.size));
+      o.position.copy(v(d.at)); o.quaternion.set(d.turn.x, d.turn.y, d.turn.z, d.turn.w); if (d.kind === "ball") o.scale.setScalar(d.size.x); else if (d.kind !== "ring" && d.kind !== "sound") o.scale.copy(v(d.size));
+      const u = o.userData; if (u.sound) { u.sound.setRefDistance(Math.max(.01, d.size.x)); u.sound.setVolume(Math.max(0, Math.min(1, d.clear))) }
+      if (u.mixer) { if (u.play !== d.play) { u.play = d.play; u.mixer.stopAllAction(); const m = u.moves.find(m => m.name === d.play); if (m) u.mixer.clipAction(m).play(); else if (d.play) console.warn(`${d.source} has no movement ${d.play}; it has ${u.moves.map(m => m.name).join(", ") || "none"}`) } u.mixer.update(gone) }
       if (o.material) { o.material.color.set(d.color); o.material.roughness = d.rough; o.material.metalness = d.metal; o.material.emissive.set(d.color).multiplyScalar(d.glow); o.material.opacity = d.clear; o.material.transparent = d.clear < 1 }
     }
     for (const [id, o] of things) if (!now.has(id)) { drop(o); things.delete(id) } view.render(scene, eye);
   };
-  import("three").then(m => { T = m; view = new T.WebGLRenderer({ canvas: c, antialias: true }); view.shadowMap.enabled = true; scene = new T.Scene(); eye = new T.PerspectiveCamera(50, 1, .1, 2000); if (wait) draw(wait) }, () => root.dispatchEvent(new CustomEvent("zurvan-stop", { detail: "three.module.js is missing next to this page", bubbles: true })));
-  return { ...loop(c, input, size), draw };
+  import("three").then(m => { T = m; view = new T.WebGLRenderer({ canvas: c, antialias: true, alpha: modes.includes("ar") }); view.shadowMap.enabled = true; scene = new T.Scene(); eye = new T.PerspectiveCamera(50, 1, .1, 2000); rig = new T.Group(); rig.add(eye); scene.add(rig); if (modes.length) enter(); if (wait) draw(wait) }, () => root.dispatchEvent(new CustomEvent("zurvan-stop", { detail: "three.module.js is missing next to this page", bubbles: true })));
+  const run = loop(c, input, size), hands = [];
+  /// What the program hears of the glasses, in the places of its own scene.
+  if (modes.length) run.tell(() => {
+    const p = o => ({ x: o.x, y: o.y, z: o.z }), zero = { x: 0, y: 0, z: 0 }; if (!glasses) return { xr: { on: false, mode: "", head: zero, look: zero, hands: [] } }; rig.updateMatrixWorld(true); const head = view.xr.getCamera(), a = new T.Vector3(), b = new T.Vector3(); head.getWorldPosition(a); head.getWorldDirection(b);
+    const all = []; for (const h of hands) { const i = h.userData.source; if (!i || !h.visible) continue; const g = i.gamepad, x = g?.axes ?? [], at = new T.Vector3(), way = new T.Vector3(0, 0, -1); h.getWorldPosition(at); way.applyQuaternion(h.getWorldQuaternion(new T.Quaternion())); all.push({ side: i.handedness, at: p(at), way: p(way), trigger: Math.max(g?.buttons[0]?.value ?? 0, h.userData.trigger ?? 0), grip: Math.max(g?.buttons[1]?.value ?? 0, h.userData.grip ?? 0), across: x[2] ?? x[0] ?? 0, along: x[3] ?? x[1] ?? 0 }) }
+    return { xr: { on: true, mode: glasses.mode, head: p(a), look: p(b), hands: all } };
+  });
+  /// The buttons that lead into the glasses, only where there are some.
+  async function enter() {
+    const x = navigator.xr; if (!x) return; view.xr.enabled = true; const fa = document.documentElement.lang === "fa"; for (const n of [0, 1]) { const h = view.xr.getController(n); h.addEventListener("connected", e => h.userData.source = e.data); h.addEventListener("disconnected", () => { h.userData.source = null; h.userData.trigger = h.userData.grip = 0 }); /* bare hands and phones have no buttons, they only say that something is chosen */ for (const [k, n] of [["select", "trigger"], ["squeeze", "grip"]]) { h.addEventListener(k + "start", () => h.userData[n] = 1); h.addEventListener(k + "end", () => h.userData[n] = 0) } rig.add(h); hands.push(h) }
+    const bar = document.createElement("div"); bar.style.cssText = "position:absolute;bottom:16px;left:0;right:0;display:flex;gap:12px;justify-content:center;pointer-events:none"; if (getComputedStyle(root).position === "static") root.style.position = "relative";
+    for (const mode of modes) { if (!await x.isSessionSupported(`immersive-${mode}`).catch(() => false)) continue; const b = document.createElement("button"); b.type = "button"; b.className = `zurvan-${mode}`; b.textContent = mode === "vr" ? (fa ? "ورود به واقعیت مجازی" : "Enter VR") : (fa ? "دیدن در اتاق خودتان" : "View in your room"); b.style.cssText = "pointer-events:auto;font:inherit;padding:.6em 1.2em;cursor:pointer"; bar.append(b);
+      b.addEventListener("click", async () => { try { const s = await x.requestSession(`immersive-${mode}`, { optionalFeatures: ["local-floor", "hand-tracking"] }); s.addEventListener("end", () => { glasses = null; view.setAnimationLoop(null); bar.style.display = "flex"; view.w = 0; run.lead(null) }); try { await view.xr.setSession(s) } catch { view.xr.setReferenceSpaceType("local"); await view.xr.setSession(s) } glasses = { mode }; bar.style.display = "none"; run.lead({ now: false }); view.setAnimationLoop(t => run.turn(t)) } catch (e) { console.warn(`the glasses could not be started: ${e.message}`) } }) }
+    if (bar.children.length) root.append(bar);
+  }
+  return { ...run, draw };
 }
 /// One scene that does not change.
 export function still(root, scene) { const s = space(root, {}, () => s.draw(scene)); s.go() }

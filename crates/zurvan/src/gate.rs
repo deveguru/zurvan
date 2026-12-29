@@ -97,6 +97,7 @@ fn plain(r: &hyper::Request<hyper::body::Incoming>, sites: &HashMap<String, u16>
 }
 fn note(m: &str) { eprintln!("{m}") }
 pub fn main(list: PathBuf, dir: PathBuf, low: u16, high: u16) -> Result<(), String> {
+    let _ = rustls::crypto::ring::default_provider().install_default(); // whoever came first with one is right too
     let p = plan(&fs::read_to_string(&list).map_err(|e| format!("{}: {e}", list.display()))?)?; let certs = Arc::new(Certs::default()); let sites: Arc<HashMap<String, u16>> = Arc::new(p.sites.iter().flat_map(|s| s.names.iter().map(|n| (n.clone(), s.port))).collect());
     let mut tls = rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions().map_err(|e| e.to_string())?.with_no_client_auth().with_cert_resolver(certs.clone()); tls.alpn_protocols = vec![b"http/1.1".to_vec()]; let tls = tokio_rustls::TlsAcceptor::from(Arc::new(tls));
     RT.block_on(async move {

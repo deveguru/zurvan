@@ -169,6 +169,7 @@ fn i64.until(self, end: i64) -> List<i64> {
 
 extern fn Map.len<K, V>(self) -> i64
 extern fn Map.has<K, V>(self, key: K) -> bool
+extern fn Map.get_or_<K, V>(self, key: K, other: V) -> V
 extern fn Map.get<K, V>(self, key: K) -> V?
 extern fn Map.remove<K, V>(mut self, key: K) -> V?
 extern fn Map.keys<K, V>(self) -> List<K>

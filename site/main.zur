@@ -10,7 +10,7 @@ fn facts(l: str) -> El {
     let ready = libraries().filter(|x| x.state == "ready").len()
     let n = |s: str| if l == "fa" { Persian.to_persian(s) } else { s }
     El.of("dl").class("facts").all([
-        Fact { number: n("2.2 ms"), words: say(l, "from start to work, on Linux", "از شروع تا کار، روی لینوکس") }, Fact { number: n("{FAST}×"), words: say(l, "the time of Rust, mean of 8 tests", "زمان Rust، میانگین ۸ آزمون") },
+        Fact { number: n("{START} ms"), words: say(l, "from start to work, on Linux", "از شروع تا کار، روی لینوکس") }, Fact { number: n("{FAST}×"), words: say(l, "the time of Rust, mean of 8 tests", "زمان Rust، میانگین ۸ آزمون") },
         Fact { number: n("{ready} + {libraries().filter(|x| x.state == "part").len()}"), words: say(l, "libraries ready, and in part", "کتابخانهٔ آماده، و بخشی") }, Fact { number: n("1"), words: say(l, "file to run, nothing to install", "فایل برای اجرا، بدون نصب") }
     ].map(|f| El.of("div").add(El.of("dt").say(f.number)).add(El.of("dd").say(f.words))))
 }
@@ -126,7 +126,7 @@ route POST "/ask" (body: Question) -> str fails needs { Db, Ai } {
         part(6, "learning", say(l, "It learns while you watch", "جلوی چشم شما یاد می‌گیرد"), say(l, "A neural network and a forest, trained in your browser. Tables, equations and path finding are in the same box.", "یک شبکهٔ عصبی و یک جنگل تصادفی که در مرورگر شما آموزش می‌بینند. جدول، معادله و مسیریابی هم همین‌جا هستند."), [bench(l, "learn", ["learn", "data", "science", "path", "persian"])]),
         part(7, "screen", say(l, "Apps, games and 3D", "برنامه، بازی و سه‌بعدی"), say(l, "The same language on the visitor's screen. Play against it, then change the speed of the ball in the code.", "همان زبان روی صفحهٔ بازدیدکننده. با آن بازی کنید، بعد سرعت توپ را در کد عوض کنید."), [bench(l, "screen-bench", ["pong", "orbit", "todo"])]),
         part(8, "speed", say(l, "The race, as it was measured", "مسابقه، همان‌طور که اندازه‌گیری شد"), say(l, SPEED, SPEED_FA), [races(l), El.of("div").class("with").add(points([
-            [say(l, "Start on Linux", "شروع روی لینوکس"), say(l, "2.2 ms. Rust 1.0, Node.js 30.", "۲٫۲ هزارم ثانیه. Rust یک، Node.js سی.")], [say(l, "Own compiler", "کامپایلر خودمان"), say(l, "from text to x86-64 and WebAssembly; no LLVM, no linker.", "از متن تا x86-64 و WebAssembly؛ بدون LLVM و پیونددهنده.")], [say(l, "Measured", "اندازه‌گیری"), say(l, "with the programs in `bench/`; run them yourself.", "با برنامه‌های پوشهٔ `bench/`؛ خودتان هم اجرا کنید.")]
+            [say(l, "Start on Linux", "شروع روی لینوکس"), START_ALL], [say(l, "Own compiler", "کامپایلر خودمان"), say(l, "from text to x86-64 and WebAssembly; no LLVM, no linker.", "از متن تا x86-64 و WebAssembly؛ بدون LLVM و پیونددهنده.")], [say(l, "Measured", "اندازه‌گیری"), say(l, "with the programs in `bench/`; run them yourself.", "با برنامه‌های پوشهٔ `bench/`؛ خودتان هم اجرا کنید.")]
         ])).add(seal("mirror", say(l, "Guru DragonBlood with glasses, drawn with one spiral line", "گورو دراگون‌بلاد با عینک؛ کشیده‌شده با یک خط مارپیچ")))]),
         part(9, "targets", say(l, "It forges its own machine code", "کد ماشین را خودش می‌سازد"), say(l, "One text, many places. Nothing else has to be installed, neither here nor there.", "یک متن، چند مقصد. نه این‌جا و نه آن‌جا چیز دیگری نصب نمی‌شود."), [forge(l), El.of("div").class("two").add(slab([target_table(l)])).add(seal("zarathustra", say(l, "Zarathustra looking up, drawn with one spiral line", "زرتشت، نگاهش رو به بالا؛ کشیده‌شده با یک خط مارپیچ")))]),
         part(10, "books", say(l, "Known tools, already in the box", "ابزارهای آشنا، از پیش در جعبه"), say(l, "You know them by other names. Search for one and see what it is called here, and what is still missing.", "آن‌ها را با نام دیگری می‌شناسید. یکی را جستجو کنید تا ببینید این‌جا چه نام دارد و چه چیزی هنوز نیست."), [heavens(l), slab([searcher(l), El.of("div").class("roll").set("tabindex", "0").add(shelf(l, libraries()))]), El.of("p").add(El.link(at(l, "/libraries"), say(l, "All libraries by subject", "همهٔ کتابخانه‌ها به ترتیب موضوع")))]),
@@ -167,13 +167,13 @@ fn pictures() -> Html {
     page("en", "/pictures", "The pictures of zurvan.guru", "Where the pictures and letters of this site come from.", [head("The pictures", "Where they come from."), points(rows)])
 }
 
-fn ready(h: Html) -> Response { var r = Response.html(h); r.guard([]); r.headers["cache-control"] = "public, max-age=300"; r }
+fn ready(h: Html) -> Response { var r = Response.html(h); r.guard([]); r.headers["cache-control"] = "public, max-age=300"; r.headers["x-powered-by"] = "Zurvan"; r }
 fn show(l: str, name: str) -> Response {
     match name { "workshop" => ready(workshop(l)), "libraries" => ready(library_page(l)), "commands" => ready(command_page(l)), "compare" => ready(compare_page(l)), "download" => ready(download_page(l)), "guide" => ready(guide_page(l)), "pictures" => ready(pictures()), _ => { var r = ready(page(l, "/", say(l, "Not found", "پیدا نشد"), "", [head(say(l, "There is no such page", "چنین صفحه‌ای نیست"), say(l, "Perhaps one of these:", "شاید یکی از این‌ها:")), El.of("p").class("links").all(places(l).map(|x| El.link(at(l, x.path), x.name)))])); r.status = 404; r } }
 }
 route GET "/" () -> Response { ready(home("en")) }
 route GET "/fa" () -> Response { ready(home("fa")) }
-route GET "/install.sh" (req: Request) -> Response needs { Fs } { var r = Site.file(req, "site/static", "install.sh"); r.headers["content-type"] = "text/plain; charset=utf-8"; r }
+route GET "/install.sh" () -> Response { Response.text(INSTALL) }
 route GET "/robots.txt" () -> str { Seo.robots([], "https://zurvan.guru/sitemap.xml") }
 route GET "/sitemap.xml" () -> Response {
     var all = ["https://zurvan.guru/", "https://zurvan.guru/fa"]
@@ -198,5 +198,6 @@ test "every page in both languages" {
     }
 }
 test "code keeps every letter" { for t in tries("en") { assert Html.decode(Regex.replace("<[^>]*>", paint(sample(t.name)).html(), "")) == sample(t.name) && !sample(t.name).is_empty() } }
+test "the way of installing keeps its signs" needs { Fs } { let s = app(Request { method: "GET", path: "/install.sh", query: [:], headers: [:], body: "" }).body; assert s.starts_with("#!/bin/sh\n") && s.contains("\"$(id -u)\"") && s.ends_with("main \"$@\"\n") }
 test "numbers in cuneiform" { assert cuneiform(1) == "𐏑" && cuneiform(5) == "𐏒𐏒𐏑" && cuneiform(12) == "𐏓𐏒" }
 test "every library has a state" { for x in libraries() { assert ["ready", "part", "plan"].contains(x.state) && (x.state != "ready" || !x.name.is_empty()) } }

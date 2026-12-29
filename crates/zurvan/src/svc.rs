@@ -156,12 +156,15 @@ fn request(c: &mut Ctx, r: Req) -> (String, u64) {
     let line = format!("{} {}", r.method, r.path); let (m, p) = (c.str(&r.method), c.str(&r.path)); let q = str_map(c, q); let h = str_map(c, r.headers); let b = c.str(&r.body); (line, c.rec(0, 0b11111, &[m, p, q, h, b]))
 }
 type Reply = (u16, Pairs, Vec<u8>);
+/// Tools that look what a site is made with find it by this. The version stays out, it would only help attackers. A program
+/// that sets the header itself has the last word; an empty one takes it away.
+fn made_with(h: &mut Pairs) { const N: &str = "x-powered-by"; if !h.iter().any(|x| x.0.eq_ignore_ascii_case(N)) { h.push((N.into(), "Zurvan".into())) } else { h.retain(|x| !x.0.eq_ignore_ascii_case(N) || !x.1.trim().is_empty()) } }
 /// An answer that goes on after the function has returned; true: a WebSocket.
 fn goes_on(h: &mut Pairs) -> Option<(bool, live::Hold)> { let i = h.iter().position(|h| h.0 == "%live" || h.0 == "%socket")?; let (k, v) = h.remove(i); Some((k == "%socket", live::hold(&v)?)) }
 fn events(h: &Pairs) -> bool { h.iter().any(|h| h.0 == "content-type" && h.1.starts_with("text/event-stream")) }
 fn reply(c: &mut Ctx, line: &str, o: u64) -> Reply {
     c.flush(); if c.trap != 0 { cgi::log(&format!("{line}: stopped at {}: {}", c.place(), c.msg)); return (500, vec![("content-type".into(), "application/json".into())], "{\"error\":\"internal error\"}".into()) }
-    let v = fields(o); let s = v[0] as i64; let mut h = text_pairs(v[1]); let n = h.len(); h.retain(|h| h.0 != "%bytes"); let b = if h.len() < n { crate::native::unb64(text(v[2])).unwrap_or_default() } else { text(v[2]).into() }; (if (100..1000).contains(&s) { s as u16 } else { 500 }, h, b)
+    let v = fields(o); let s = v[0] as i64; let mut h = text_pairs(v[1]); let n = h.len(); h.retain(|h| h.0 != "%bytes"); let packed = h.len() < n; made_with(&mut h); let b = if packed { crate::native::unb64(text(v[2])).unwrap_or_default() } else { text(v[2]).into() }; (if (100..1000).contains(&s) { s as u16 } else { 500 }, h, b)
 }
 fn answer(l: &Loaded, f: u32, r: Req) -> Reply { let mut c = l.ctx(); c.stack(if cgi::is_cgi() { 1 << 20 } else { WEB_STACK - (64 << 10) }); let (line, q) = request(&mut c, r); let o = (c.call)(&mut c, f, &[0, q]); reply(&mut c, &line, o) }
 /// The same as a light task: thousands of visitors may wait at the same time.

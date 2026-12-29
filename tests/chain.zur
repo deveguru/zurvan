@@ -1,0 +1,72 @@
+// Block chains, with the examples of the standards themselves (BIP 32, 39, 84, 173, 350, EIP 55, 1559, RFC 8032, Solidity ABI).
+fn why(work: fn() -> Result<i64, Error>) -> str { match work() { Ok(_) => "", Err(e) => e.message } }
+test "large numbers" (a: i64 in 0..9000000000000000000, b: i64 in 0..2000000000, c: i64 in 1..1000000000) {
+    let x = Big.of(a)
+    let y = Big.of(b)
+    assert x.text() == "{a}" && Big.parse("{a}")? == x && Big.of_bytes(x.bytes()) == x && x.plus(y).minus(y) == Some(x) && x.less(y) == (a < b)
+    assert x.times(y).over(c).result.times(Big.of(c)).plus(Big.of(x.times(y).over(c).left)) == x.times(y)
+    assert (y.minus(x) == None) == (b < a)
+}
+test "amounts" {
+    assert Big.coins("1.5", 18)?.text() == "1500000000000000000" && Big.coins("0.000000000000000001", 18)?.show_coins(18) == "0.000000000000000001" && Big.of(100).show_coins(2) == "1" && Big.of(0).show_coins(18) == "0"
+    assert why(|| { let _ = Big.coins("1.234", 2)?; Ok(1) }) == "`1.234` has more than 2 places" && why(|| { let _ = Big.coins("-1", 2)?; Ok(1) }).contains("no amount")
+}
+test "hashes" {
+    assert Hash.keccak256(Bytes.of("")).hex() == "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470" && Hash.ripemd160(Bytes.of("abc")).hex() == "8eb208f7e05d987a9b044a8e98c6b087f15a0bfc"
+}
+test "Base58" (l: List<u8>) { let b = Bytes.from_list(l.slice(0, 40)); assert Base58.read(Base58.write(b))? == b && Base58.read_checked(Base58.write_checked(b)?)? == b || b.len() == 0 }
+test "addresses with a check" {
+    assert Base58.write(Bytes.of("Hello World!")) == "2NEpo7TZRRrLZSi2U" && why(|| { let _ = Base58.read_checked("1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN3")?; Ok(1) }) == "there is a mistake in this text"
+    let s = Bech32.read("bc", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4")?
+    assert s.version == 0 && s.program.hex() == "751e76e8199196d454941c45d1b3a323f1433bd6" && Bech32.address("bc", 0, s.program)? == "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+    let t = Bech32.read("bc", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0")?
+    assert t.version == 1 && t.program.hex() == "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+    for bad in ["bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5", "tc1qw508d6qejxtdg4y5r3zarvary0c5xw7kg3g4ty", "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqh2y7hd", "BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3t4", "bc1gmk9yu"] { assert why(|| { let _ = Bech32.read("bc", bad)?; Ok(1) }) != "" }
+}
+const ABOUT: str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+test "words and the tree of keys" {
+    assert Words.of(Bytes.from_list(List.filled(16, u8(0))))? == ABOUT && Words.check(ABOUT) && !Words.check(ABOUT.replace("about", "abandon")) && !Words.check("hello") && Words.check(Words.new(24)?)
+    assert Words.seed(ABOUT, "TREZOR")?.hex() == "c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04"
+    let root = Hex.read("000102030405060708090a0b0c0d0e0f")?
+    assert Key.from_seed(root, "m")?.secret().hex() == "e8f32e723decf4051aefac8e2c93c9c5b214313817cdb01a1494b917c8436b35" && Key.from_seed(root, "m/0'/1/2'/2/1000000000")?.secret().hex() == "471b76e389e528d6de6d816857e012c5455051cad6660850e58372a6c3e6e7c8"
+    let seed = Words.seed(ABOUT, "")?
+    assert Bitcoin.address(Key.from_seed(seed, "m/84'/0'/0'/0/0")?, "bc")? == "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu" && Bitcoin.old_address(Key.from_seed(seed, "m/44'/0'/0'/0/0")?, 0)? == "1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA" && Eth.address(Key.from_seed(seed, "m/44'/60'/0'/0/0")?) == "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+}
+test "addresses of Ethereum" {
+    for a in ["0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359", "0xdbF03B407c01E7cD3CBea99509d93f8DDDC8C6FB"] { assert Eth.checked_of(a)? == a }
+    assert why(|| { let _ = Eth.read("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAeD")?; Ok(1) }).contains("mistake") && why(|| { let _ = Eth.read("0x12")?; Ok(1) }).contains("no address")
+}
+fn Eth.checked_of(a: str) -> str fails { match Abi.read(["address"], Abi.pack([Address(a.lower())])?)?[0] { Address(x) => x, _ => "" } }
+test "signing and finding out who did it" {
+    let k = Key.of(Hex.read("0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318")?)?
+    assert Eth.address(k) == "0x2c7536E3605D9C16a7a3D7b1898e529396a65c23"
+    let s = Eth.sign_text(k, "Some data")?
+    assert s == "0xb91467e570a6466aa9e9876cbcd013baba02900b8979d43fe208a4a4f339f5fd6007e74cd82e037b800186422fc2da167c747ef045e5d18a5f5d4300f8e1a0291c" && Eth.who_signed("Some data", s)? == Eth.address(k) && (Eth.who_signed("Some dat", s) catch _ { "" }) != Eth.address(k)
+    assert !"{k}".contains("4c0883") && why(|| { let _ = Key.of(Bytes.from_list(List.filled(32, u8(0))))?; Ok(1) }).starts_with("this is no private key")
+    let e = EdKey.of(Hex.read("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")?)?
+    assert e.public().hex() == "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a" && EdKey.ok(e.public(), Bytes.of("x"), e.sign(Bytes.of("x"))) && !EdKey.ok(e.public(), Bytes.of("y"), e.sign(Bytes.of("x")))
+}
+test "RLP" {
+    assert One(Bytes.of("dog")).pack().hex() == "83646f67" && All([One(Bytes.of("cat")), One(Bytes.of("dog"))]).pack().hex() == "c88363617483646f67" && One(Bytes.of("")).pack().hex() == "80" && All([]).pack().hex() == "c0" && One(Bytes.from_list([15])).pack().hex() == "0f" && One(Bytes.of("a".repeat(56))).pack().hex().starts_with("b83861")
+}
+test "a transaction, and a node on the wrong network" {
+    let k = Key.of(Bytes.from_list(List.filled(32, u8(70))))?
+    let t = EthTx { chain: 11155111, nonce: 3, to: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", value: Big.coins("0.25", 18)?, data: Bytes.of(""), gas: 21000, fee: Big.coins("30", 9)?, tip: Big.coins("1", 9)? }
+    let s = t.sign(k)?
+    assert s.raw.starts_with("0x02f8") && s.hash.len() == 66 && t.words(18, "ETH") == "network 11155111: 0.25 ETH to 0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed, at most 0.00063 ETH for the network"
+    provide Http { send: |_, _, _, b| Response { status: 200, headers: [:], body: if b.contains("eth_chainId") { r#"{"result":"0x1"}"# } else { panic("it was sent"); "" } } } { assert why(|| { let _ = Rpc.of("https://node.example").send_raw(t, s)?; Ok(1) }) == "this node is on network 1, the transaction is for 11155111; nothing was sent" }
+    assert why(|| { let _ = EthTx { gas: 1, ..t }.sign(k)?; Ok(1) }).starts_with("the transaction makes no sense")
+}
+test "calling a contract" {
+    assert Abi.call("transfer(address,uint256)", [Address("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"), Uint(Big.of(1))])?.hex().starts_with("a9059cbb000000000000000000000000") && Abi.event("Transfer(address,address,uint256)") == "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+    // the example of the Solidity documents: sam("dave", true, [1,2,3])
+    let d = Abi.call("sam(bytes,bool,uint256[])", [Blob(Bytes.of("dave")), Bool(true), Array([Uint(Big.of(1)), Uint(Big.of(2)), Uint(Big.of(3))])])?
+    assert d.hex() == "a5643bf20000000000000000000000000000000000000000000000000000000000000060000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000a0000000000000000000000000000000000000000000000000000000000000000464617665000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000003000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000003"
+    assert Abi.read(["bytes", "bool", "uint256[]"], d.slice(4, d.len()))? == [Blob(Bytes.of("dave")), Bool(true), Array([Uint(Big.of(1)), Uint(Big.of(2)), Uint(Big.of(3))])]
+    provide Http { send: |_, _, _, b| { assert b.contains("eth_call"); Response { status: 200, headers: [:], body: "\{\"result\":\"{Hex.of(Abi.pack([Abi.text("Gold ۲۴")]) catch _ { Bytes.of("") })}\"\}" } } } { assert Rpc.of("https://n.example").look("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed", Abi.call("name()", [])?, ["string"])? == [Abi.text("Gold ۲۴")] }
+}
+test "damaged answers are refused" (l: List<u8>, at: i64 in 0..200) {
+    var d = Abi.pack([Abi.text("hello"), Array([Address("0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")])])?.list()
+    for i in 0..min(l.len(), 8) { d[(at + i * 31) % d.len()] = l[i] }
+    let _ = Abi.read(["string", "address[]"], Bytes.from_list(d)) catch _ { [] }
+}

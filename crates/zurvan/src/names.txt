@@ -61,6 +61,7 @@ List.sort
 List.reverse
 Map.len
 Map.has
+Map.get_or_
 Map.get
 Map.remove
 Map.keys
@@ -190,3 +191,15 @@ Browser.after
 Browser.copy
 Browser.tone
 Browser.now
+keccak_
+ripemd_
+hmac512_
+stretch512_
+secp_public_
+secp_sign_
+secp_recover_
+secp_add_
+ed_public_
+ed_sign_
+ed_ok_
+words_bip39_

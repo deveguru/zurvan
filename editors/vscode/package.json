@@ -1,6 +1,6 @@
 { "name": "zurvan", "displayName": "Zurvan", "description": "The Zurvan programming language", "version": "0.1.0", "publisher": "guru-dragonblood", "homepage": "https://zurvan.guru",
   "engines": { "vscode": "^1.80.0" }, "categories": ["Programming Languages"], "main": "./extension.js", "activationEvents": ["onLanguage:zurvan"],
   "contributes": {
-    "languages": [{ "id": "zurvan", "aliases": ["Zurvan"], "extensions": [".zur"], "configuration": "./language.json" }],
+    "languages": [{ "id": "zurvan", "aliases": ["Zurvan"], "extensions": [".zur"], "icon": { "light": "./icon.svg", "dark": "./icon.svg" }, "configuration": "./language.json" }],
     "grammars": [{ "language": "zurvan", "scopeName": "source.zurvan", "path": "./syntaxes/zurvan.json" }],
     "configuration": { "title": "Zurvan", "properties": { "zurvan.path": { "type": "string", "default": "zurvan", "scope": "machine", "description": "The zurvan program" } } } } }

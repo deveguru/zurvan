@@ -1,0 +1,223 @@
+// Block chains: keys, addresses, transactions, contracts. No network, coin or exchange is part of this; you say which one you
+// mean. Nobody outside has reviewed it: try everything on a test network first, and keep keys away from logs and from the code.
+extern fn keccak_(data: Bytes) -> Bytes
+extern fn ripemd_(data: Bytes) -> Bytes
+extern fn hmac512_(key: Bytes, data: Bytes) -> Bytes
+extern fn stretch512_(password: Bytes, salt: Bytes, rounds: i64) -> Bytes
+extern fn secp_public_(key: Bytes, short: bool) -> Bytes fails
+extern fn secp_sign_(key: Bytes, hash: Bytes) -> Bytes fails
+extern fn secp_recover_(hash: Bytes, signature: Bytes) -> Bytes fails
+extern fn secp_add_(key: Bytes, more: Bytes) -> Bytes fails
+extern fn ed_public_(key: Bytes) -> Bytes fails
+extern fn ed_sign_(key: Bytes, message: Bytes) -> Bytes fails
+extern fn ed_ok_(public: Bytes, message: Bytes, signature: Bytes) -> bool
+extern fn words_bip39_() -> str
+
+/// Whole numbers from 0 up, as large as they have to be: amounts on a chain do not fit into 64 bits.
+struct Big { limbs_: List<i64> }
+const BIG_: i64 = 16777216
+fn Big.trim_(limbs: List<i64>) -> Big { var l = limbs; while l.len() > 0 && l[l.len() - 1] == 0 { let _ = l.pop() }; Big { limbs_: l } }
+fn Big.of(n: i64) -> Big { if n < 0 { panic("Big.of: {n} is less than 0") }; var l: List<i64> = []; var x = n; while x > 0 { l.push(x % BIG_); x /= BIG_ }; Big { limbs_: l } }
+/// Digits, or `0x` and hexadecimal digits.
+fn Big.parse(s: str) -> Big fails {
+    if s.starts_with("0x") { return Big.of_bytes(Hex.read(s)?) }
+    if s.is_empty() || s.len() > 200 || !s.chars().all(|c| "0123456789".contains(c)) { fail "`{s.slice(0, 40)}` is no whole number" }
+    var r = Big.of(0)
+    for c in s.chars() { r = r.times_small_(10, c.to_i64() ?? 0) }
+    r
+}
+fn Big.times_small_(self, by: i64, plus: i64) -> Big { var l: List<i64> = []; var carry = plus; for x in self.limbs_ { let v = x * by + carry; l.push(v % BIG_); carry = v / BIG_ }; while carry > 0 { l.push(carry % BIG_); carry /= BIG_ }; Big.trim_(l) }
+fn Big.plus(self, b: Big) -> Big { var l: List<i64> = []; var carry = 0; for i in 0..max(self.limbs_.len(), b.limbs_.len()) { let v = (self.limbs_.get(i) ?? 0) + (b.limbs_.get(i) ?? 0) + carry; l.push(v % BIG_); carry = v / BIG_ }; if carry > 0 { l.push(carry) }; Big { limbs_: l } }
+/// `None` when the result would be less than 0.
+fn Big.minus(self, b: Big) -> Big? { if self.less(b) { return None }; var l: List<i64> = []; var owe = 0; for i in 0..self.limbs_.len() { var v = self.limbs_[i] - (b.limbs_.get(i) ?? 0) - owe; owe = 0; if v < 0 { v += BIG_; owe = 1 }; l.push(v) }; Some(Big.trim_(l)) }
+fn Big.times(self, b: Big) -> Big {
+    var l: List<i64> = List.filled(self.limbs_.len() + b.limbs_.len() + 1, 0)
+    for i in 0..self.limbs_.len() { var carry = 0; for j in 0..b.limbs_.len() { let v = l[i + j] + self.limbs_[i] * b.limbs_[j] + carry; l[i + j] = v % BIG_; carry = v / BIG_ }; l[i + b.limbs_.len()] += carry }
+    Big.trim_(l)
+}
+/// The result and what is left over, for `by` from 1 to 1,000,000,000.
+fn Big.over(self, by: i64) -> BigShare { if by < 1 || by > 1000000000 { panic("Big.over: from 1 to 1000000000") }; var l = self.limbs_; var left = 0; for k in 0..l.len() { let i = l.len() - 1 - k; let v = left * BIG_ + l[i]; l[i] = v / by; left = v % by }; BigShare { result: Big.trim_(l), left } }
+struct BigShare { result: Big, left: i64 }
+fn Big.less(self, b: Big) -> bool { if self.limbs_.len() != b.limbs_.len() { return self.limbs_.len() < b.limbs_.len() }; for k in 0..self.limbs_.len() { let i = self.limbs_.len() - 1 - k; if self.limbs_[i] != b.limbs_[i] { return self.limbs_[i] < b.limbs_[i] } }; false }
+fn Big.text(self) -> str { if self.limbs_.is_empty() { return "0" }; var parts: List<str> = []; var x = self; while !x.limbs_.is_empty() { let s = x.over(1000000000); x = s.result; parts.push(if x.limbs_.is_empty() { "{s.left}" } else { Text.pad_left("{s.left}", 9, "0") }) }; "".join(parts.reversed()) }
+fn Big.to_i64(self) -> i64? { self.text().to_i64() }
+/// The largest byte first, without zeros in front.
+fn Big.bytes(self) -> Bytes { var o: List<u8> = []; for x in self.limbs_ { o.push(u8(x % 256)); o.push(u8(x / 256 % 256)); o.push(u8(x / 65536)) }; while o.len() > 0 && o[o.len() - 1] == 0 { let _ = o.pop() }; Bytes.from_list(o.reversed()) }
+fn Big.of_bytes(b: Bytes) -> Big { let l = b.list().reversed(); var o: List<i64> = []; for i in 0..div_ceil(l.len(), 3) { o.push(i64(l[i * 3]) + i64(l.get(i * 3 + 1) ?? 0) * 256 + i64(l.get(i * 3 + 2) ?? 0) * 65536) }; Big.trim_(o) }
+/// "1.5" with 18 places is 1500000000000000000. More places than there are is an error, not a rounding.
+fn Big.coins(amount: str, places: i64) -> Big fails { let m = Regex.first(r"^(\d+)(?:\.(\d+))?$", amount) ?? fail "`{amount}` is no amount like 12 or 0.5"; let rest = m.groups[1]; if rest.len() > places { fail "`{amount}` has more than {places} places" }; Big.parse("{m.groups[0]}{Text.pad_right(rest, places, "0")}")? }
+fn Big.show_coins(self, places: i64) -> str { let s = Text.pad_left(self.text(), places + 1, "0"); let cut = s.len() - places; let rest = Regex.replace("0+$", s.slice(cut, s.len()), ""); if rest.is_empty() { s.slice(0, cut) } else { "{s.slice(0, cut)}.{rest}" } }
+
+fn Hex.of(b: Bytes) -> str { "0x{b.hex()}" }
+fn Hex.read(s: str) -> Bytes fails { var h = if s.starts_with("0x") { s.slice(2, s.len()) } else { s }; if h.len() % 2 == 1 { h = "0{h}" }; let l = h.lower().chars().map(|c| match "0123456789abcdef".find(c) { Some(i) => i, None => -1 }); if l.contains(-1) { fail "this is no hexadecimal text" }; Bytes.from_list((0).until(l.len() / 2).map(|i| u8(l[2 * i] * 16 + l[2 * i + 1]))) }
+fn join_(parts: List<Bytes>) -> Bytes { var o = Bytes.of(""); for p in parts { o = o.concat(p) }; o }
+fn wide_(b: Bytes, size: i64) -> Bytes { Bytes.from_list(List.filled(max(0, size - b.len()), u8(0))).concat(b) }
+fn sha2_(b: Bytes) -> Bytes fails { Hex.read(Hash.sha256(b))? }
+fn Hash.keccak256(data: Bytes) -> Bytes { keccak_(data) }
+fn Hash.ripemd160(data: Bytes) -> Bytes { ripemd_(data) }
+
+// ---- ways of writing bytes
+const B58_: str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+fn Base58.write(b: Bytes) -> str { var o: List<str> = []; var x = Big.of_bytes(b); while !x.limbs_.is_empty() { let s = x.over(58); o.push(B58_.slice(s.left, s.left + 1)); x = s.result }; for v in b.list() { if v != 0 { break }; o.push("1") }; "".join(o.reversed()) }
+fn Base58.read(s: str) -> Bytes fails { if s.len() > 200 { fail "this is too long" }; var x = Big.of(0); for c in s.chars() { x = x.times_small_(58, B58_.find(c) ?? fail "`{c}` does not occur in Base58") }; var zeros = 0; for c in s.chars() { if c != "1" { break }; zeros += 1 }; Bytes.from_list(List.filled(zeros, u8(0))).concat(x.bytes()) }
+/// With four bytes at the end that find mistakes in typing.
+fn Base58.write_checked(b: Bytes) -> str fails { Base58.write(b.concat(sha2_(sha2_(b)?)?.slice(0, 4))) }
+fn Base58.read_checked(s: str) -> Bytes fails { let b = Base58.read(s)?; if b.len() < 4 { fail "this is too short" }; let body = b.slice(0, b.len() - 4); if sha2_(sha2_(body)?)?.slice(0, 4) != b.slice(b.len() - 4, b.len()) { fail "there is a mistake in this text" }; body }
+const B32_: str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+fn Bech32.sum_(v: List<i64>) -> i64 { var c = 1; for x in v { let top = c / 33554432; c = bit_xor(c % 33554432 * 32, x); for i in 0..5 { if shift_right(top, i) % 2 == 1 { c = bit_xor(c, [996825010, 642813549, 513874426, 1027748829, 705979059][i]) } } }; c }
+fn Bech32.head_(name: str) -> List<i64> { let k = name.chars().map(|c| i64(c.code() ?? 0)); k.map(|x| x / 32).concat([0]).concat(k.map(|x| x % 32)) }
+fn Bech32.regroup_(v: List<i64>, from: i64, to: i64, fill: bool) -> List<i64> fails { var o: List<i64> = []; var held = 0; var bits = 0; for x in v { held = held * shift_left(1, from) + x; bits += from; while bits >= to { bits -= to; o.push(shift_right(held, bits)); held = held % shift_left(1, bits) } }; if fill { if bits > 0 { o.push(held * shift_left(1, to - bits)) } } else if bits >= from || held != 0 { fail "there is a mistake in this address" }; o }
+struct SegWit { version: i64, program: Bytes }
+/// Addresses like `bc1...` (BIP 173 and 350). `name`: `bc`, or `tb` for the test network.
+fn Bech32.address(name: str, version: i64, program: Bytes) -> str fails { let data = [version].concat(Bech32.regroup_(program.list().map(|x| i64(x)), 8, 5, true)?); let c = bit_xor(Bech32.sum_(Bech32.head_(name).concat(data).concat([0, 0, 0, 0, 0, 0])), if version == 0 { 1 } else { 734539939 }); "{name}1{"".join(data.concat((0).until(6).map(|i| shift_right(c, 5 * (5 - i)) % 32)).map(|x| B32_.slice(x, x + 1)))}" }
+fn Bech32.read(name: str, address: str) -> SegWit fails {
+    if address != address.lower() && address != address.upper() || address.len() > 90 { fail "there is a mistake in this address" }
+    let a = address.lower()
+    if !a.starts_with("{name}1") { fail "this address does not begin with {name}1" }
+    let v = a.slice(name.len() + 1, a.len()).chars().map(|c| B32_.find(c) ?? -1)
+    if v.contains(-1) || v.len() < 8 { fail "there is a mistake in this address" }
+    let sum = Bech32.sum_(Bech32.head_(name).concat(v))
+    if sum != (if v[0] == 0 { 1 } else { 734539939 }) || v[0] > 16 { fail "there is a mistake in this address" }
+    let p = Bytes.from_list(Bech32.regroup_(v.slice(1, v.len() - 6), 5, 8, false)?.map(|x| u8(x)))
+    if p.len() < 2 || p.len() > 40 || v[0] == 0 && p.len() != 20 && p.len() != 32 { fail "there is a mistake in this address" }
+    SegWit { version: v[0], program: p }
+}
+
+// ---- keys
+/// A private key on the curve of Bitcoin and Ethereum. Printing it shows only its length.
+struct Key { secret_: Bytes }
+fn Key.of(secret: Bytes) -> Key fails { let _ = secp_public_(secret, true)?; Key { secret_: secret } }
+fn Key.random() -> Key { while true { let k = Bytes.random(32); let _ = secp_public_(k, true) catch _ { continue }; return Key { secret_: k } }; panic("no random numbers"); Key { secret_: Bytes.of("") } }
+fn Key.secret(self) -> Bytes { self.secret_ }
+/// 33 bytes, or 65 when `short` is false.
+fn Key.public(self, short: bool) -> Bytes { secp_public_(self.secret_, short) catch e { panic(e.message); Bytes.of("") } }
+/// Signs a hash of 32 bytes: r, s and one byte that lets others find the public key.
+fn Key.sign(self, hash: Bytes) -> Bytes fails { secp_sign_(self.secret_, hash)? }
+/// The public key (65 bytes) that made this signature.
+fn Key.who(hash: Bytes, signature: Bytes) -> Bytes fails { secp_recover_(hash, signature)? }
+/// The curve of Solana and many others. A key has 32 bytes.
+struct EdKey { secret_: Bytes }
+fn EdKey.of(secret: Bytes) -> EdKey fails { if secret.len() != 32 { fail "a private key has 32 bytes" }; let _ = ed_public_(secret)?; EdKey { secret_: secret } }
+fn EdKey.random() -> EdKey { EdKey { secret_: Bytes.random(32) } }
+fn EdKey.public(self) -> Bytes { ed_public_(self.secret_) catch e { panic(e.message); Bytes.of("") } }
+fn EdKey.sign(self, message: Bytes) -> Bytes { ed_sign_(self.secret_, message) catch e { panic(e.message); Bytes.of("") } }
+fn EdKey.ok(public: Bytes, message: Bytes, signature: Bytes) -> bool { ed_ok_(public, message, signature) }
+
+/// The words that bring a wallet back (BIP 39, English). Whoever has them has the money.
+fn Words.new(count: i64) -> str fails { if ![12, 15, 18, 21, 24].contains(count) { fail "12, 15, 18, 21 or 24 words" }; Words.of(Bytes.random(count * 4 / 3))? }
+fn Words.of(chance: Bytes) -> str fails { let n = chance.len(); if n < 16 || n > 32 || n % 4 != 0 { fail "16 to 32 bytes, in steps of 4" }; let all = words_bip39_().words(); let v = chance.concat(sha2_(chance)?.slice(0, 1)).list().map(|x| i64(x)); " ".join((0).until(n * 3 / 4).map(|i| { var x = 0; for b in i * 11..i * 11 + 11 { x = x * 2 + shift_right(v[b / 8], 7 - b % 8) % 2 }; all[x] })) }
+fn Words.check(words: str) -> bool { let all = words_bip39_().words(); let at = words.words().map(|w| all.index_of(w) ?? -1); let n = at.len(); if at.contains(-1) || ![12, 15, 18, 21, 24].contains(n) { return false }; let bits = at.map(|x| (0).until(11).map(|i| shift_right(x, 10 - i) % 2)).fold([], |a, b| a.concat(b)); let chance = Bytes.from_list((0).until(n * 4 / 3).map(|i| { var x = 0; for b in bits.slice(i * 8, i * 8 + 8) { x = x * 2 + b }; u8(x) })); (Words.of(chance) catch _ { "" }) == " ".join(words.words()) }
+/// The seed of all keys. `password` may be empty; another password is another wallet.
+fn Words.seed(words: str, password: str) -> Bytes fails { if !Words.check(words) { fail "these words are not right: one is wrong, missing or in the wrong place" }; if !password.chars().all(|c| (c.code() ?? 999) < 128) { fail "only plain letters, digits and signs in the password" }; stretch512_(Bytes.of(" ".join(words.words())), Bytes.of("mnemonic{password}"), 2048) }
+struct Branch_ { key: Bytes, code: Bytes }
+/// The key at a place in the tree (BIP 32), such as `m/44'/60'/0'/0/0` for Ethereum or `m/84'/0'/0'/0/0` for Bitcoin.
+fn Key.from_seed(seed: Bytes, path: str) -> Key fails {
+    if !Regex.test(r"^m(/\d{1,10}'?){0,12}$", path) { fail "`{path}` is no path like m/44'/60'/0'/0/0" }
+    let first = hmac512_(Bytes.of("Bitcoin seed"), seed)
+    var at = Branch_ { key: first.slice(0, 32), code: first.slice(32, 64) }
+    for step in path.split("/").slice(1, 99) {
+        let hard = step.ends_with("'")
+        let n = step.replace("'", "").to_i64() ?? 0
+        if n >= 2147483648 { fail "`{step}` is too large" }
+        let i = if hard { n + 2147483648 } else { n }
+        let number = wide_(Big.of(i).bytes(), 4)
+        let h = hmac512_(at.code, if hard { Bytes.from_list([0]).concat(at.key).concat(number) } else { secp_public_(at.key, true)?.concat(number) })
+        at = Branch_ { key: secp_add_(at.key, h.slice(0, 32))?, code: h.slice(32, 64) }
+    }
+    Key.of(at.key)?
+}
+
+// ---- Bitcoin and its relatives
+fn Bitcoin.hash_(b: Bytes) -> Bytes fails { ripemd_(sha2_(b)?) }
+/// An address that begins with `bc1` (`tb` is the test network).
+fn Bitcoin.address(key: Key, name: str) -> str fails { Bech32.address(name, 0, Bitcoin.hash_(key.public(true))?)? }
+/// The old kind: `version` is 0 for Bitcoin and 111 for its test network.
+fn Bitcoin.old_address(key: Key, version: i64) -> str fails { Base58.write_checked(Bytes.from_list([u8(version)]).concat(Bitcoin.hash_(key.public(true))?))? }
+fn Solana.address(key: EdKey) -> str { Base58.write(key.public()) }
+
+// ---- Ethereum and every chain that works like it
+fn Eth.checked_(raw: Bytes) -> str { let h = raw.hex(); let k = keccak_(Bytes.of(h)).hex(); "0x{"".join((0).until(40).map(|i| { let c = h.slice(i, i + 1); if "89abcdef".contains(k.slice(i, i + 1)) { c.upper() } else { c } }))}" }
+fn Eth.address(key: Key) -> str { Eth.of_public(key.public(false)) }
+fn Eth.of_public(public: Bytes) -> str { let h = keccak_(public.slice(1, 65)); Eth.checked_(h.slice(12, 32)) }
+/// Reads an address. Written with large and small letters, it must have them where they belong.
+fn Eth.read(address: str) -> Bytes fails { if !Regex.test("^0x[0-9a-fA-F]\{40\}$", address) { fail "`{address.slice(0, 50)}` is no address" }; let b = Hex.read(address)?; let body = address.slice(2, 42); if body != body.lower() && body != body.upper() && Eth.checked_(b) != address { fail "there is a mistake in the address {address}" }; b }
+/// RLP, the way in which these chains pack lists.
+enum Rlp { One(Bytes), All(List<Rlp>) }
+fn Rlp.pack(self) -> Bytes { match self { One(b) => if b.len() == 1 && b.list()[0] < 128 { b } else { Rlp.head_(b.len(), 128).concat(b) }, All(l) => { let body = join_(l.map(|x| x.pack())); Rlp.head_(body.len(), 192).concat(body) } } }
+fn Rlp.head_(n: i64, base: i64) -> Bytes { if n < 56 { Bytes.from_list([u8(base + n)]) } else { let l = Big.of(n).bytes(); Bytes.from_list([u8(base + 55 + l.len())]).concat(l) } }
+/// `chain` is the number of the network: 11155111 is Sepolia, a test network. `to` may be empty for a new contract. Amounts are in the smallest unit.
+struct EthTx { chain: i64, nonce: i64, to: str, value: Big, data: Bytes, gas: i64, fee: Big, tip: Big }
+struct SignedTx { raw: str, hash: str }
+fn EthTx.parts_(self) -> List<Rlp> fails { [One(Big.of(self.chain).bytes()), One(Big.of(self.nonce).bytes()), One(self.tip.bytes()), One(self.fee.bytes()), One(Big.of(self.gas).bytes()), One(if self.to.is_empty() { Bytes.of("") } else { Eth.read(self.to)? }), One(self.value.bytes()), One(self.data), All([])] }
+/// In words, to be shown before anybody signs. `places` and `coin` are those of the network.
+fn EthTx.words(self, places: i64, coin: str) -> str { "network {self.chain}: {self.value.show_coins(places)} {coin} to {if self.to.is_empty() { "a new contract" } else { self.to }}, at most {self.fee.times(Big.of(self.gas)).show_coins(places)} {coin} for the network{if self.data.len() > 0 { ", with {self.data.len()} bytes for a contract" } else { "" }}" }
+/// Signs (EIP 1559). Nothing is sent; `Rpc.send_raw` does that.
+fn EthTx.sign(self, key: Key) -> SignedTx fails {
+    if self.chain < 1 || self.nonce < 0 || self.gas < 21000 || self.fee.less(self.tip) { fail "the transaction makes no sense: look at chain, nonce, gas, fee and tip" }
+    let kind = Bytes.from_list([2])
+    let parts = self.parts_()?
+    let s = key.sign(keccak_(kind.concat(All(parts).pack())))?
+    let raw = kind.concat(All(parts.concat([One(Big.of(i64(s.list()[64])).bytes()), One(Big.of_bytes(s.slice(0, 32)).bytes()), One(Big.of_bytes(s.slice(32, 64)).bytes())])).pack())
+    SignedTx { raw: Hex.of(raw), hash: Hex.of(keccak_(raw)) }
+}
+/// "I have this address": what wallets sign and sites check (EIP 191).
+fn Eth.message_(text: str) -> Bytes { keccak_(Bytes.of("\u{19}Ethereum Signed Message:\n{text.bytes()}{text}")) }
+fn Eth.sign_text(key: Key, text: str) -> str fails { let s = key.sign(Eth.message_(text))?; Hex.of(s.slice(0, 64).concat(Bytes.from_list([u8(27 + i64(s.list()[64]))]))) }
+/// The address that signed this text.
+fn Eth.who_signed(text: str, signature: str) -> str fails { let s = Hex.read(signature)?; if s.len() != 65 { fail "a signature has 65 bytes" }; let v = i64(s.list()[64]); let id = if v >= 27 { v - 27 } else { v }; if id > 1 { fail "the signature is wrong" }; Eth.of_public(Key.who(Eth.message_(text), s.slice(0, 64).concat(Bytes.from_list([u8(id)])))?) }
+
+/// What goes into a contract and comes out of it.
+enum Abi { Uint(Big), Address(str), Bool(bool), Raw32(Bytes), Words_(str), Blob(Bytes), Array(List<Abi>) }
+fn Abi.text(s: str) -> Abi { Words_(s) }
+fn Abi.moves_(self) -> bool { match self { Words_(_) => true, Blob(_) => true, Array(_) => true, _ => false } }
+fn Abi.long_(b: Bytes) -> Bytes { wide_(Big.of(b.len()).bytes(), 32).concat(b).concat(Bytes.from_list(List.filled((32 - b.len() % 32) % 32, u8(0)))) }
+fn Abi.one_(self) -> Bytes fails { match self { Uint(n) => { if n.bytes().len() > 32 { fail "the number does not fit in 256 bits" }; wide_(n.bytes(), 32) }, Address(a) => wide_(Eth.read(a)?, 32), Bool(b) => wide_(Bytes.from_list([if b { u8(1) } else { u8(0) }]), 32), Raw32(b) => { if b.len() != 32 { fail "exactly 32 bytes" }; b }, Words_(s) => Abi.long_(Bytes.of(s)), Blob(b) => Abi.long_(b), Array(l) => wide_(Big.of(l.len()).bytes(), 32).concat(Abi.pack(l)?) } }
+fn Abi.pack(values: List<Abi>) -> Bytes fails { var head = Bytes.of(""); var tail = Bytes.of(""); for v in values { let b = v.one_()?; if v.moves_() { head = head.concat(wide_(Big.of(values.len() * 32 + tail.len()).bytes(), 32)); tail = tail.concat(b) } else { head = head.concat(b) } }; head.concat(tail) }
+/// The data of a call: `Abi.call("transfer(address,uint256)", [Address(to), Uint(amount)])`.
+fn Abi.call(function: str, values: List<Abi>) -> Bytes fails { if !Regex.test(r"^[A-Za-z_$][\w$]*\([\w,\[\]()]*\)$", function) { fail "`{function}` is no function like transfer(address,uint256)" }; keccak_(Bytes.of(function)).slice(0, 4).concat(Abi.pack(values)?) }
+/// The first topic of an event, such as `Transfer(address,address,uint256)`.
+fn Abi.event(event: str) -> str { Hex.of(keccak_(Bytes.of(event))) }
+/// Reads an answer. `kinds`: uint256 (and the smaller ones), address, bool, bytes32, string, bytes, and lists of them like address[].
+fn Abi.read(kinds: List<str>, data: Bytes) -> List<Abi> fails { var o: List<Abi> = []; for i in 0..kinds.len() { o.push(Abi.value_(kinds[i], data, i * 32, 0)?) }; o }
+fn Abi.word_(data: Bytes, at: i64) -> Bytes fails { if at < 0 || at + 32 > data.len() { fail "the answer is shorter than it should be" }; data.slice(at, at + 32) }
+fn Abi.place_(data: Bytes, at: i64) -> i64 fails { let n = Big.of_bytes(Abi.word_(data, at)?).to_i64() ?? fail "the answer is damaged"; if n > data.len() { fail "the answer is damaged" }; n }
+fn Abi.value_(kind: str, data: Bytes, at: i64, base: i64) -> Abi fails {
+    if kind.ends_with("[]") {
+        let from = base + Abi.place_(data, at)?
+        let n = Abi.place_(data, from)?
+        if n * 32 > data.len() { fail "the answer is damaged" }
+        var l: List<Abi> = []
+        for i in 0..n { l.push(Abi.value_(kind.slice(0, kind.len() - 2), data, from + 32 + i * 32, from + 32)?) }
+        return Array(l)
+    }
+    if kind == "string" || kind == "bytes" {
+        let from = base + Abi.place_(data, at)?
+        let n = Abi.place_(data, from)?
+        if from + 32 + n > data.len() { fail "the answer is shorter than it should be" }
+        let b = data.slice(from + 32, from + 32 + n)
+        return if kind == "bytes" { Blob(b) } else { Words_(b.text() ?? fail "the answer is no text") }
+    }
+    let w = Abi.word_(data, at)?
+    if kind == "address" { Address(Eth.checked_(w.slice(12, 32))) } else if kind == "bool" { Bool(!Big.of_bytes(w).limbs_.is_empty()) } else if kind == "bytes32" { Raw32(w) } else if kind.starts_with("uint") { Uint(Big.of_bytes(w)) } else { fail "`{kind}` cannot be read yet" }
+}
+
+/// Questions to a node of a chain (JSON-RPC over https); Ethereum, Bitcoin and Solana all speak it.
+struct Rpc { url: str, headers: Map<str, str> }
+fn Rpc.of(url: str) -> Rpc { Rpc { url, headers: [:] } }
+/// `values` is a list in JSON.
+fn Rpc.ask(self, method: str, values: str) -> Data fails needs { Http } {
+    var h = self.headers
+    h["content-type"] = "application/json"
+    let r = Http.send("POST", self.url, h, "\{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":{Json.encode(method)},\"params\":{values}\}")?
+    let d = Data.of_json(r.body) catch _ { fail "the node answered {r.status}, and not in JSON" }
+    if let Some(e) = d.at("error.message") { fail "the node says: {e.text() ?? "no"}" }
+    d.at("result") ?? fail "the node gave no result"
+}
+fn Rpc.number_(self, method: str, values: str) -> Big fails needs { Http } { Big.parse(self.ask(method, values)?.text() ?? fail "the node gave no number")? }
+fn Rpc.chain(self) -> i64 fails needs { Http } { self.number_("eth_chainId", "[]")?.to_i64() ?? fail "the node gave no number" }
+fn Rpc.balance(self, address: str) -> Big fails needs { Http } { let _ = Eth.read(address)?; self.number_("eth_getBalance", "[\"{address}\",\"latest\"]")? }
+fn Rpc.nonce(self, address: str) -> i64 fails needs { Http } { let _ = Eth.read(address)?; self.number_("eth_getTransactionCount", "[\"{address}\",\"pending\"]")?.to_i64() ?? fail "the node gave no number" }
+/// Asks a contract without changing anything.
+fn Rpc.look(self, contract: str, data: Bytes, kinds: List<str>) -> List<Abi> fails needs { Http } { let _ = Eth.read(contract)?; Abi.read(kinds, Hex.read(self.ask("eth_call", "[\{\"to\":\"{contract}\",\"data\":\"{Hex.of(data)}\"\},\"latest\"]")?.text() ?? "")?)? }
+/// Sends a signed transaction. This cannot be taken back. The node must be on the network that the transaction names.
+fn Rpc.send_raw(self, tx: EthTx, signed: SignedTx) -> str fails needs { Http } { let c = self.chain()?; if c != tx.chain { fail "this node is on network {c}, the transaction is for {tx.chain}; nothing was sent" }; self.ask("eth_sendRawTransaction", "[\"{signed.raw}\"]")?.text() ?? fail "the node gave no number of the transaction" }

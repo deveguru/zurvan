@@ -50,6 +50,8 @@ fn Site.of(lang: str, title: str) -> Site { Site { lang, title, about: "", style
 fn Site.page(self, body: List<El>) -> Html {
     let rtl = ["fa", "ar", "he", "ur", "ckb", "ps", "yi"].contains(self.lang.split("-")[0])
     var head = [El.raw("<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"), El.of("title").say(self.title)]
+    // tools that look what a site is made with find it by this; a `generator` of your own takes its place
+    if !self.head.any(|e| e.values.get("name") == Some("generator")) { head.push(El.of("meta").set("name", "generator").set("content", "Zurvan")) }
     if !self.about.is_empty() { head.push(El.of("meta").set("name", "description").set("content", self.about)) }
     if !self.style.is_empty() { head.push(El.of("style").add(El.raw(self.style))) }
     Html { text: "<!doctype html>{El.of("html").set("lang", self.lang).set("dir", if rtl { "rtl" } else { "ltr" }).add(El.of("head").all(head.concat(self.head))).add(El.of("body").all(body)).html()}" }

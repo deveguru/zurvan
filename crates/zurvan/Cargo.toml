@@ -15,7 +15,7 @@ patterns = ["dep:regex"]
 # only for `crates/micro`, which shares a file with this one
 lite = []
 # the compiler with its tools, the network, databases and ciphers; without it, only what a small finished program needs
-full = ["dep:tokio", "dep:axum", "dep:futures-util", "dep:rustls", "dep:tokio-rustls", "dep:rustls-platform-verifier", "dep:reqwest", "dep:rusqlite", "dep:mysql", "dep:argon2", "dep:ring", "dep:hyper", "dep:hyper-util", "dep:http-body-util"]
+full = ["dep:tokio", "dep:axum", "dep:futures-util", "dep:rustls", "dep:tokio-rustls", "dep:rustls-platform-verifier", "dep:reqwest", "dep:rusqlite", "dep:mysql", "dep:argon2", "dep:ring", "dep:hyper", "dep:hyper-util", "dep:http-body-util", "dep:k256", "dep:sha3", "dep:ripemd"]
 
 [dependencies]
 zurvan-core = { path = "../core" }
@@ -44,6 +44,9 @@ getrandom = "0.4"
 hyper = { version = "1", features = ["client", "server", "http1"], optional = true }
 hyper-util = { version = "0.1", features = ["tokio"], optional = true }
 http-body-util = { version = "0.1", optional = true }
+k256 = { version = "0.14.0", default-features = false, features = ["ecdsa", "alloc"], optional = true }
+sha3 = { version = "0.12.0", default-features = false, optional = true }
+ripemd = { version = "0.2.0", default-features = false, optional = true }
 ring = { version = "0.17", optional = true }
 
 [target.'cfg(unix)'.dependencies]

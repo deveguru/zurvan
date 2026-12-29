@@ -102,6 +102,7 @@ pub const PURE: &[(&str, F)] = &[
     #[cfg(not(feature = "lite"))] ("List.sort", |c, a| { let mut l: Vec<u64> = elems(a[0]).collect(); match c.ty(a[1]) { RT::Int(IK::U64) => l.sort_unstable(), RT::Int(_) => l.sort_unstable_by_key(|x| *x as i64), _ => l.sort_by(|x, y| c.order(*x, *y, a[1])) } for (i, x) in l.into_iter().enumerate() { set_at(a[0], i, x) } 0 }),
     ("List.reverse", |c, a| { c.h.reverse(a[0]); 0 }),
     ("Map.len", |_, a| map_len(a[0]) as u64), ("Map.has", |c, a| c.h.map_get(a[0], key(a[0], a[1])).is_some() as u64),
+    ("Map.get_or_", |c, a| c.h.map_get(a[0], key(a[0], a[1])).unwrap_or(a[2])),
     ("Map.get", |c, a| match c.h.map_get(a[0], key(a[0], a[1])) { Some(v) => { let r = c.ty(a[3]).is_ref(); if r { dup(v); } c.some(v, r) } None => 1 }),
     #[cfg(not(feature = "lite"))] ("Map.remove", |c, a| match c.h.map_remove(a[0], key(a[0], a[1])) { Some(v) => { let r = c.ty(a[3]).is_ref(); c.some(v, r) } None => 1 }),
     ("Map.keys", |c, a| { let s = c.ty(a[1]).is_ref(); let l: Vec<u64> = pairs(a[0]).map(|(k, _)| if s { dup(k) } else { k }).collect(); c.typed(a[1], &l) }),

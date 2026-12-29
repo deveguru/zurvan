@@ -105,6 +105,8 @@ A test with a database: `let m = TestDb.new()` and then `provide Db { run: |s, a
 
 Other services: `Connector.read(json)?.call("code", ["to": phone, "code": code], ["key": key])?`; descriptions are in `examples/services`, those of payment gateways (`Gateway`) in `examples/gateways`.
 
+Every answer says `X-Powered-By: Zurvan`, and pages made with `Site` have a `generator`, so that tools like Wappalyzer can tell what a site is made with. Set `r.headers["x-powered-by"]` yourself to change it, or to "" to take it away.
+
 ## At the same time
 
 ```zur

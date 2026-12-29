@@ -70,7 +70,7 @@ pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert
 /// Built-in functions that keep an argument, so that it may have another owner afterwards.
 const KEEPS: &[&str] = &["%list", "%map", "%map_set", "%map_raw", "%provide", "List.insert", "List.filled"];
 /// Built-in functions that only calculate: they never give a value another owner.
-const CALM: &[&str] = &["%frem", "%eq", "%cmp", "%concat", "print", "str.len", "str.bytes", "f64.sin", "f64.cos", "f64.tan", "f64.exp", "f64.ln", "f64.pow", "f64.round", "f64.is_nan", "f64.atan2", "f64.log10", "f64.fixed", "abs", "div_ceil", "shift_left", "shift_right", "str.push", "str.contains", "str.starts_with", "str.ends_with", "Map.has", "Map.len", "panic", "%assert"];
+const CALM: &[&str] = &["%frem", "%eq", "%cmp", "%concat", "print", "str.len", "str.bytes", "f64.sin", "f64.cos", "f64.tan", "f64.exp", "f64.ln", "f64.pow", "f64.round", "f64.is_nan", "f64.atan2", "f64.log10", "f64.fixed", "abs", "div_ceil", "shift_left", "shift_right", "str.push", "str.contains", "str.starts_with", "str.ends_with", "Map.has", "Map.get_or_", "Map.len", "panic", "%assert"];
 /// Built-in functions that only look at their arguments, but may give what is inside them another owner.
 const READS: &[&str] = &["%map_at", "Map.get", "Map.keys", "Map.values", "List.get", "List.slice", "List.concat", "List.contains", "List.len", "str.slice", "str.chars", "str.split", "str.join", "str.find", "str.code", "str.trim", "Json.encode"];
 /// Their result has one owner.

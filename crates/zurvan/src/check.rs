@@ -538,7 +538,12 @@ impl Ck {
             }
             EK::Or(a, b) => {
                 let x = self.expr(a, None)?; let (ad, ok, t) = match self.zonk(&x.ty) { Ty::Adt(OPTION, v) => (OPTION, 1, v[0].clone()), Ty::Adt(RESULT, v) => (RESULT, 0, v[0].clone()), Ty::Err => return Ok(te(TK::Unit, Ty::Err, sp)), t => { let s = self.show(&t); return err("type", a.sp, format!("`??` gives a default for a missing value, but this is always there: `{s}`")) } };
-                let y = self.expr(b, Some(&t))?; let y = self.fit(y, &t, b.sp)?; let l = self.local(t.clone());
+                let y = self.expr(b, Some(&t))?; let y = self.fit(y, &t, b.sp)?;
+                // `m.get(k) ?? 0`: a number that is there at once needs no `Some` around it
+                if matches!(self.zonk(&t), Ty::Int(_) | Ty::F64 | Ty::Bool) && matches!(y.k, TK::Int(_) | TK::Float(_) | TK::Bool(_)) && matches!(&x.k, TK::Call(f, ..) if self.p.fns[*f as usize].sig.name == "Map.get") && let Some(f) = self.p.fns.iter().position(|f| f.sig.name == "Map.get_or_") {
+                    self.wake(f as u32); if let TK::Call(_, ta, mut a) = x.k { a.push(TArg::Val(y)); return Ok(te(TK::Call(f as u32, ta, a), t, sp)) } unreachable!()
+                }
+                let l = self.local(t.clone());
                 te(TK::Match(Box::new(x), vec![TArm { pats: vec![TPat::Var(ad, ok, vec![TPat::Bind(l)])], guard: None, body: te(TK::Local(l), t.clone(), sp) }, TArm { pats: vec![TPat::Any], guard: None, body: y }]), t, sp)
             }
             EK::Catch(a, n, b) => {

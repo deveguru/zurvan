@@ -1,0 +1,17 @@
+{
+  "Zurvan": {
+    "cats": [
+      27
+    ],
+    "description": "Zurvan is a programming language for agents, the web, data and games, with a compiler of its own.",
+    "headers": {
+      "X-Powered-By": "^Zurvan(?:/([\\d.]+))?$\\;version:\\1"
+    },
+    "icon": "Zurvan.svg",
+    "meta": {
+      "generator": "^Zurvan(?: ([\\d.]+))?$\\;version:\\1"
+    },
+    "oss": true,
+    "website": "https://zurvan.guru"
+  }
+}

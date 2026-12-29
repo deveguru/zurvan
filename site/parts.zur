@@ -97,7 +97,7 @@ fn page(l: str, path: str, title: str, about: str, inside: List<El>) -> Html {
     s.about = about
     s.head = Seo { title, about, url: here(l), image: "https://zurvan.guru/static/card.jpg", kind: "website" }.tags().concat([
         El.of("link").set("rel", "alternate").set("hreflang", "en").set("href", here("en")), El.of("link").set("rel", "alternate").set("hreflang", "fa").set("href", here("fa")),
-        El.of("link").set("rel", "icon").set("href", "/static/icon.svg"), El.of("meta").set("name", "theme-color").set("content", "#15062b"),
+        El.of("link").set("rel", "icon").set("href", "/static/icon.svg"), El.of("meta").set("name", "generator").set("content", "Zurvan {ZURVAN}"), El.of("meta").set("name", "theme-color").set("content", "#15062b"),
         El.of("link").set("rel", "preload").set("as", "font").set("type", "font/woff2").set("crossorigin", "").set("href", say(l, "/static/fonts/IMFellDoublePica400.woff2", "/static/fonts/Gulzar400.woff2")),
         El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}"), El.of("script").set("type", "module").set("src", "/static/page.js?{VERSION}")
     ])

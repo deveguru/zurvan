@@ -11,7 +11,7 @@
 
 **Zurvan checks your program like Rust, reads almost like Python, and hands you one file.** That file runs on a Linux server, on Windows, on old shared hosting without a terminal, or in the browser. Agents, web routes, SQL and tests are words of the language, and the compiler is its own, from the first letter to the machine code.
 
-| 0.76× | 2.2 ms | 74 + 36 | 1 |
+| 0.76× | 2.2 ms | 74 + 38 | 1 |
 |:-:|:-:|:-:|:-:|
 | the time of Rust, mean of 8 small tests | from start to work, on Linux | libraries ready, and in part | file to run, nothing to install |
 
@@ -91,7 +91,7 @@ No LLVM, no linker, no C compiler on your computer. The optimizer puts functions
 | **Gathering** | a polite crawler for many sites at once ⁿ, and fetching thousands of pictures or files without a double ⁿ |
 | **Freedom** | the Internet Archive ⁿ, and every connection through Tor with one setting ⁿ |
 
-ⁿ in the next version; it is on `main` already. [The full list](docs/libraries.md) of 117 well-known libraries also says what is only partly there and what is missing.
+ⁿ in the next version; it is on `main` already. [The full list](docs/libraries.md) of 119 well-known libraries also says what is only partly there and what is missing.
 
 **Packages** ⁿ have a name space of their own and only the powers you allow. A new version that suddenly wants the network does not build:
 

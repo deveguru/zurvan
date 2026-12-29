@@ -53,3 +53,4 @@ test "letters" {
     assert m.contains("Subject: =?UTF-8?B?") && !m.contains("\r\nBcc") && m.contains("<s@x.org>") && m.contains("aGk=") && m.ends_with("--bb--\r\n")
     assert (Mail.write(Letter { from: "a@b.com", to: ["x@y.z\r\nBcc: q@q.q"], subject: "", text: "", html: "", files: [] }, "b") catch _ { "no" }) == "no"
 }
+test "a page says what it is made with, once" { let a = Site.of("en", "x").page([]).text; var s = Site.of("en", "x"); s.head = [El.of("meta").set("name", "generator").set("content", "Mine")]; let b = s.page([]).text; assert a.contains("content=\"Zurvan\"") && b.contains("content=\"Mine\"") && !b.contains("content=\"Zurvan\"") }

@@ -24,10 +24,11 @@ fn tie(have: &[&str]) -> String {
     if have.contains(&"users") { o.push_str(&format!("fn admin_links() -> List<Menu> {{ {} }}\n", all("admin"))) } o
 }
 fn present(d: &Path) -> Vec<String> { PIECES.iter().filter(|p| d.join(format!("{}.zur", p.0)).exists()).map(|p| p.0.to_string()).collect() }
-pub fn site(d: &Path, ask: &[String], lang: &str) -> Result<String, String> {
+/// `url`: the address of the site with https, for search engines; empty when it is not known yet.
+pub fn site(d: &Path, ask: &[String], lang: &str, url: &str) -> Result<String, String> {
     let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(); if !["en", "fa"].contains(&lang) { return Err("--lang is `en` or `fa`".into()) } if d.exists() { return Err(format!("{} already exists", d.display())) }
-    if name.is_empty() || name.chars().any(|c| "\"\\{}\n".contains(c)) { return Err("this name does not work for a site".into()) } let have = with_needs(ask)?; let e = |e: std::io::Error| e.to_string();
-    fs::create_dir_all(d).map_err(e)?; fs::write(d.join("main.zur"), BASE.replace("%NAME%", &name).replace("%LANG%", lang)).map_err(e)?; for n in &have { fs::write(d.join(format!("{n}.zur")), PIECES.iter().find(|p| p.0 == *n).unwrap().3).map_err(e)? } fs::write(d.join("pieces.zur"), tie(&have)).map_err(e)?;
+    if name.is_empty() || name.chars().any(|c| "\"\\{}\n".contains(c)) { return Err("this name does not work for a site".into()) } let url = url.trim_end_matches('/'); if !url.is_empty() && (!url.starts_with("https://") || url.chars().any(|c| "\"\\{} \n".contains(c))) { return Err("--url is the address of the site with https, such as https://shop.example".into()) } let have = with_needs(ask)?; let e = |e: std::io::Error| e.to_string();
+    fs::create_dir_all(d).map_err(e)?; fs::write(d.join("main.zur"), BASE.replace("%NAME%", &name).replace("%LANG%", lang).replace("const ADDRESS: str = \"\"", &format!("const ADDRESS: str = \"{url}\""))).map_err(e)?; for n in &have { fs::write(d.join(format!("{n}.zur")), PIECES.iter().find(|p| p.0 == *n).unwrap().3).map_err(e)? } fs::write(d.join("pieces.zur"), tie(&have)).map_err(e)?;
     Ok(format!("{} is ready with {}.\n  zurvan run {name}        look at it on http://localhost:8080\n  zurvan test {name}       its tests{}", d.display(), if have.is_empty() { "one page".into() } else { have.join(", ") }, if have.contains(&"users") { "\nThe first start prints a link for making your account." } else { "" }))
 }
 /// The sources of the control panel.

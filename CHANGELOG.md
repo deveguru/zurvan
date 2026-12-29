@@ -2,6 +2,8 @@
 
 ## Next
 
+- **A new look for sites made by `zurvan new`:** light, and dark where the device is dark; a header that stays at the top, cards, a first page with the way to what the site offers, forms and tables that look finished, the same on phones. All colours are variables, `COLOR` changes the main one.
+- **Search engines from the first day:** `zurvan new NAME --url https://...` gives every page its canonical address, description, Open Graph, the facts of the site, robots.txt with the sitemap and a `/sitemap.xml`; management and sign-in pages are never listed.
 - **The control panel, second part:** the files of a site (look, edit, upload, download, move, a bin before anything is gone), its database to look at with questions that can only read, its domains with https, and its settings, whose values are never shown again. All of it is done by a child process that has the rights of this one site and sees nothing but its folder, so neither a path nor a link leads out of it.
 - **Backups by themselves:** `zurvan service daily` makes one of every site each night and keeps the last 14; the control panel turns it on. `zurvan service backup --all` does it now.
 - `P { a: 1, ..f() }` takes any value after `..`, not only a name.

@@ -3,26 +3,70 @@
 const NAME: str = "%NAME%"
 const LANG: str = "%LANG%"
 
+/// Your address with https, such as "https://shop.example": search engines get the canonical address of every page, its picture and a sitemap.
+const ADDRESS: str = ""
+/// A picture of 1200 × 630 points for links that are shared, such as "/static/card.jpg".
+const IMAGE: str = ""
+/// The colour of buttons, links and the mark of the site.
+const COLOR: str = "#5b4bdb"
+/// What the site is, in one or two sentences: search engines show it below the title.
+fn about() -> str { t("A website made with Zurvan: fast, safe, and ready for phones and search engines.", "وب‌سایتی ساخته‌شده با زروان: سریع، امن و آماده برای گوشی و موتورهای جستجو.") }
+
 struct Menu { to: str, words: str }
 fn t(en: str, fa: str) -> str { if LANG == "fa" { fa } else { en } }
 
+/// Light, and dark where the device is dark. Every colour is a variable at the top, so a site changes its look in one place.
 fn look() -> str {
+    let dark = Css.empty()
+        .rule(":root", ["--bg": "#0f0d17", "--surface": "#181524", "--text": "#ece9f6", "--soft": "#a7a2bb", "--line": "#2a2639", "--bad": "#ff8a9a", "--shadow": "0 1px 2px rgba(0,0,0,.45), 0 10px 28px rgba(0,0,0,.35)"])
     Css.empty()
+        .rule(":root", ["--accent": COLOR, "--on-accent": "#fff", "--bg": "#f7f7fb", "--surface": "#fff", "--text": "#1d1b26", "--soft": "#5e5a6e", "--line": "#e6e3ee", "--bad": "#c2283c", "--radius": "16px", "--shadow": "0 1px 2px rgba(20,16,40,.05), 0 10px 28px rgba(20,16,40,.07)", "color-scheme": "light dark"])
+        .when("(prefers-color-scheme: dark)", dark)
         .rule("*", ["box-sizing": "border-box"])
-        .rule("body", ["margin": "0 auto", "max-width": "60rem", "padding": "1rem", "font": "1.05rem/1.8 system-ui, Tahoma, sans-serif", "color": "#1c1b22", "background": "#fbfaf7"])
-        .rule("header, footer", ["display": "flex", "flex-wrap": "wrap", "gap": ".4rem 1.2rem", "align-items": "baseline", "padding": ".8rem 0"])
-        .rule("nav", ["display": "flex", "flex-wrap": "wrap", "gap": ".3rem 1.1rem"])
-        .rule("header a:first-child", ["font-weight": "700", "font-size": "1.25rem"])
-        .rule("a", ["color": "#4b2a86"])
-        .rule("input, textarea, select, button", ["font": "inherit", "padding": ".5rem .7rem", "border": "1px solid #9a94a8", "border-radius": ".3rem", "background": "#fff", "color": "inherit", "max-width": "100%"])
-        .rule("textarea", ["width": "100%", "min-height": "9rem"])
-        .rule("button", ["background": "#4b2a86", "color": "#fff", "border": "0", "cursor": "pointer"])
-        .rule("label", ["display": "block"])
-        .rule("label input:not([type=checkbox])", ["display": "block"])
-        .rule("small[role=alert], .bad", ["display": "block", "color": "#a01919"])
-        .rule("table", ["border-collapse": "collapse", "width": "100%", "display": "block", "overflow-x": "auto"])
-        .rule("td, th", ["text-align": "start", "padding": ".4rem .8rem .4rem 0", "border-bottom": "1px solid #ddd8e4"])
-        .when("(prefers-color-scheme: dark)", Css.empty().rule("body", ["color": "#ece9f2", "background": "#16131d"]).rule("a", ["color": "#c5a8ff"]).rule("input, textarea, select", ["background": "#221d2d"]).rule("small[role=alert], .bad", ["color": "#ff9a9a"]).rule("td, th", ["border-color": "#3a3348"]))
+        .rule("body", ["margin": "0", "font": "1.02rem/1.75 system-ui, -apple-system, Segoe UI, Roboto, Vazirmatn, Tahoma, sans-serif", "color": "var(--text)", "background": "var(--bg)", "-webkit-font-smoothing": "antialiased"])
+        .rule("a", ["color": "var(--accent)", "text-underline-offset": ".22em"])
+        .rule("img", ["max-width": "100%", "height": "auto", "border-radius": "12px"])
+        .rule(".top", ["position": "sticky", "top": "0", "z-index": "10", "background": "color-mix(in srgb, var(--bg) 82%, transparent)", "backdrop-filter": "blur(14px)", "border-bottom": "1px solid var(--line)"])
+        .rule(".bar", ["max-width": "72rem", "margin": "0 auto", "padding": ".75rem 1.25rem", "display": "flex", "gap": ".75rem 1.25rem", "align-items": "center", "flex-wrap": "wrap"])
+        .rule(".brand", ["display": "flex", "align-items": "center", "gap": ".6rem", "font-weight": "800", "font-size": "1.15rem", "color": "var(--text)", "text-decoration": "none"])
+        .rule(".mark", ["width": "1.7rem", "height": "1.7rem", "border-radius": ".55rem", "background": "linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 45%, #ff7a59))", "box-shadow": "0 4px 14px color-mix(in srgb, var(--accent) 40%, transparent)"])
+        .rule(".top nav", ["display": "flex", "flex-wrap": "wrap", "gap": ".2rem", "margin-inline-start": "auto"])
+        .rule(".top nav a", ["color": "var(--soft)", "text-decoration": "none", "padding": ".35rem .85rem", "border-radius": "999px", "font-weight": "500"])
+        .rule(".top nav a:hover, .top nav a[aria-current=page]", ["color": "var(--text)", "background": "color-mix(in srgb, var(--accent) 13%, transparent)"])
+        .rule("main", ["max-width": "72rem", "margin": "0 auto", "padding": "2rem 1.25rem 4rem", "display": "grid", "grid-template-columns": "repeat(auto-fill, minmax(16rem, 1fr))", "gap": "1.1rem", "align-items": "start"])
+        .rule("main > :not(article)", ["grid-column": "1 / -1"])
+        .rule("main > h1", ["font-size": "clamp(1.8rem, 4vw, 2.6rem)", "line-height": "1.2", "letter-spacing": "-.02em", "margin": ".5rem 0 0"])
+        .rule("article", ["background": "var(--surface)", "border": "1px solid var(--line)", "border-radius": "var(--radius)", "padding": "1.15rem 1.25rem", "box-shadow": "var(--shadow)", "transition": "transform .15s ease, box-shadow .15s ease"])
+        .rule("article:hover", ["transform": "translateY(-2px)"])
+        .rule("article h2", ["font-size": "1.15rem", "line-height": "1.4", "margin": "0 0 .35rem"])
+        .rule("article h2 a", ["color": "var(--text)", "text-decoration": "none"])
+        .rule("article p", ["margin": ".25rem 0 0", "color": "var(--soft)"])
+        .rule("time", ["color": "var(--soft)", "font-size": ".9rem"])
+        .rule(".hero", ["padding": "3rem 0 1.25rem"])
+        .rule(".hero h1", ["font-size": "clamp(2.2rem, 6vw, 3.8rem)", "line-height": "1.1", "letter-spacing": "-.03em", "margin": "0 0 .8rem", "background": "linear-gradient(120deg, var(--text) 30%, var(--accent))", "-webkit-background-clip": "text", "background-clip": "text", "color": "transparent"])
+        .rule(".hero p", ["font-size": "1.2rem", "color": "var(--soft)", "max-width": "42rem", "margin": "0 0 1.5rem"])
+        .rule(".cta", ["display": "flex", "flex-wrap": "wrap", "gap": ".7rem"])
+        .rule("button, .button", ["display": "inline-block", "font": "inherit", "font-weight": "600", "color": "var(--on-accent)", "background": "var(--accent)", "border": "0", "border-radius": ".75rem", "padding": ".65rem 1.2rem", "cursor": "pointer", "text-decoration": "none", "box-shadow": "0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent)"])
+        .rule("button:hover, .button:hover", ["filter": "brightness(1.07)"])
+        .rule(".button.ghost", ["color": "var(--text)", "background": "transparent", "border": "1px solid var(--line)", "box-shadow": "none"])
+        .rule("form:has(label)", ["background": "var(--surface)", "border": "1px solid var(--line)", "border-radius": "var(--radius)", "padding": "1.25rem 1.35rem", "box-shadow": "var(--shadow)", "max-width": "40rem"])
+        .rule("form p", ["display": "grid", "gap": ".35rem", "margin": "0 0 1rem"])
+        .rule("label", ["font-weight": "600", "font-size": ".95rem"])
+        .rule("input, textarea, select", ["font": "inherit", "color": "inherit", "background": "var(--bg)", "border": "1px solid var(--line)", "border-radius": ".7rem", "padding": ".6rem .85rem", "width": "100%"])
+        .rule("input[type=checkbox]", ["width": "auto"])
+        .rule("textarea", ["min-height": "9rem", "resize": "vertical"])
+        .rule("input:focus, textarea:focus, select:focus, button:focus-visible, a:focus-visible", ["outline": "3px solid color-mix(in srgb, var(--accent) 35%, transparent)", "outline-offset": "2px", "border-color": "var(--accent)"])
+        .rule("table", ["width": "100%", "border-collapse": "collapse", "background": "var(--surface)", "border-radius": "var(--radius)", "overflow": "hidden", "box-shadow": "var(--shadow)", "display": "block", "overflow-x": "auto"])
+        .rule("th, td", ["padding": ".65rem .9rem", "text-align": "start", "border-bottom": "1px solid var(--line)"])
+        .rule("th", ["color": "var(--soft)", "font-weight": "600", "font-size": ".9rem"])
+        .rule("pre, code", ["font-family": "ui-monospace, Consolas, monospace", "background": "color-mix(in srgb, var(--accent) 8%, transparent)", "border-radius": ".45rem"])
+        .rule("code", ["padding": ".1rem .35rem"])
+        .rule("pre", ["padding": "1rem", "overflow-x": "auto"])
+        .rule("small[role=alert], .bad", ["display": "block", "color": "var(--bad)"])
+        .rule(".bad:empty", ["display": "none"])
+        .rule("footer", ["border-top": "1px solid var(--line)"])
+        .rule("footer .bar", ["color": "var(--soft)", "font-size": ".9rem", "justify-content": "space-between"])
+        .when("(prefers-reduced-motion: reduce)", Css.empty().rule("article, article:hover", ["transition": "none", "transform": "none"]))
         .text()
 }
 
@@ -37,34 +81,59 @@ fn keep(name: str, value: str) fails needs { Db } { Sql.transaction(|| { Sql.exe
 
 // ---- every visitor has a random key in a cookie; forms are only taken from pages of this site
 fn visit(req: Request) -> str { let v = req.cookie("visit") ?? ""; if Regex.test(r"^[0-9a-f]{64}$", v) { v } else { "" } }
-struct Visitor { key: str, fresh: bool, token: str }
-fn visitor(req: Request) -> Visitor fails needs { Db } { let v = visit(req); let key = if v.is_empty() { Bytes.random(32).hex() } else { v }; Visitor { key, fresh: v.is_empty(), token: Csrf.token(kept("secret")? ?? "", key) } }
+/// `path`: the page that is asked for, for its canonical address and the menu.
+struct Visitor { key: str, fresh: bool, token: str, path: str }
+fn visitor(req: Request) -> Visitor fails needs { Db } { let v = visit(req); let key = if v.is_empty() { Bytes.random(32).hex() } else { v }; Visitor { key, fresh: v.is_empty(), token: Csrf.token(kept("secret")? ?? "", key), path: req.path } }
 /// The values of a form, only when it was opened on this site by the same visitor.
 fn sent(req: Request) -> Map<str, str> fails needs { Db } { let f = req.form(); own(req, f)? }
 fn own(req: Request, f: Map<str, str>) -> Map<str, str> fails needs { Db } { let v = visit(req); if v.is_empty() || !Csrf.ok(f.get("csrf") ?? "", kept("secret")? ?? "", v) { fail t("This page was open for too long. Go back, load it again and send it once more.", "این صفحه زمان زیادی باز بوده. برگردید، صفحه را تازه کنید و دوباره بفرستید.") }; f }
 
 fn show(v: Visitor, title: str, parts: List<El>) -> Response { shown(v, title, menu(), parts) }
 fn shown(v: Visitor, title: str, links: List<Menu>, parts: List<El>) -> Response {
-    var site = Site.of(LANG, if title.is_empty() { NAME } else { "{title} | {NAME}" })
+    // the first page is called by the name and what the site is, so that the title says enough on its own
+    var site = Site.of(LANG, if title.is_empty() { "{NAME} | {about().split(":")[0].split("،")[0]}".slice(0, 60) } else { "{title} | {NAME}" })
+    site.about = about()
     site.style = look()
-    let head = El.of("header").add(El.link("/", NAME)).add(El.of("nav").all(links.map(|m| El.of("span").add(El.link(m.to, m.words)).say("  "))))
-    var main = El.of("main")
+    site.head = seo(v.path, site.title)
+    let nav = El.of("nav").set("aria-label", t("Pages", "صفحه‌ها")).all(links.map(|m| { let a = El.link(m.to, m.words); if m.to == v.path { a.set("aria-current", "page") } else { a } }))
+    let head = El.of("header").class("top").add(El.of("div").class("bar").add(El.of("a").class("brand").set("href", "/").add(El.of("span").class("mark").set("aria-hidden", "true")).say(NAME)).add(nav))
+    var main = El.of("main").id("main")
     if !title.is_empty() { main = main.add(El.of("h1").say(title)) }
-    var r = Response.html(site.page([head, main.all(parts), El.of("footer").say(NAME)]))
+    let foot = El.of("footer").add(El.of("div").class("bar").add(El.of("span").say(NAME)).add(El.of("span").say(t("Made with ", "ساخته‌شده با ")).add(El.link("https://zurvan.guru", t("Zurvan", "زروان")))))
+    var r = Response.html(site.page([head, main.all(parts), foot]))
     r.guard([])
     if v.fresh { r.set_cookie("visit", v.key, 30 * 86400) }
     r
 }
+/// What search engines read: with ADDRESS the canonical address, the picture, the languages and the facts of the site; pages of
+/// management and signing in are never listed.
+fn seo(path: str, title: str) -> List<El> {
+    let hidden = ["/admin", "/login", "/first", "/logout"].any(|p| path.starts_with(p))
+    if ADDRESS.is_empty() { return if hidden { [El.of("meta").set("name", "robots").set("content", "noindex, nofollow")] } else { [] } }
+    var p = SeoPage.of(title, about(), ADDRESS + path)
+    p.lang = LANG
+    p.site = NAME
+    if !IMAGE.is_empty() { p.image = if IMAGE.starts_with("http") { IMAGE } else { ADDRESS + IMAGE } }
+    if hidden { p.robots = "noindex, nofollow" }
+    Seo.page(p).concat(if path == "/" { [Seo.website(NAME, ADDRESS + "/", LANG, about())] } else { [] })
+}
 /// A page about something that went wrong; what really happened goes to the log, not to the visitor.
-fn trouble(status: i64, words: str) -> Response { var r = shown(Visitor { key: "", fresh: false, token: "" }, words, menu(), []); r.status = status; r }
+fn trouble(status: i64, words: str) -> Response { var r = shown(Visitor { key: "", fresh: false, token: "", path: "" }, words, menu(), []); r.status = status; r }
 fn words(name: str, label: str, kind: str) -> Field { Field.of(name, label, kind) }
 /// The marks of `Form.check` in words.
 fn told(bad: Map<str, str>) -> Map<str, str> { var m = bad; for k in bad.keys() { m[k] = match bad[k] { "missing" => t("Please fill this in.", "این را پر کنید."), "low" => t("This is too short or too small.", "کوتاه‌تر یا کمتر از حد مجاز است."), "high" => t("This is too long or too large.", "بلندتر یا بیشتر از حد مجاز است."), _ => t("This does not look right.", "درست به نظر نمی‌رسد.") } }; m }
 
 route GET "/" (req: Request) -> Response fails needs { Db } { let v = visitor(req)?; show(v, "", home()) }
-fn home() -> List<El> { [El.of("h1").say(t("Welcome to {NAME}", "به {NAME} خوش آمدید")), El.of("ul").all(menu().map(|m| El.of("li").add(El.link(m.to, m.words))))] }
+/// The first page: who you are, the way to what you offer, and a card for every part of the site.
+fn home() -> List<El> {
+    let m = menu()
+    var cta = El.of("div").class("cta")
+    for i in 0..min(2, m.len()) { cta = cta.add(El.link(m[i].to, m[i].words).class(if i == 0 { "button" } else { "button ghost" })) }
+    [El.of("section").class("hero").add(El.of("h1").say(NAME)).add(El.of("p").say(about())).add(cta)].concat(m.map(|x| El.of("article").add(El.of("h2").add(El.link(x.to, x.words)))))
+}
 route GET "/health" () -> str { "ok" }
-route GET "/robots.txt" () -> str { "User-agent: *\nDisallow: /admin\n" }
+route GET "/robots.txt" () -> str { Seo.robots(["/admin", "/login", "/first"], if ADDRESS.is_empty() { "" } else { ADDRESS + "/sitemap.xml" }) }
+route GET "/sitemap.xml" () -> Response { var r = Response.text(Sitemap.make(["/"].concat(menu().map(|m| m.to).filter(|x| x.starts_with("/"))).map(|x| ADDRESS + x))); r.headers["content-type"] = "application/xml"; r }
 
 fn main() fails {
     setup()?
@@ -80,6 +149,8 @@ test "the front page, and forms only from this site" needs { Clock, Env, Fs, Htt
         let r = ask("GET", "/", "", "")
         assert r.status == 200 && r.body.contains(NAME) && r.headers["set-cookie"].contains("HttpOnly") && r.headers.has("content-security-policy")
         assert (sent(Request { method: "POST", path: "/", query: [:], headers: [:], body: "csrf=x" }) catch _ { ["no": "no"] }).has("no")
+        // without ADDRESS only the canonical address and the picture are missing; everything else search engines need is there
+        assert Seo.check(r.body).map(|p| p.rule).all(|x| x == "image" || x == "canonical" && ADDRESS.is_empty()) && ask("GET", "/robots.txt", "", "").body.contains("Disallow: /admin")
     }
 }
 /// For the tests: a request of a visitor with this key.

@@ -105,14 +105,14 @@ fn page(l: str, path: str, title: str, about: str, inside: List<El>) -> Html {
         .add(links(say(l, "Project", "پروژه"), [El.link(REPO, "GitHub"), El.link(doc("CHANGELOG.md"), say(l, "What is new", "تازه‌ها")), El.link(doc("docs/ROADMAP.md"), say(l, "Roadmap (Persian)", "نقشهٔ راه")), El.link("{REPO}/issues", say(l, "Report a mistake", "گزارش اشتباه")), El.link("/pictures", say(l, "The pictures", "تصویرها"))])))
     var s = Site.of(l, title)
     s.about = about
-    // what search engines and apps read: Zurvan is named an Iranian programming language in both languages, with its picture
+    // what search engines and apps read: Zurvan is named the Persian programming language in both languages, with its picture
     var seo = SeoPage.of(title, about, here(l))
     seo.lang = l
     seo.site = say(l, "Zurvan", "زُروان")
     seo.image = "https://zurvan.guru/static/card-{l}.jpg"
-    seo.image_alt = say(l, "Zurvan, the Iranian programming language, with the face of its maker Guru DragonBlood drawn with one line", "زُروان، زبان برنامه‌نویسی ایرانی، با چهرهٔ سازنده‌اش گورو دراگون‌بلاد که با یک خط کشیده شده")
+    seo.image_alt = say(l, "Zurvan, the Persian Programming Language, with the face of its maker Guru DragonBlood drawn with one line", "زُروان، زبان برنامه‌نویسی پارسی، با چهرهٔ سازنده‌اش گورو دراگون‌بلاد که با یک خط کشیده شده")
     seo.author = "Guru DragonBlood"
-    seo.keywords = if l == "fa" { ["زروان", "زُروان", "زبان برنامه‌نویسی ایرانی", "زبان برنامه نویسی فارسی", "زبان برنامه‌نویسی", "کامپایلر", "ایجنت هوش مصنوعی", "وب‌اسمبلی", "جایگزین پایتون", "جایگزین Rust", "گورو دراگون‌بلاد"] } else { ["Zurvan", "Iranian programming language", "Persian programming language", "programming language", "compiler", "AI agents", "WebAssembly", "Rust alternative", "Python alternative", "web development", "Guru DragonBlood"] }
+    seo.keywords = if l == "fa" { ["زروان", "زُروان", "زبان برنامه‌نویسی پارسی", "زبان برنامه نویسی فارسی", "زبان برنامه‌نویسی فارسی", "زبان برنامه‌نویسی", "کامپایلر", "ایجنت هوش مصنوعی", "وب‌اسمبلی", "جایگزین پایتون", "جایگزین Rust", "گورو دراگون‌بلاد"] } else { ["Zurvan", "Persian Programming Language", "Persian programming language", "Farsi programming language", "programming language", "compiler", "AI agents", "WebAssembly", "Rust alternative", "Python alternative", "web development", "Guru DragonBlood"] }
     seo.languages = ["en": here("en"), "fa": here("fa")]
     let way = [[say(l, "Zurvan", "زُروان"), here(l).split("zurvan.guru")[0] + "zurvan.guru" + at(l, "/")]].concat(if path == "/" { [] } else { [[title.split(",")[0].split("،")[0], here(l)]] })
     s.head = Seo.page(seo).concat([Seo.breadcrumbs(way)]).concat(if path == "/" { home_facts(l, about) } else { [] }).concat([

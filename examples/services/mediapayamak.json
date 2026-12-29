@@ -1,0 +1,19 @@
+{
+  "name": "Media Payamak",
+  "about": "SMS",
+  "calls": {
+    "text": {
+      "url": "https://www.payamak.vip/api/v2/RestWebApi/SendBatchSms",
+      "body": "{\"userName\": \"{username}\", \"password\": \"{password}\", \"fromNumber\": \"{from}\", \"toNumbers\": \"{to}\", \"messageContent\": \"{text}\", \"isFlash\": false, \"sendDelay\": 0}",
+      "headers": {
+        "ApiKey": "{key}"
+      },
+      "ok": "result.resultCode",
+      "good": [
+        "0"
+      ],
+      "error": "errorMessage",
+      "about": "`to`: up to 100 numbers with commas"
+    }
+  }
+}

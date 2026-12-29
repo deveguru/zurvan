@@ -1,0 +1,26 @@
+{
+  "name": "Aqaye Pardakht",
+  "unit": 1,
+  "start": {
+    "url": "https://panel.aqayepardakht.ir/api/v2/create",
+    "body": "{\"pin\": \"{merchant}\", \"amount\": {amount}, \"callback\": \"{back}\", \"invoice_id\": \"{order}\", \"description\": \"{about}\"}",
+    "ok": "status",
+    "good": [
+      "success"
+    ],
+    "error": "code"
+  },
+  "id": "transid",
+  "page": "https://panel.aqayepardakht.ir/startpay/{id}",
+  "confirm": {
+    "url": "https://panel.aqayepardakht.ir/api/v2/verify",
+    "body": "{\"pin\": \"{merchant}\", \"amount\": {amount}, \"transid\": \"{id}\"}",
+    "ok": "code",
+    "good": [
+      "1"
+    ],
+    "error": "code"
+  },
+  "reference": "transid",
+  "least": 1000
+}

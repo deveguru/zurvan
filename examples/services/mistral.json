@@ -1,0 +1,23 @@
+{
+  "name": "Mistral",
+  "about": "Models, in the form that many services share",
+  "calls": {
+    "models": {
+      "url": "https://api.mistral.ai/v1/models",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "error.message"
+    },
+    "chat": {
+      "url": "https://api.mistral.ai/v1/chat/completions",
+      "body": "{\"model\": \"{model}\", \"messages\": {messages}}",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "error.message",
+      "about": "the answer stands in choices.0.message.content"
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "name": "Basalam",
+  "about": "A booth of your own: products, orders, chats. Prices are in rial.",
+  "calls": {
+    "me": {
+      "url": "https://openapi.basalam.com/v1/users/me",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message",
+      "about": "vendor.id is the booth of the other calls"
+    },
+    "booth": {
+      "url": "https://openapi.basalam.com/v1/vendors/{booth}",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "products": {
+      "url": "https://openapi.basalam.com/v1/vendors/{booth}/products?page={page}&per_page=50",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "product": {
+      "url": "https://openapi.basalam.com/v1/products/{product}",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "add": {
+      "url": "https://openapi.basalam.com/v1/vendors/{booth}/products",
+      "body": "{\"name\": \"{name}\", \"category_id\": {category}, \"status\": {status}, \"preparation_days\": {days}, \"package_weight\": {weight}, \"primary_price\": {price}, \"stock\": {stock}, \"description\": \"{description}\"}",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message",
+      "about": "status 3790: not yet public"
+    },
+    "price": {
+      "url": "https://openapi.basalam.com/v1/products/{product}",
+      "method": "PATCH",
+      "body": "{\"primary_price\": {price}, \"stock\": {stock}}",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "price_of_kind": {
+      "url": "https://openapi.basalam.com/v1/products/{product}/variations/{kind}",
+      "method": "PATCH",
+      "body": "{\"primary_price\": {price}, \"stock\": {stock}}",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "search": {
+      "url": "https://openapi.basalam.com/v1/products/search",
+      "body": "{\"q\": \"{text}\", \"rows\": {many}, \"start\": 0}",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "categories": {
+      "url": "https://openapi.basalam.com/v1/categories",
+      "method": "GET"
+    },
+    "orders": {
+      "url": "https://openapi.basalam.com/v1/vendor-parcels?statuses={statuses}&per_page=50",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message",
+      "about": "3739: new"
+    },
+    "order": {
+      "url": "https://openapi.basalam.com/v1/vendor-parcels/{order}",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "accept": {
+      "url": "https://openapi.basalam.com/v1/vendor-parcels/{order}/set-preparation",
+      "body": "",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "chats": {
+      "url": "https://openapi.basalam.com/v1/chats?limit={many}",
+      "method": "GET",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    },
+    "answer": {
+      "url": "https://openapi.basalam.com/v1/chats/{chat}/messages",
+      "body": "{\"message_type\": \"text\", \"content\": {\"text\": \"{text}\"}}",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "error": "message"
+    }
+  }
+}

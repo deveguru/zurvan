@@ -1,6 +1,17 @@
 # Working on Zurvan
 
-Thank you for looking under the hood.
+Thank you for looking under the hood. Everything here is open source under [MIT or Apache 2.0](LICENSE.md), and everybody may take part.
+
+## Good places to begin
+
+| You like | Look at |
+|---|---|
+| Writing Zurvan | a library marked “in part” or “planned” in [docs/libraries.md](docs/libraries.md); they are plain Zurvan files in `crates/zurvan/src/lib/` |
+| Protocols and services | a description for `examples/gateways`, or a package of your own (`zurvan pack`) |
+| Compilers | machine code for ARM64, or one of the four tests in `bench/` where Rust is still faster |
+| Words | the guide in another language, a clearer error message |
+
+Open an issue before a large change, so nobody works twice. Small ones can come as a pull request at once: fork, branch, a test that fails without your change, then the change.
 
 ## Build
 

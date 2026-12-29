@@ -1,0 +1,25 @@
+{
+  "name": "Anthropic",
+  "about": "Models",
+  "calls": {
+    "models": {
+      "url": "https://api.anthropic.com/v1/models",
+      "method": "GET",
+      "headers": {
+        "x-api-key": "{key}",
+        "anthropic-version": "2023-06-01"
+      },
+      "error": "error.message"
+    },
+    "chat": {
+      "url": "https://api.anthropic.com/v1/messages",
+      "body": "{\"model\": \"{model}\", \"max_tokens\": {most}, \"messages\": {messages}}",
+      "headers": {
+        "x-api-key": "{key}",
+        "anthropic-version": "2023-06-01"
+      },
+      "error": "error.message",
+      "about": "the answer stands in content.0.text"
+    }
+  }
+}

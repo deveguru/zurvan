@@ -1,0 +1,30 @@
+{
+  "name": "SMS.ir",
+  "about": "SMS",
+  "calls": {
+    "text": {
+      "url": "https://api.sms.ir/v1/send/bulk",
+      "body": "{\"lineNumber\": {from}, \"messageText\": \"{text}\", \"mobiles\": [\"{to}\"]}",
+      "headers": {
+        "x-api-key": "{key}"
+      },
+      "ok": "status",
+      "good": [
+        "1"
+      ],
+      "error": "message"
+    },
+    "code": {
+      "url": "https://api.sms.ir/v1/send/verify",
+      "body": "{\"mobile\": \"{to}\", \"templateId\": {pattern}, \"parameters\": [{\"name\": \"CODE\", \"value\": \"{code}\"}]}",
+      "headers": {
+        "x-api-key": "{key}"
+      },
+      "ok": "status",
+      "good": [
+        "1"
+      ],
+      "error": "message"
+    }
+  }
+}

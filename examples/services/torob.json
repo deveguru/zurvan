@@ -1,0 +1,24 @@
+{
+  "name": "Torob",
+  "about": "Tells Torob which products changed, and asks whether a request really came from it",
+  "calls": {
+    "changed": {
+      "url": "https://api.torob.com/update/webhook/v1/",
+      "body": "{\"items\": {items}}",
+      "headers": {
+        "Authorization": "Bearer {key}"
+      },
+      "about": "items: [{\"page_unique\": \"12\", \"page_url\": \"https://...\"}], up to 100; the key is the one Torob gave your shop"
+    },
+    "genuine": {
+      "url": "https://extractor.torob.com/validate_token/",
+      "body": "token={token}&shop_domain={domain}&token_version={version}",
+      "ok": "success",
+      "good": [
+        "true"
+      ],
+      "error": "error.message",
+      "about": "the headers X-Torob-Token and X-Torob-Token-Version of the request"
+    }
+  }
+}

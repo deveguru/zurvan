@@ -1,0 +1,35 @@
+{
+  "name": "Melipayamak",
+  "about": "SMS",
+  "calls": {
+    "text": {
+      "url": "https://rest.payamak-panel.com/api/SendSMS/SendSMS",
+      "body": "username={username}&password={password}&to={to}&from={from}&text={text}&isflash=false",
+      "ok": "RetStatus",
+      "good": [
+        "1"
+      ],
+      "error": "StrRetStatus",
+      "about": "Value holds the number of the message"
+    },
+    "code": {
+      "url": "https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber",
+      "body": "username={username}&password={password}&to={to}&bodyId={pattern}&text={code}",
+      "ok": "RetStatus",
+      "good": [
+        "1"
+      ],
+      "error": "StrRetStatus",
+      "about": "A text approved before; several values stand in `code` with ; between them"
+    },
+    "credit": {
+      "url": "https://rest.payamak-panel.com/api/SendSMS/GetCredit",
+      "body": "username={username}&password={password}",
+      "ok": "RetStatus",
+      "good": [
+        "1"
+      ],
+      "error": "StrRetStatus"
+    }
+  }
+}

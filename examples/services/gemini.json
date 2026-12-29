@@ -1,0 +1,23 @@
+{
+  "name": "Gemini",
+  "about": "Models",
+  "calls": {
+    "models": {
+      "url": "https://generativelanguage.googleapis.com/v1beta/models",
+      "method": "GET",
+      "headers": {
+        "x-goog-api-key": "{key}"
+      },
+      "error": "error.message"
+    },
+    "chat": {
+      "url": "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+      "body": "{\"contents\": {contents}}",
+      "headers": {
+        "x-goog-api-key": "{key}"
+      },
+      "error": "error.message",
+      "about": "the answer stands in candidates.0.content.parts.0.text"
+    }
+  }
+}

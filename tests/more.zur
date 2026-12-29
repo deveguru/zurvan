@@ -108,7 +108,7 @@ test "paying with any gateway" {
         assert g.confirm("a/b", order(5000), ["merchant": "k"])? == "12"
         // less was paid than the order says; too little; no key
         assert why(|| { let _ = g.confirm("a/b", order(9000), ["merchant": "k"])?; Ok(1) }) == "Any: 50000 was paid, not 90000"
-        assert why(|| { let _ = g.start(order(10), ["merchant": "k"])?; Ok(1) }) == "Any takes 1000 or more" && why(|| { let _ = g.start(order(5000), [:])?; Ok(1) }) == "the gateway asks for `merchant`, which was not given"
+        assert why(|| { let _ = g.start(order(10), ["merchant": "k"])?; Ok(1) }) == "Any takes 1000 or more" && why(|| { let _ = g.start(order(5000), [:])?; Ok(1) }) == "it asks for `merchant`, which was not given"
     }
     provide Http { send: |_, _, _, _| Response { status: 200, headers: [:], body: r#"{"code":-5,"message":"no such shop"}"# } } { assert why(|| { let _ = g.start(order(5000), ["merchant": "k"])?; Ok(1) }) == "Any: no such shop (-5)" }
     for bad in [GATE.replace("https://pay.example.com/start", "http://pay.example.com/start"), GATE.replace("https://pay.example.com/start", "https://\{merchant\}/start"), GATE.replace("\"unit\":10", "\"unit\":0")] { assert why(|| { let _ = Gateway.read(bad)?; Ok(1) }) != "fine" }
@@ -164,4 +164,28 @@ test "slides" {
     assert Slides.text(p)? == ["سلام <دنیا>\nیک\nدو & سه", "Two"]
     assert (Slides.write([Slide { title: "", lines: [], picture: Some(Bytes.of("gif")) }], false) catch e { Bytes.of(e.message) }).text() == Some("slide 1: the picture is no PNG and no JPEG")
     for f in Zip.read(p, 9999999)? { if f.name.ends_with(".xml") || f.name.ends_with(".rels") { let _ = Xml.parse(f.data.text() ?? "")? } }
+}
+const SMS: str = r#"{"name":"Any","calls":{"code":{"url":"https://sms.example.com/v1/{key}/send","body":"{\"to\":[\"{to}\"],\"id\":{pattern},\"text\":\"{code}\"}","ok":"r.status","good":["200"],"error":"r.why"},"form":{"url":"https://sms.example.com/f","headers":{"X-Key":"{key}"},"body":"a={to}&b={code}"},"get":{"url":"https://sms.example.com/g/{to}","method":"GET"}}}"#
+test "any service from its description" {
+    let c = Connector.read(SMS)?
+    assert c.wants("code") == ["key", "to", "pattern", "code"] && c.wants("no") == []
+    let v = ["to": "09\"1", "pattern": "12", "code": "a&b", "key": "not this one"]
+    provide Http { send: |m, u, h, b| Response { status: if u.ends_with("/f") { 500 } else { 200 }, headers: [:], body: if u.ends_with("/send") { assert u == "https://sms.example.com/v1/k%2F1/send" && b == r#"{"to":["09\"1"],"id":12,"text":"a&b"}"#; r#"{"r":{"status":200,"id":7}}"# } else if m == "GET" { assert b.is_empty(); "" } else { assert h["x-key"] == "k/1" && b == "a=09%221&b=a%26b"; "\{\}" } } } {
+        assert c.call("code", v, ["key": "k/1"])?.at("r.id") == Some(Number(7.0)) && c.call("get", v, [:])? == Nothing
+        assert why(|| { let _ = c.call("form", v, ["key": "k/1"])?; Ok(1) }) == "Any: refused (500)"
+        // a place without quotes takes one piece of JSON and nothing after it; a path cannot climb; a header cannot be split
+        assert why(|| { let _ = c.call("code", ["to": "1", "pattern": "12,\"x\":1", "code": "1"], ["key": "k"])?; Ok(1) }) == "`pattern` must be a number or JSON"
+        assert why(|| { let _ = c.call("get", ["to": ".."], [:])?; Ok(1) }) == "`to` cannot be `..`" && why(|| { let _ = c.call("form", v, ["key": "a\r\nb: c"])?; Ok(1) }) == "a line break in a header"
+        assert why(|| { let _ = c.call("nothing", v, [:])?; Ok(1) }) == "Any has no `nothing`; it has code, form, get"
+    }
+    provide Http { send: |_, _, _, _| Response { status: 200, headers: [:], body: r#"{"r":{"status":7,"why":"no credit"}}"# } } { assert why(|| { let _ = c.call("code", v, ["key": "k"])?; Ok(1) }) == "Any: no credit (7)" }
+    for bad in [SMS.replace("https://sms.example.com/f", "http://sms.example.com/f"), SMS.replace("https://sms.example.com/f", "https://\{key\}/f"), SMS.replace("https://sms.example.com/f", "https://a@b.com/f"), SMS.replace(",\"good\":[\"200\"]", "")] { assert why(|| { let _ = Connector.read(bad)?; Ok(1) }).starts_with("Any.") }
+}
+test "github" {
+    let g = GitHub.of("t")
+    provide Http { send: |m, u, h, b| { assert h["authorization"] == "Bearer t" && u.starts_with("https://api.github.com/"); Response { status: if u.contains("/gone") { 404 } else { 200 }, headers: [:], body: if u.contains("/search/") { r#"{"items":[{"full_name":"a/b","stargazers_count":12,"license":null,"description":null,"html_url":"https://github.com/a/b"}]}"# } else if u.contains("/git/trees/") { r#"{"tree":[{"path":"x","type":"tree"},{"path":"x/y.zur","type":"blob"}]}"# } else { "raw" } } } } {
+        let r = g.search("pdf stars:>5", 10)?
+        assert r.len() == 1 && r[0].name == "a/b" && r[0].stars == 12 && r[0].licence == "" && g.files("a/b", "")? == ["x/y.zur"] && g.readme("a/b")? == "raw"
+        assert why(|| { let _ = g.readme("a/gone")?; Ok(1) }) == "GitHub answered 404 for /repos/a/gone/readme" && why(|| { let _ = g.repo("../x")?; Ok(1) }).starts_with("`../x` is no repository")
+    }
 }

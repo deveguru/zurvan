@@ -1,0 +1,24 @@
+{
+  "name": "Bale",
+  "about": "A bot of your own",
+  "calls": {
+    "me": {
+      "url": "https://tapi.bale.ai/bot{key}/getMe",
+      "method": "GET",
+      "ok": "ok",
+      "good": [
+        "true"
+      ],
+      "error": "description"
+    },
+    "send": {
+      "url": "https://tapi.bale.ai/bot{key}/sendMessage",
+      "body": "{\"chat_id\": \"{chat}\", \"text\": \"{text}\"}",
+      "ok": "ok",
+      "good": [
+        "true"
+      ],
+      "error": "description"
+    }
+  }
+}

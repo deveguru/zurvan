@@ -1,0 +1,22 @@
+{
+  "name": "Figma",
+  "about": "Designs",
+  "calls": {
+    "file": {
+      "url": "https://api.figma.com/v1/files/{file}",
+      "method": "GET",
+      "headers": {
+        "X-Figma-Token": "{key}"
+      },
+      "error": "err"
+    },
+    "comments": {
+      "url": "https://api.figma.com/v1/files/{file}/comments",
+      "method": "GET",
+      "headers": {
+        "X-Figma-Token": "{key}"
+      },
+      "error": "err"
+    }
+  }
+}

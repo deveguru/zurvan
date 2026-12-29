@@ -181,47 +181,85 @@ fn Crawl.clean_(base: str, link: str) -> str? {
     Some("{host}/{"/".join(parts)}{if q.len() > 1 { "?" + q[1] } else { "" }}")
 }
 
+/// Any service with an address, from a description in JSON: SMS, shops, models, messengers. `examples/services` has some;
+/// your own can stay in a private file. A call that gives `ok` is good only when that place of the answer holds one of `good`.
+struct Call { url: str, method: str?, headers: Map<str, str>?, body: str?, ok: str?, good: List<str>?, error: str?, about: str? }
+struct Connector { name: str, about: str?, calls: Map<str, Call> }
+fn Connector.sound_(name: str, c: Call) fails {
+    if !Regex.test(r"^https://[^/{}@\s]+/", c.url) { fail "{name}: `{c.url}` must begin with https:// and a fixed host" }
+    if (c.ok != None) != ((c.good ?? []).len() > 0) { fail "{name}: `ok` and `good` belong together" }
+}
+fn Connector.read(description: str) -> Connector fails {
+    let c: Connector = Json.decode(description)?
+    for k in c.calls.keys() { Connector.sound_("{c.name}.{k}", c.calls[k])? }
+    c
+}
+/// What a call wants to know, your keys included.
+fn Connector.wants(self, call: str) -> List<str> {
+    let c = self.calls.get(call) ?? return []
+    var all = c.url + (c.body ?? "")
+    if let Some(h) = c.headers { for k in h.keys() { all += h[k] } }
+    var names: List<str> = []
+    for m in Regex.all(r"\{([a-z_]+)\}", all) { if !names.contains(m.groups[0]) { names.push(m.groups[0]) } }
+    names
+}
+/// `values` go into the places with their names; `secrets` are your keys and always win. In JSON a place without quotes takes
+/// a number, `true` or a whole piece of JSON, for example from `Json.encode`.
+fn Connector.call(self, call: str, values: Map<str, str>, secrets: Map<str, str>) -> Data fails needs { Http } {
+    let c = self.calls.get(call) ?? fail "{self.name} has no `{call}`; it has {", ".join(self.calls.keys())}"
+    var v = values
+    for k in secrets.keys() { v[k] = secrets[k] }
+    Connector.ask_(self.name, c, v)?
+}
+/// Puts values into `\{name\}`. In JSON they are written as JSON, in a form as a form, in an address as an address.
+fn Connector.fill_(text: str, values: Map<str, str>, kind: str) -> str fails {
+    var out = ""
+    var at = 0
+    var quoted = false
+    for m in Regex.all(r"\{([a-z_]+)\}", text) {
+        let v = values.get(m.groups[0]) ?? fail "it asks for `{m.groups[0]}`, which was not given"
+        let before = text.slice(at, m.at)
+        out += before
+        if before.replace("\\\"", "").split("\"").len() % 2 == 0 { quoted = !quoted }
+        out += match kind {
+            "json" => if quoted { let j = Json.encode(v); j.slice(1, j.len() - 1) } else { let _ = Data.of_json(v) catch _ { fail "`{m.groups[0]}` must be a number or JSON" }; v },
+            "raw" => v,
+            _ => { if v == "." || v == ".." { fail "`{m.groups[0]}` cannot be `{v}`" }; Url.encode(v) }
+        }
+        at = m.at + m.text.len()
+    }
+    out + text.slice(at, text.len())
+}
+fn Connector.ask_(name: str, s: Call, values: Map<str, str>) -> Data fails needs { Http } {
+    let body = s.body ?? ""
+    let form = !body.trim().starts_with("\{") && !body.trim().starts_with("[")
+    var h: Map<str, str> = ["accept": "application/json"]
+    if !body.is_empty() { h["content-type"] = if form { "application/x-www-form-urlencoded" } else { "application/json" } }
+    let more = s.headers ?? [:]
+    for k in more.keys() { let v = Connector.fill_(more[k], values, "raw")?; if v.contains("\n") || v.contains("\r") { fail "a line break in a header" }; h[k.lower()] = v }
+    let r = Http.send(s.method ?? "POST", Connector.fill_(s.url, values, "url")?, h, Connector.fill_(body, values, if form { "form" } else { "json" })?)?
+    let d = if r.body.trim().is_empty() && s.ok == None { Nothing } else { Data.of_json(r.body) catch _ { fail "{name} answered {r.status}, and not in JSON" } }
+    let code = match s.ok { Some(p) => Connector.word_(d.at(p)), None => "" }
+    if (match s.ok { Some(_) => !(s.good ?? []).contains(code), None => r.status >= 400 }) { let why = match s.error { Some(p) => Connector.word_(d.at(p)), None => "" }; fail "{name}: {if why.is_empty() { "refused" } else { why }} ({if code.is_empty() { "{r.status}" } else { code }})" }
+    d
+}
+
 /// Payments with any gateway. All of them work alike: ask for a payment, send the buyer to a page, ask whether the money came.
 /// What differs (addresses, names of fields, codes) is a description in JSON, so no company is part of the language and
 /// a new one needs no new version. `examples/gateways` has some descriptions; none of them is recommended.
-struct PayStep { url: str, method: str?, headers: Map<str, str>?, body: str, ok: str, good: List<str>, error: str? }
 /// `unit`: how many of the smallest units the gateway counts for one unit of yours (toman to rial: 10, dollar to cent: 100).
-struct Gateway { name: str, unit: i64, start: PayStep, id: str, page: str, confirm: PayStep, reference: str, amount: str?, least: i64? }
+struct Gateway { name: str, unit: i64, start: Call, id: str, page: str, confirm: Call, reference: str, amount: str?, least: i64? }
 struct Payment { id: str, url: str }
 /// An order: `about` is shown to the buyer, `back` is the address they come back to.
 struct Order { number: str, amount: i64, about: str, back: str }
 fn Gateway.read(description: str) -> Gateway fails {
     let g: Gateway = Json.decode(description)?
     if g.unit < 1 { fail "{g.name}: `unit` must be at least 1" }
-    for s in [g.start, g.confirm] { if !Regex.test(r"^https://[^/{]+/", s.url) { fail "{g.name}: `{s.url}` must begin with https:// and a fixed host" }; if s.good.is_empty() || s.ok.is_empty() { fail "{g.name}: every step needs `ok` and `good`" } }
+    for s in [g.start, g.confirm] { Connector.sound_(g.name, s)?; if s.ok == None { fail "{g.name}: every step needs `ok` and `good`" } }
     if !Regex.test(r"^(https://[^/{]+/|answer:)", g.page) { fail "{g.name}: `page` must begin with https:// and a fixed host" }
     g
 }
-/// Puts values into `\{name\}`. In JSON they are written as JSON, in a form as a form, in an address as an address.
-fn Gateway.fill_(text: str, values: Map<str, str>, kind: str) -> str fails {
-    var out = ""
-    var at = 0
-    for m in Regex.all(r"\{([a-z_]+)\}", text) {
-        let v = values.get(m.groups[0]) ?? fail "the gateway asks for `{m.groups[0]}`, which was not given"
-        out += text.slice(at, m.at)
-        // between quotes the quotes are there already
-        out += match kind { "json" => { let j = Json.encode(v); j.slice(1, j.len() - 1) }, "raw" => v, _ => Url.encode(v) }
-        at = m.at + m.text.len()
-    }
-    out + text.slice(at, text.len())
-}
-fn Gateway.step_(self, s: PayStep, values: Map<str, str>) -> Data fails needs { Http } {
-    let form = !s.body.trim().starts_with("\{")
-    var h: Map<str, str> = ["accept": "application/json", "content-type": if form { "application/x-www-form-urlencoded" } else { "application/json" }]
-    let more = s.headers ?? [:]
-    for k in more.keys() { let v = Gateway.fill_(more[k], values, "raw")?; if v.contains("\n") || v.contains("\r") { fail "a line break in a header" }; h[k.lower()] = v }
-    let r = Http.send(s.method ?? "POST", Gateway.fill_(s.url, values, "url")?, h, Gateway.fill_(s.body, values, if form { "form" } else { "json" })?)?
-    let d = Data.of_json(r.body) catch _ { fail "{self.name} answered {r.status}, and not in JSON" }
-    let code = Gateway.word_(d.at(s.ok))
-    if !s.good.contains(code) { let why = match s.error { Some(p) => Gateway.word_(d.at(p)), None => "" }; fail "{self.name}: {if why.is_empty() { "refused" } else { why }} ({if code.is_empty() { "{r.status}" } else { code }})" }
-    d
-}
-fn Gateway.word_(d: Data?) -> str { match d { Some(Words(s)) => s, Some(Number(n)) => if n == n.round() && abs(n) < 9e15 { "{i64(n)}" } else { "{n}" }, Some(Yes(b)) => "{b}", _ => "" } }
+fn Connector.word_(d: Data?) -> str { match d { Some(Words(s)) => s, Some(Number(n)) => if n == n.round() && abs(n) < 9e15 { "{i64(n)}" } else { "{n}" }, Some(Yes(b)) => "{b}", _ => "" } }
 fn Gateway.values_(self, secrets: Map<str, str>, amount: i64) -> Map<str, str> fails {
     if amount < 1 || amount > 900000000000000 / self.unit { fail "an amount of {amount} is not possible" }
     if let Some(l) = self.least { if amount * self.unit < l { fail "{self.name} takes {div_ceil(l, self.unit)} or more" } }
@@ -235,11 +273,11 @@ fn Gateway.start(self, order: Order, secrets: Map<str, str>) -> Payment fails ne
     v["order"] = order.number
     v["about"] = order.about
     v["back"] = order.back
-    let d = self.step_(self.start, v)?
-    let id = Gateway.word_(d.at(self.id))
+    let d = Connector.ask_(self.name, self.start, v)?
+    let id = Connector.word_(d.at(self.id))
     if id.is_empty() { fail "{self.name} gave no payment number" }
     v["id"] = id
-    let url = if self.page.starts_with("answer:") { Gateway.word_(d.at(self.page.slice(7, self.page.len()))) } else { Gateway.fill_(self.page, v, "url")? }
+    let url = if self.page.starts_with("answer:") { Connector.word_(d.at(self.page.slice(7, self.page.len()))) } else { Connector.fill_(self.page, v, "url")? }
     if !url.starts_with("https://") { fail "{self.name} gave no page for the buyer" }
     Payment { id, url }
 }
@@ -249,9 +287,9 @@ fn Gateway.confirm(self, id: str, order: Order, secrets: Map<str, str>) -> str f
     var v = self.values_(secrets, order.amount)?
     v["order"] = order.number
     v["id"] = id
-    let d = self.step_(self.confirm, v)?
-    if let Some(p) = self.amount { let got = Gateway.word_(d.at(p)); if got != v["amount"] { fail "{self.name}: {got} was paid, not {v["amount"]}" } }
-    let r = Gateway.word_(d.at(self.reference))
+    let d = Connector.ask_(self.name, self.confirm, v)?
+    if let Some(p) = self.amount { let got = Connector.word_(d.at(p)); if got != v["amount"] { fail "{self.name}: {got} was paid, not {v["amount"]}" } }
+    let r = Connector.word_(d.at(self.reference))
     if r.is_empty() { id } else { r }
 }
 /// Is a message really from the service that signed it? Many services write `t=TIME,v1=HMAC` into a header. `now` in seconds; older than five minutes is refused.
@@ -310,3 +348,34 @@ fn Archive.search(what: str, most: i64) -> List<ArchiveItem> fails needs { Http 
     let words = |v: Data?| match v { Some(Words(s)) => s, Some(Many(l)) => ", ".join(l.map(|x| x.text() ?? "")), _ => "" }
     (match d.at("response.docs") { Some(l) => l.list(), None => [] }).map(|x| ArchiveItem { id: words(x.at("identifier")), title: words(x.at("title")), by: words(x.at("creator")), kind: words(x.at("mediatype")) })
 }
+
+/// Open source projects on GitHub. `token` may be empty for what is public; then only 60 questions an hour are answered.
+struct GitHub { token_: str }
+struct Repo { name: str, about: str, stars: i64, language: str, licence: str, changed: str, url: str }
+struct Issue { number: i64, title: str, text: str, state: str, by: str, url: str }
+fn GitHub.of(token: str) -> GitHub { GitHub { token_: token } }
+fn GitHub.ask_(self, method: str, path: str, body: str, kind: str) -> Response fails needs { Http } {
+    var h = ["accept": kind, "user-agent": "zurvan", "x-github-api-version": "2022-11-28"]
+    if !self.token_.is_empty() { h["authorization"] = "Bearer {self.token_}" }
+    let r = Http.send(method, "https://api.github.com{path}", h, body)?
+    if r.status == 403 || r.status == 429 { fail if r.headers.get("x-ratelimit-remaining") == Some("0") { "GitHub answers no more questions this hour; a token gets more" } else { "GitHub does not allow this" } }
+    if r.status >= 400 { fail "GitHub answered {r.status} for {path.split("?")[0]}" }
+    r
+}
+fn GitHub.name_(repo: str) -> str fails { if Regex.test(r"^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$", repo) && !Regex.test(r"/\.+$", repo) { repo } else { fail "`{repo}` is no repository; it looks like `owner/name`" } }
+fn GitHub.text_(d: Data, path: str) -> str { match d.at(path) { Some(Words(s)) => s, Some(Number(n)) => "{i64(n)}", _ => "" } }
+fn GitHub.repo_(d: Data) -> Repo { let t = |p: str| GitHub.text_(d, p); Repo { name: t("full_name"), about: t("description"), stars: t("stargazers_count").to_i64() ?? 0, language: t("language"), licence: t("license.spdx_id"), changed: t("pushed_at"), url: t("html_url") } }
+/// `what` in the way GitHub searches: `pdf language:python stars:>500 license:mit`. The most starred first.
+fn GitHub.search(self, what: str, most: i64) -> List<Repo> fails needs { Http } { let r = self.ask_("GET", "/search/repositories?q={Url.encode(what)}&sort=stars&per_page={max(1, min(100, most))}", "", "application/vnd.github+json")?; (match Data.of_json(r.body)?.at("items") { Some(l) => l.list(), None => [] }).map(|d| GitHub.repo_(d)) }
+fn GitHub.repo(self, repo: str) -> Repo fails needs { Http } { GitHub.repo_(Data.of_json(self.ask_("GET", "/repos/{GitHub.name_(repo)?}", "", "application/vnd.github+json")?.body)?) }
+/// A file as it is. `at`: a branch, a tag or a commit; empty for the main branch.
+fn GitHub.file(self, repo: str, path: str, at: str) -> Bytes fails needs { Http } { self.ask_("GET", "/repos/{GitHub.name_(repo)?}/contents/{"/".join(path.split("/").map(|p| Url.encode(p)))}{if at.is_empty() { "" } else { "?ref={Url.encode(at)}" }}", "", "application/vnd.github.raw+json")?.bytes() }
+fn GitHub.readme(self, repo: str) -> str fails needs { Http } { self.ask_("GET", "/repos/{GitHub.name_(repo)?}/readme", "", "application/vnd.github.raw+json")?.body }
+/// Every file of a repository.
+fn GitHub.files(self, repo: str, at: str) -> List<str> fails needs { Http } { let d = Data.of_json(self.ask_("GET", "/repos/{GitHub.name_(repo)?}/git/trees/{if at.is_empty() { "HEAD" } else { Url.encode(at) }}?recursive=1", "", "application/vnd.github+json")?.body)?; (match d.at("tree") { Some(l) => l.list(), None => [] }).filter(|x| GitHub.text_(x, "type") == "blob").map(|x| GitHub.text_(x, "path")) }
+/// The whole repository as a zip file; `Zip.read` opens it.
+fn GitHub.zip(self, repo: str, at: str) -> Bytes fails needs { Http } { self.ask_("GET", "/repos/{GitHub.name_(repo)?}/zipball/{Url.encode(at)}", "", "application/vnd.github+json")?.bytes() }
+fn GitHub.issue_(d: Data) -> Issue { let t = |p: str| GitHub.text_(d, p); Issue { number: t("number").to_i64() ?? 0, title: t("title"), text: t("body"), state: t("state"), by: t("user.login"), url: t("html_url") } }
+fn GitHub.issues(self, repo: str, most: i64) -> List<Issue> fails needs { Http } { Data.of_json(self.ask_("GET", "/repos/{GitHub.name_(repo)?}/issues?per_page={max(1, min(100, most))}", "", "application/vnd.github+json")?.body)?.list().map(|d| GitHub.issue_(d)) }
+/// Writes a new issue in your name; needs a token that may do that.
+fn GitHub.report(self, repo: str, title: str, text: str) -> Issue fails needs { Http } { GitHub.issue_(Data.of_json(self.ask_("POST", "/repos/{GitHub.name_(repo)?}/issues", "\{\"title\":{Json.encode(title)},\"body\":{Json.encode(text)}\}", "application/vnd.github+json")?.body)?) }

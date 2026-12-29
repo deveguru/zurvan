@@ -2,7 +2,7 @@
 
 Zurvan belongs to no payment company. `Gateway` in the library knows only the way they all share: ask for a payment, send the buyer to a page, ask whether the money came. Everything else is a description like the ones here, in alphabetical order. That a company is here, or is not, says nothing about it: there is no advertising and no partnership.
 
-**These four were written from public documentation and other people's open code, and were tested only with made-up answers.** Compare them with the gateway's own documentation and make a test payment before real money.
+**These five were written from public documentation and other people's open code, and were tested only with made-up answers.** Compare them with the gateway's own documentation and make a test payment before real money.
 
 ```zur
 fn buy(order: Order) -> Payment fails needs { Fs, Http, Env } {

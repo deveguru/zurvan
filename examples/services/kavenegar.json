@@ -1,0 +1,24 @@
+{
+  "name": "Kavenegar",
+  "about": "SMS",
+  "calls": {
+    "text": {
+      "url": "https://api.kavenegar.com/v1/{key}/sms/send.json",
+      "body": "receptor={to}&sender={from}&message={text}",
+      "ok": "return.status",
+      "good": [
+        "200"
+      ],
+      "error": "return.message"
+    },
+    "code": {
+      "url": "https://api.kavenegar.com/v1/{key}/verify/lookup.json",
+      "body": "receptor={to}&template={pattern}&token={code}",
+      "ok": "return.status",
+      "good": [
+        "200"
+      ],
+      "error": "return.message"
+    }
+  }
+}

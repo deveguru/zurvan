@@ -1,0 +1,30 @@
+{
+  "name": "Rubika",
+  "about": "A bot of your own",
+  "calls": {
+    "me": {
+      "url": "https://botapi.rubika.ir/v3/{key}/getMe",
+      "body": "{}",
+      "ok": "status",
+      "good": [
+        "OK"
+      ]
+    },
+    "send": {
+      "url": "https://botapi.rubika.ir/v3/{key}/sendMessage",
+      "body": "{\"chat_id\": \"{chat}\", \"text\": \"{text}\"}",
+      "ok": "status",
+      "good": [
+        "OK"
+      ]
+    },
+    "news": {
+      "url": "https://botapi.rubika.ir/v3/{key}/getUpdates",
+      "body": "{\"limit\": {many}}",
+      "ok": "status",
+      "good": [
+        "OK"
+      ]
+    }
+  }
+}

@@ -39,7 +39,30 @@ pub fn packs(p: &Path) -> Result<Vec<Pack>, String> {
     for (name, e) in m { let b = one(&d, name, e)?; let alias = alias(name).unwrap(); if let Some(x) = o.iter().find(|x| x.alias == alias) { return Err(format!("{} and {name} would both be called `{alias}`", x.name)) } o.push(Pack { alias, sees: b.uses.keys().filter_map(|n| crate::pack::alias(n)).collect(), files: b.files, allow: list(&e["allow"]), through: !e["through"].is_null(), name: name.clone() }) } Ok(o)
 }
 
+/// The files of a zip archive, as GitHub makes them. Nothing is unpacked onto the disk.
+fn unzip(b: &[u8]) -> Result<Files, String> {
+    use std::io::Read; let bad = || "a damaged archive".to_string(); let n2 = |i: usize| b.get(i..i + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize).ok_or_else(bad); let n4 = |i: usize| b.get(i..i + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize).ok_or_else(bad);
+    let end = (0..b.len().saturating_sub(21)).rev().take(70_000).find(|i| b[*i..].starts_with(b"PK\x05\x06")).ok_or_else(bad)?; let (count, mut at) = (n2(end + 10)?, n4(end + 16)?); let (mut o, mut all) = (vec![], 0usize);
+    for _ in 0..count { if !b.get(at..).is_some_and(|x| x.starts_with(b"PK\x01\x02")) { return Err(bad()) } let (how, packed, size, nl, el, cl, head) = (n2(at + 10)?, n4(at + 20)?, n4(at + 24)?, n2(at + 28)?, n2(at + 30)?, n2(at + 32)?, n4(at + 42)?); let name = String::from_utf8_lossy(b.get(at + 46..at + 46 + nl).ok_or_else(bad)?).into_owned(); at += 46 + nl + el + cl;
+        if !(name.ends_with(".zur") || name.ends_with("zurvan.json")) { continue } all += size; if size > LIMIT || all > 4 * LIMIT { return Err("the archive is too large".into()) } let from = head + 30 + n2(head + 26)? + n2(head + 28)?; let raw = b.get(from..from + packed).ok_or_else(bad)?; let mut v = vec![];
+        match how { 0 => v.extend_from_slice(raw), 8 => { flate2::read::DeflateDecoder::new(raw).take(LIMIT as u64 + 1).read_to_end(&mut v).map_err(|_| bad())?; } _ => return Err(bad()) } if let Ok(t) = String::from_utf8(v) { o.push((name, t)) } } Ok(o)
+}
+/// The one file that others add, always the same bytes for the same sources.
+fn wrap(name: &str, version: &str, uses: &BTreeMap<String, J>, files: &Files) -> Vec<u8> {
+    let uses: Map<String, J> = uses.iter().map(|(k, e)| (k.clone(), json!({"version": e["version"], "sha256": e["sha256"], "from": e["from"]}))).collect(); let files: Map<String, J> = files.iter().map(|(n, t)| (n.clone(), J::from(t.replace("\r\n", "\n")))).collect(); serde_json::to_vec(&json!({"name": name, "version": version, "packages": uses, "files": files})).unwrap()
+}
+/// `github:owner/repo`, with `@tag` or `@commit`: turned into the commit that it means right now, so it can never change later.
+fn github(what: &str) -> Result<(Vec<u8>, String), String> {
+    let (r, at) = what.split_once('@').unwrap_or((what, "HEAD")); let ok = |s: &str| !s.is_empty() && s.len() < 101 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && s != "." && s != ".."; let mut p = r.trim_end_matches('/').splitn(3, '/'); let (o, n, sub) = (p.next().unwrap_or(""), p.next().unwrap_or("").trim_end_matches(".git"), p.next().unwrap_or(""));
+    if !ok(o) || !ok(n) || !sub.split('/').all(|s| s.is_empty() || ok(s)) || at.is_empty() || !at.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c)) { return Err(format!("`{what}`: expected github:owner/repo, with @tag if you like")) }
+    let commit = if at.len() == 40 && at.chars().all(|c| c.is_ascii_hexdigit()) { at.to_string() } else { let j: J = serde_json::from_slice(&update::get(&format!("https://api.github.com/repos/{o}/{n}/commits/{at}"))?).map_err(|_| "GitHub gave no answer that makes sense")?; j["sha"].as_str().filter(|s| s.len() == 40).ok_or(format!("{o}/{n} has no `{at}`"))?.to_string() };
+    let base = if sub.is_empty() { String::new() } else { format!("{}/", sub.trim_matches('/')) }; let all: Files = unzip(&update::get(&format!("https://codeload.github.com/{o}/{n}/zip/{commit}"))?)?.into_iter().filter_map(|(k, t)| Some((k.split_once('/')?.1.strip_prefix(&base)?.to_string(), t))).collect();
+    let j: J = serde_json::from_str(&all.iter().find(|f| f.0 == "zurvan.json").ok_or(format!("{o}/{n} is no Zurvan package: it has no zurvan.json"))?.1).map_err(|_| "its zurvan.json is damaged")?; let s = |k: &str| j[k].as_str().map(String::from).ok_or(format!("its zurvan.json does not say the `{k}`"));
+    let mut files: Files = all.into_iter().filter(|f| f.0.ends_with(".zur") && !f.0.split('/').any(|p| p.starts_with('.') || p == "target")).collect(); files.sort(); let uses = j["packages"].as_object().map_or(BTreeMap::new(), |m| m.iter().filter(|(_, v)| v["through"].is_null()).map(|(k, v)| (k.clone(), v.clone())).collect());
+    Ok((wrap(&s("name")?, &s("version")?, &uses, &files), format!("github:{o}/{n}{}@{commit}", if sub.is_empty() { String::new() } else { format!("/{}", sub.trim_matches('/')) })))
+}
 fn fetch(d: &Path, what: &str) -> Result<(Vec<u8>, String), String> {
+    if let Some(g) = what.strip_prefix("github:").or_else(|| what.strip_prefix("https://github.com/").filter(|r| r.split('@').next().unwrap_or("").trim_end_matches('/').matches('/').count() == 1)) { return github(g) }
     if what.starts_with("https://") { return Ok((update::get(what)?, what.into())) } if what.contains("://") { return Err("only https addresses".into()) }
     let f = d.join(what); if f.is_file() { return Ok((read(&f)?, what.into())) } let f = PathBuf::from(what); if f.is_file() { return Ok((read(&f)?, what.into())) }
     // a name: the list says where it is and what its fingerprint must be, and the list itself is signed
@@ -86,6 +109,5 @@ pub fn show(at: &Path) -> Result<String, String> {
 pub fn make(at: &Path, out: Option<&str>) -> Result<String, String> {
     let d = folder(at); let b = local(&d)?; for (n, e) in &b.uses { if e["sha256"].is_null() { return Err(format!("`{n}` comes from a folder; add a published version of it first")) } } let packs = packs(at)?;
     if let Err((f, e)) = front::compile_with(vec![("<empty>".into(), "fn main() { }".into())], &packs.into_iter().map(|mut p| { p.through = true; p }).chain([Pack { alias: alias(&b.name).unwrap(), name: b.name.clone(), files: b.files.clone(), allow: front::powers(&b.files)?.into_iter().map(|p| p.0).collect(), sees: b.uses.keys().filter_map(|n| alias(n)).collect(), through: false }]).collect::<Vec<_>>()) { return Err(e.iter().map(|d| f.show(d)).collect::<Vec<_>>().join("\n\n")) }
-    let uses: Map<String, J> = b.uses.iter().map(|(k, e)| (k.clone(), json!({"version": e["version"], "sha256": e["sha256"], "from": e["from"]}))).collect(); let files: Map<String, J> = b.files.iter().map(|(n, t)| (n.clone(), J::from(t.replace("\r\n", "\n")))).collect();
-    let raw = serde_json::to_vec(&json!({"name": b.name, "version": b.version, "packages": uses, "files": files})).unwrap(); let f = out.map_or_else(|| d.join(format!("{}-{}.zpack", b.name.replace('/', "."), b.version)), PathBuf::from); fs::write(&f, &raw).map_err(|e| format!("{}: {e}", f.display()))?; Ok(format!("{} ({} file(s), {:.1} KB)\nsha256 {}", f.display(), b.files.len(), raw.len() as f64 / 1e3, sum(&raw)))
+    let raw = wrap(&b.name, &b.version, &b.uses, &b.files); let f = out.map_or_else(|| d.join(format!("{}-{}.zpack", b.name.replace('/', "."), b.version)), PathBuf::from); fs::write(&f, &raw).map_err(|e| format!("{}: {e}", f.display()))?; Ok(format!("{} ({} file(s), {:.1} KB)\nsha256 {}", f.display(), b.files.len(), raw.len() as f64 / 1e3, sum(&raw)))
 }

@@ -141,7 +141,7 @@ For a coding agent: *“Read https://raw.githubusercontent.com/deveguru/zurvan/m
 
 **Not there yet:** PostgreSQL, machine code for ARM (there the slower reference engine runs), an editor server, phones and Mac. [The roadmap](docs/ROADMAP.md) says what comes when. The goal behind it is **Zurvan OS**, for servers first and then for everyone, with this language as its base; a first image [already boots](os).
 
-[CONTRIBUTING.md](CONTRIBUTING.md) shows how the compiler is built and what a change needs. Security problems go [this way](SECURITY.md).
+**Open source** under [MIT or Apache 2.0](LICENSE.md), as you like. [CONTRIBUTING.md](CONTRIBUTING.md) shows where to begin, how the compiler is built and what a change needs. Security problems go [this way](SECURITY.md).
 
 <p align="center"><img src="docs/assets/wall.svg" alt="" width="100%"></p>
 <p align="center">Made by <b>Guru DragonBlood</b> · <a href="https://zurvan.guru">zurvan.guru</a><br><i>Zurvan is the old Persian name for time without end.</i></p>

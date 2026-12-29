@@ -12,10 +12,11 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
       --target linux|windows   also from the other system
       --target web             a page: -o is the folder
   zurvan deploy [PATH] --to NAME   put it on a cPanel host (~/.zurvan/hosts.json)
-  zurvan add NAME              add a package: a name, an https address or a folder
+  zurvan add NAME              add a package: a name, github:owner/repo, an https address or a folder
       --allow Http,Db          what it may touch; it says itself what it asks for
   zurvan remove NAME, zurvan packages       take one out, or show all and what they may touch
   zurvan pack [PATH] -o FILE   make a package of this project for others
+  zurvan mcp                   the compiler as a tool server for coding agents (--allow-run: also run programs)
   zurvan fmt [PATH]            tidy the code (--check: only look)
   zurvan update                get the newest version (--check: only look)
   zurvan show [PATH] [FUNCTION] [-o FILE]   what the compiler makes of a function
@@ -70,6 +71,7 @@ fn main() {
             let to = flag("--to", true).unwrap_or_else(|| die("where to? `zurvan deploy --to NAME`".into())); let at = PathBuf::from(a.first().map_or(".", |s| s)); let p = load(&at.to_string_lossy()); if p.main.is_none() { die("there is no `fn main()`".into()) } let files = if at.is_dir() { Some(at.join("static")) } else { None };
             match zurvan::deploy::deploy(pack(p, "linux"), files.as_deref(), &to, &|m| println!("  {m}")) { Ok(m) => println!("{m}"), Err(e) => die(e) }
         }
+        "mcp" => zurvan::mcp::serve(flag("--allow-run", false).is_some()),
         "add" | "remove" | "packages" | "pack" => {
             use zurvan::project as pr; let allow: Vec<String> = flag("--allow", true).map_or(vec![], |v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()); let at = flag("--in", true).unwrap_or(".".into()); let at = Path::new(&at); let out = flag("-o", true); let name = a.first().cloned();
             let r = match (cmd.as_str(), name) { ("add", Some(n)) => pr::add(at, &n, &allow), ("remove", Some(n)) => pr::remove(at, &n), ("add" | "remove", None) => Err(format!("which package? `zurvan {cmd} ali/shop`")), ("pack", n) => pr::make(n.as_deref().map_or(at, Path::new), out.as_deref()), _ => pr::show(at) }; println!("{}", r.unwrap_or_else(|e| die(e)))

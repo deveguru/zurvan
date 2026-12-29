@@ -2,6 +2,7 @@
 name = "zurvan"
 version = "0.5.2"
 edition = "2024"
+license = "MIT OR Apache-2.0"
 authors = ["Guru DragonBlood"]
 description = "The Zurvan programming language"
 repository = "https://github.com/deveguru/zurvan"

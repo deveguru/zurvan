@@ -1,0 +1,24 @@
+{
+  "name": "Eitaa",
+  "about": "A bot of your own",
+  "calls": {
+    "me": {
+      "url": "https://eitaayar.ir/api/{key}/getMe",
+      "method": "GET",
+      "ok": "ok",
+      "good": [
+        "true"
+      ],
+      "error": "description"
+    },
+    "send": {
+      "url": "https://eitaayar.ir/api/{key}/sendMessage",
+      "body": "{\"chat_id\": \"{chat}\", \"text\": \"{text}\"}",
+      "ok": "ok",
+      "good": [
+        "true"
+      ],
+      "error": "description"
+    }
+  }
+}

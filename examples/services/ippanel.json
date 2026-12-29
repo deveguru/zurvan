@@ -1,0 +1,28 @@
+{
+  "name": "IPPanel",
+  "about": "SMS",
+  "calls": {
+    "text": {
+      "url": "https://api2.ippanel.com/api/v1/sms/send/webservice/single",
+      "body": "{\"recipient\": [\"{to}\"], \"sender\": \"{from}\", \"message\": \"{text}\"}",
+      "headers": {
+        "apikey": "{key}"
+      },
+      "ok": "status",
+      "good": [
+        "OK"
+      ]
+    },
+    "code": {
+      "url": "https://api2.ippanel.com/api/v1/sms/pattern/normal/send",
+      "body": "{\"code\": \"{pattern}\", \"sender\": \"{from}\", \"recipient\": \"{to}\", \"variable\": {\"code\": \"{code}\"}}",
+      "headers": {
+        "apikey": "{key}"
+      },
+      "ok": "status",
+      "good": [
+        "OK"
+      ]
+    }
+  }
+}

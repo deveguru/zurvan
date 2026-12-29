@@ -1,6 +1,10 @@
 # What is new
 
-## Next
+## 0.6.0 — 29 December 2026
+
+Four runtimes instead of one, services of a server with https, a control panel, whole sites from pieces, packages, and a long list of libraries.
+
+Programs built with an older version keep running. Build them again to get the smaller size.
 
 - **Packages.** `zurvan add ali/shop` brings code of other people; it is used as `Shop.price(...)`. Only what is `pub` can be seen, and a `closed struct` is made and opened only by its package. A package touches files, the network or a model only when the project allows it by name (`--allow Http`), and a new version that wants more is refused. The content has a fingerprint; one changed byte stops the build. `zurvan pack` makes a package.
 - **New in the library:** `Redis`, `Mail.send`, `Mcp` (a server for tools, and calling one), `Crawl`, `Gateway`, `Chart`, `Picture`, `Sym`, `Proto`, `Word`, `Metrics`, `Archive`, speech with `OpenAi.hear` and `OpenAi.speak`, and `Stream` for protocols of your own.

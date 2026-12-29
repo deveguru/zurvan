@@ -82,18 +82,18 @@ No LLVM, no linker, no C compiler on your computer. The optimizer puts functions
 
 | | |
 |---|---|
-| **Agents and AI** | tools, token budgets, workflows that survive a restart, answers from your documents with sources, MCP ⁿ, speech ⁿ, OpenAI and Anthropic formats, [Lemura](https://lemura.ir) by default |
-| **Web** | routes, forms, sessions, JWT, uploads, safe headers, SEO, live events and WebSockets ⁿ, mail ⁿ, payments with [any gateway](examples/gateways) ⁿ |
-| **Data** | SQLite, MySQL, Redis ⁿ, migrations, a job queue that loses nothing, CSV, JSON, YAML, TOML, XML, Excel, Word ⁿ, PowerPoint ⁿ, PDF ⁿ, Protobuf ⁿ, QR |
-| **Learning and science** | neural networks, forests, boosting, clusters, matrices, Fourier, equations, formulas ⁿ, statistics, charts ⁿ |
-| **Screen and space** | apps, 2D games, physics, path finding, noise, meshes, [three.js](https://threejs.org), pictures ⁿ |
-| **At the same time** | tens of thousands of light tasks ⁿ, channels, `select`, deadlines, supervision |
-| **Gathering** | a polite crawler for many sites at once ⁿ, and fetching thousands of pictures or files without a double ⁿ |
-| **Freedom** | the Internet Archive ⁿ, and every connection through Tor with one setting ⁿ |
+| **Agents and AI** | tools, token budgets, workflows that survive a restart, answers from your documents with sources, MCP, speech, OpenAI and Anthropic formats, [Lemura](https://lemura.ir) by default |
+| **Web** | routes, forms, sessions, JWT, uploads, safe headers, SEO, live events and WebSockets, mail, payments with [any gateway](examples/gateways) |
+| **Data** | SQLite, MySQL, Redis, migrations, a job queue that loses nothing, CSV, JSON, YAML, TOML, XML, Excel, Word, PowerPoint, PDF, Protobuf, QR |
+| **Learning and science** | neural networks, forests, boosting, clusters, matrices, Fourier, equations, formulas, statistics, charts |
+| **Screen and space** | apps, 2D games, physics, path finding, noise, meshes, [three.js](https://threejs.org), pictures |
+| **At the same time** | tens of thousands of light tasks, channels, `select`, deadlines, supervision |
+| **Gathering** | a polite crawler for many sites at once, and fetching thousands of pictures or files without a double |
+| **Freedom** | the Internet Archive, and every connection through Tor with one setting |
 
-ⁿ in the next version; it is on `main` already. [The full list](docs/libraries.md) of 120 well-known libraries also says what is only partly there and what is missing.
+[The full list](docs/libraries.md) of 120 well-known libraries also says what is only partly there and what is missing.
 
-**Packages** ⁿ have a name space of their own and only the powers you allow. A new version that suddenly wants the network does not build:
+**Packages** have a name space of their own and only the powers you allow. A new version that suddenly wants the network does not build:
 
 ```console
 $ zurvan add sara/nice-date
@@ -141,7 +141,7 @@ For a coding agent: *“Read https://raw.githubusercontent.com/deveguru/zurvan/m
 
 **Not there yet:** PostgreSQL, machine code for ARM (there the slower reference engine runs), an editor server, phones and Mac. [The roadmap](docs/ROADMAP.md) says what comes when. The goal behind it is **Zurvan OS**, for servers first and then for everyone, with this language as its base; a first image [already boots](os).
 
-A whole site: `zurvan new shop --with shop,blog,assistant`. On a Linux server: `zurvan service add shop`, then `zurvan service online shop example.com --agree` for its domain with https. Both are on `main` and come with the next version.
+A whole site: `zurvan new shop --with shop,blog,assistant`. On a Linux server: `zurvan service add shop`, then `zurvan service online shop example.com --agree` for its domain with https.
 
 **Open source** under [MIT or Apache 2.0](LICENSE.md), as you like. [CONTRIBUTING.md](CONTRIBUTING.md) shows where to begin, how the compiler is built and what a change needs. Security problems go [this way](SECURITY.md).
 

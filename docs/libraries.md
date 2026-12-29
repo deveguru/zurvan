@@ -45,7 +45,7 @@
 | cors / helmet | هدرهای امنیتی | `Response.share`، `Response.guard` | آماده |
 | express-rate-limit | محدودیت نرخ | `Limit` | آماده |
 | multer | بارگذاری فایل | `Request.sent`، `Upload` | آماده |
-| socket.io / ws | ارتباط زنده | `Response.socket`، `Response.events`، `Topic` (از نسخهٔ بعد) | بخشی |
+| socket.io / ws | ارتباط زنده | `Response.socket`، `Response.events`، `Topic` | بخشی |
 | feedparser | خوراک RSS | `Feed` | آماده |
 | sitemap | نقشهٔ سایت | `Sitemap` | آماده |
 | internetarchive / waybackpy | آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها | `Archive`، `OldPage` | آماده |

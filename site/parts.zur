@@ -2,7 +2,7 @@
 // of Persepolis, numbers in Old Persian cuneiform, wedges as marks, and faces cut with a single line.
 const REPO: str = "https://github.com/deveguru/zurvan"
 const VERSION: str = "14"
-const ZURVAN: str = "0.5.2"
+const ZURVAN: str = "0.6.0"
 
 /// The words of a page in its language.
 fn say(l: str, en: str, fa: str) -> str { if l == "fa" { fa } else { en } }

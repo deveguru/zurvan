@@ -6,6 +6,7 @@ pub mod ast; pub mod diag; pub mod host; pub mod ir; pub mod native; pub mod rt;
 #[cfg(target_arch = "wasm32")] pub mod web;
 // the compiler; it also runs in a page
 pub mod check; pub mod expand; pub mod fmt; pub mod front; pub mod lex; pub mod lower; pub mod opt; mod pairs; pub mod pack; pub mod parse; pub mod wasm;
+#[cfg(all(feature = "full", not(target_arch = "wasm32")))] pub mod webapi;
 // what needs a whole computer
 #[cfg(not(target_arch = "wasm32"))] pub mod cgi;
 #[cfg(not(target_arch = "wasm32"))] pub mod memory;

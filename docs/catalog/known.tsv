@@ -1,0 +1,546 @@
+# group	known as	what for	کار	in Zurvan	state (ready, part, plan)
+ai	openai	Models in the OpenAI format	کار با مدل‌ها در قالب OpenAI	`OpenAi`	ready
+ai	anthropic	The Anthropic format	قالب Anthropic	`Anthropic`	ready
+ai	Lemura SDK	Models, vectors and pictures by Lemura	مدل، بردار و عکس با لمورا	`OpenAi.lemura()`، `Anthropic.lemura()`، سرویس `Ai`	part
+ai	langchain	Agents and tools	زنجیرهٔ ابزار و ایجنت	`agent`، `tool` در خود زبان	ready
+ai	langgraph	Workflows that go on after a crash	گراف کار با ادامه بعد از قطعی	`Flow`	ready
+ai	llama-index	Answers from documents	پاسخ از روی سند	`Docs`، `Rag.ask`	ready
+ai	faiss / chroma	Search by meaning	جستجوی معنایی	`Rag.nearest` (در حافظه)	part
+ai	rank-bm25	Search by words	جستجوی کلمه‌ای	`Docs.search`	ready
+ai	tiktoken	Counting tokens	شمارش توکن	`Bpe`	part
+ai	sentence-transformers	Vectors with a local model	بردار با مدل محلی		plan
+ai	transformers	Running a local model	اجرای مدل محلی		plan
+ai	whisper	Speech to text	گفتار به متن	`OpenAi.hear` (از راه لمورا یا OpenAI)	part
+ai	gTTS / edge-tts	Text to speech	متن به گفتار	`OpenAi.speak` (از راه لمورا یا OpenAI)	part
+ai	mcp	Connecting tools by MCP	اتصال ابزارها با MCP	`Mcp`، `McpServer`	ready
+ai	pydantic	Checking data	بررسی داده	نوع‌های زبان و `Json.decode`	ready
+ai	instructor	Structured output of a model	خروجی ساخت‌یافته از مدل	`Json.schema` و `Json.decode`	ready
+web	express / fastapi	Server and routes	سرور و مسیر	`route`، `serve`	ready
+web	requests / axios	Web requests	درخواست وب	`Http`	ready
+web	beautifulsoup	Reading pages	استخراج از صفحه	`Html`، `Page.read`	part
+web	scrapy	Crawling sites	خزیدن یک یا چند سایت، و گرفتن انبوه فایل	`Crawl`، `Fetch`، `Page.pictures`	ready
+web	playwright	Driving a browser	کنترل مرورگر		plan
+web	duckduckgo-search	Web search	جستجوی وب	از راه لمورا	plan
+web	jinja2	Templates	قالب	`Template`، متن با `{}`	ready
+web	markdown	Markdown to a page	مارک‌داون به صفحه	`Markdown`	ready
+web	pyjwt	Signed tokens	توکن امضاشده	`Jwt`	ready
+web	passlib / bcrypt	Passwords	رمز عبور	`Password` (Argon2id)	ready
+web	express-session	Sessions	نشست	`Session`	ready
+web	cors / helmet	Safe headers	هدرهای امنیتی	`Response.share`، `Response.guard`	ready
+web	express-rate-limit	Rate limits	محدودیت نرخ	`Limit`	ready
+web	multer	Uploads	بارگذاری فایل	`Request.sent`، `Upload`	ready
+web	socket.io / ws	Live connections	ارتباط زنده	`Response.socket`، `Response.events`، `Topic`	part
+web	feedparser	RSS feeds	خوراک RSS	`Feed`	ready
+web	sitemap	Sitemap	نقشهٔ سایت	`Sitemap`	ready
+web	internetarchive / waybackpy	The Internet Archive and old copies of pages	آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها	`Archive`، `OldPage`	ready
+web	validator.js	Checking mail and addresses	بررسی ایمیل و نشانی	`Check`	ready
+web	nodemailer	Writing mail	ارسال ایمیل	`Mail.write`، `Mail.send`	ready
+web	payment gateways	Payments with any gateway	پرداخت با هر درگاه، از روی یک توصیف JSON	`Gateway`، `Webhook`	part
+web	requests-based SDKs	Any service from a description: SMS, shops, models, messengers	هر سرویس با آدرس، از روی توصیف: پیامک، ترب، باسلام، مدل‌ها، پیام‌رسان‌ها	`Connector`	ready
+web	PyGithub	Searching and reading projects on GitHub	جستجو و خواندن پروژه‌های GitHub	`GitHub`	part
+web	WebXR / A-Frame	Virtual and augmented reality, hands and controllers	واقعیت مجازی و افزوده، دست و کنترلر	`Three.run_xr`، `Xr`، `Hand`	ready
+web	web3.py / ethers	Ethereum and its relatives: keys, addresses, transactions, contracts	زنجیره‌های سازگار با اتریوم: کلید، آدرس، تراکنش، قرارداد	`Eth`، `Abi`، `Rpc`	part
+web	bitcoinlib / solana	Addresses and keys of Bitcoin and Solana, recovery words	آدرس و کلید بیت‌کوین و سولانا، واژه‌های بازیابی	`Bitcoin`، `Solana`، `Words`، `Key`	part
+web	react	User interface in the browser	رابط کاربری	`App`، `El` (در خود مرورگر، با WebAssembly)	part
+data	sqlite3	Database in a file	پایگاه دادهٔ فایلی	`Sql`	ready
+data	mysql	MySQL and MariaDB	MySQL و MariaDB	`Sql`	ready
+data	psycopg	PostgreSQL	PostgreSQL		plan
+data	redis	Redis	Redis	`Redis`	ready
+data	sqlalchemy	Typed queries	پرس‌وجوی نوع‌دار	`Sql.all` به struct	part
+data	alembic	Database migrations	مهاجرت پایگاه داده	`Migrate`	ready
+data	pandas	Tables	جدول	`Table`	part
+data	csv	CSV	CSV	`Csv`	ready
+data	json	JSON	JSON	`Json`	ready
+data	pyyaml	YAML	YAML	`Yaml` (بدون لنگر و برچسب)	part
+data	toml	TOML	TOML	`Toml`	ready
+data	lxml	XML	XML	`Xml`	part
+data	openpyxl	Excel	اکسل	`Xlsx`	part
+data	pypdf	PDF	ساختن PDF و خواندن متنش	`Pdf` (رمزدار و اسکن نه)	part
+data	python-docx	Word	Word	`Word`	part
+data	python-pptx	PowerPoint	پاورپوینت	`Slides`	part
+data	protobuf	Protobuf	Protobuf	`Proto` (بدون فایل طرح)	part
+num	numpy	Matrices and vectors	ماتریس و بردار	`Matrix` (وارون، دترمینان، بردار ویژه)، `Vector`	part
+num	scipy	Equations and optimisation	حل معادله و بهینه‌سازی	`Solve`، `Fft`، `Curve`، `Poly`، `Dist`، `Hypothesis`	part
+num	statistics	Statistics	آمار	`Stats`	ready
+num	scikit-learn	Machine learning	یادگیری ماشین	`Net`، `Forest`، `Tree`، `Boost`، `Linear`، `Logistic`، `Knn`، `KMeans`، `Bayes`، `Pca`، `Judge`	ready
+num	sympy	Symbolic algebra	جبر نمادین	`Sym` (ساده کردن، مشتق، محاسبه)	part
+num	decimal	Exact numbers for money	عدد دقیق پول	`Decimal`	ready
+num	networkx	Graphs	گراف	`Graph`	part
+num	heapq	Priority queue	صف اولویت	`Heap`	ready
+num	collections	Queues and sets	صف و مجموعه	`Queue`، `Set`	ready
+num	random	Random numbers, also repeatable	عدد تصادفی	`Random`، `Rng` (قابل تکرار)	ready
+num	geopy	Distances on the earth	فاصله روی زمین	`Geo`	ready
+num	matplotlib	Charts	نمودار	`Chart` (SVG)	part
+num	chart.js	Charts in a page	نمودار وب	`Chart` (SVG)	part
+game	three.js	3D scenes in the browser	صحنهٔ سه‌بعدی در مرورگر	`Three`، `Scene3`، `Thing3` (خود three.js کنار صفحه لازم است)	part
+game	pygame / phaser	2D games	بازی دوبعدی	`Stage`، `Draw`، `Input`	part
+game	box2d / pymunk	Collisions and motion	برخورد و حرکت	`World`، `Body` (بدون چرخش)	part
+game	glm	Vectors and rotations	بردار و چرخش	`Vec2`، `Vec3`، `Turn`	ready
+game	pathfinding	Shortest way	کوتاه‌ترین راه	`Grid.path`	ready
+game	noise	Random land and textures	زمین و بافت تصادفی	`Noise`	ready
+game	gsap (easing)	The feel of motion	حس حرکت	`Ease`	part
+game	trimesh	Surfaces, volume, OBJ and STL	سطح، حجم، OBJ و STL	`Mesh`	part
+game	WTForms	Forms	فرم و بررسی آن	`Form`، `Field`، `Csrf`	ready
+game	next-seo	Tags for search engines	برچسب‌های موتور جستجو	`Seo`	ready
+game	workbox	Apps that install and work offline	برنامهٔ قابل نصب و بدون شبکه	`Pwa`	part
+game	styled-components	Making CSS	ساخت CSS	`Css`	part
+media	ffmpeg-python	Video and sound	ویدیو و صدا	`Media`	part
+media	pillow	Pictures	تصویر	`Picture`، `Media.resize`	part
+media	opencv	Computer vision	بینایی	`Picture.edges`، `Picture.blur`	part
+media	wave	Sound files	فایل صدا	`Wav`	ready
+media	qrcode	QR codes	QR	`Qr` (نسخهٔ ۱ تا ۱۰)	ready
+text	regex	Patterns	الگو	`Regex`	ready
+text	thefuzz	Likeness of texts	شباهت متن	`Text.likeness`	ready
+text	difflib	Difference of two texts	تفاوت دو متن	`Text.diff`	ready
+text	python-slugify	Readable addresses	نشانی خوانا	`Text.slug`	ready
+text	hazm	Persian text	فارسی	`Persian.normalize`	part
+text	num2words	Numbers in Persian words	عدد به حروف	`Persian.words`	ready
+text	babel / i18n	Many languages	چندزبانگی	`Lang`	ready
+time	dateutil	Dates	تاریخ	`Date`، `DateTime`	ready
+time	jdatetime	Persian calendar	تاریخ شمسی	`Jalali`	ready
+time	croniter	Schedules	زمان‌بندی	`Cron`	ready
+time	celery	Background jobs	صف کار پس‌زمینه	`Jobs`	ready
+sys	asyncio	Tasks at the same time	کارهای هم‌زمان	`spawn`، `race`، `Channel`	ready
+sys	multiprocessing	Many cores	چند هسته	`par_map`	ready
+sys	subprocess	Running programs	اجرای برنامه	`Process`	ready
+sys	pathlib	Files	فایل	`Fs`	ready
+sys	argparse	Command line	خط فرمان	`Args`	ready
+sys	python-dotenv	Settings	تنظیمات	`Settings`	ready
+sys	logging / winston	Logs	گزارش	`Log`	ready
+sys	tenacity	Trying again	تلاش دوباره	`Retry`	ready
+sys	cachetools	Cache	کش	`Cache`	ready
+sys	uuid	Identifiers	شناسه	`Uuid`	ready
+sys	hashlib	Hashes	درهم‌سازی	`Hash`	ready
+sys	cryptography	Encryption	رمزنگاری دوطرفه	`Secret` (AES-256-GCM)	part
+sys	gzip	Packing	فشرده‌سازی	`Bytes.gzip`	ready
+sys	zipfile	Zip files	فایل zip	`Zip`	ready
+sys	semver	Versions	نسخه	`Version`	ready
+sys	pytest	Tests	آزمون	`test` در زبان	ready
+sys	hypothesis	Tests by rules	آزمون قاعده‌محور	`test` با ورودی	ready
+sys	paramiko	SSH	SSH		plan
+sys	prometheus	Metrics	سنجه	`Metrics`	ready
+data-ai	tokenizers	Fast tokenizers of Hugging Face	توکنایزرهای Hugging Face	`Bpe`	ready
+data-ai	sentencepiece	Unigram and BPE tokens of many models	توکن Unigram و BPE		plan
+data-ai	datasketch	MinHash for near copies	MinHash برای متن تکراری	`MinHash`	ready
+data-ai	text-dedup	Removing copies from training data	حذف تکراری از داده	`MinHash.keep`, `Corpus.key`	ready
+data-ai	datatrove	Pipelines for large text data	خط پردازش دادهٔ متنی بزرگ	`Corpus`	part
+data-ai	ftfy	Repairing broken text	تعمیر متن خراب	`Corpus.clean`	part
+data-ai	langdetect / fasttext-lid	Which language a text is in	تشخیص زبان	`Corpus.language`	part
+data-ai	presidio	Finding and hiding personal data	پنهان کردن اطلاعات شخصی	`Corpus.private`	part
+data-ai	trafilatura	The main text of a page	متن اصلی صفحه	`Html.to_text`, `Page.read`	part
+data-ai	justext	Taking away the frame of a page	حذف قاب صفحه	`Corpus.clean`	part
+data-ai	warcio	Reading WARC files of Common Crawl	خواندن WARC		plan
+data-ai	cc_net	Cleaning Common Crawl	پاک‌سازی Common Crawl	`Corpus.quality`	part
+data-ai	datasets (HF)	Data sets in shards	مجموعه‌داده تکه‌تکه	`Corpus.shards`, `Corpus.read_lines`	part
+data-ai	jsonlines	JSON, one row per line	JSONL	`Corpus.lines`, `Corpus.read_lines`	ready
+data-ai	pyarrow / parquet	Columns on disk	Parquet و ستون‌ها		plan
+data-ai	safetensors	Weights of a model	وزن‌های مدل		plan
+data-ai	webdataset	Data for training in tar files	داده در فایل tar		plan
+data-ai	label-studio	Labelling data by people	برچسب‌گذاری دستی		plan
+data-ai	snorkel	Labels from rules	برچسب با قاعده		plan
+data-ai	cleanlab	Finding wrong labels	یافتن برچسب غلط		plan
+data-ai	nltk	Classic language tools	ابزارهای کلاسیک زبان	`Text`, `Persian`	part
+data-ai	spacy	Pipelines for language	پردازش زبان		plan
+data-ai	stanza	Language analysis by models	تحلیل زبان با مدل		plan
+data-ai	parsivar / dadmatools	Persian language tools	ابزار زبان فارسی	`Persian`, `Corpus.persian`	part
+data-ai	gensim	Topics and word vectors	موضوع و بردار واژه		plan
+data-ai	rapidfuzz	Fast likeness of texts	شباهت سریع متن	`Text.likeness`	part
+data-ai	unidecode	Letters of any script in Latin	آوانویسی لاتین		plan
+data-ai	emoji	Finding and naming emoji	ایموجی		plan
+data-ai	textstat	How easy a text is to read	سنجش خوانایی		plan
+ai	pytorch	Tensors and training	تنسور و آموزش	`Net`	part
+ai	tensorflow / keras	Tensors and layers	تنسور و لایه	`Net`	part
+ai	jax	Arrays that differentiate themselves	آرایه با مشتق خودکار		plan
+ai	onnxruntime	Running exported models	اجرای مدل ONNX		plan
+ai	llama.cpp / ggml	Language models on the CPU	مدل زبانی روی پردازنده		plan
+ai	vllm	Serving language models	سرو مدل زبانی	`Ai` (از راه لمورا)	part
+ai	ollama	Local models by name	مدل محلی	`OpenAi` (any address)	part
+ai	cuda / cupy	Programs on NVIDIA cards	برنامه روی کارت NVIDIA		plan
+ai	triton	Kernels for the graphics card	کرنل کارت گرافیک		plan
+ai	peft / lora	Small changes to big models	تنظیم سبک مدل		plan
+ai	trl	Training with rewards	آموزش با پاداش		plan
+ai	accelerate / deepspeed	Training on many cards	آموزش روی چند کارت		plan
+ai	bitsandbytes	Fewer bits for weights	کم‌بیت کردن وزن‌ها		plan
+ai	optuna	Searching for settings	جستجوی تنظیمات		plan
+ai	mlflow / wandb	Keeping track of training	ثبت آزمایش آموزش	`Training`	part
+ai	autogen / crewai	Many agents together	چند ایجنت با هم	`agent`, `Flow`	part
+ai	dspy	Programs that tune their prompts	برنامه با پرامپت تنظیم‌شونده		plan
+ai	guidance / outlines	Output in a fixed shape	خروجی با شکل ثابت	`Json.schema`	part
+ai	haystack	Search and answers over documents	جستجو و پاسخ روی سند	`Docs`, `Rag`	part
+ai	qdrant / weaviate / milvus	Vector databases	پایگاه داده برداری	`Rag.nearest`	part
+ai	pgvector	Vectors in PostgreSQL	بردار در PostgreSQL		plan
+ai	hnswlib / annoy	Nearest vectors, fast	نزدیک‌ترین بردار سریع		plan
+ai	ultralytics (YOLO)	Finding things in pictures	تشخیص شیء در تصویر		plan
+ai	mediapipe	Faces, hands and bodies	چهره، دست و بدن		plan
+ai	diffusers	Making pictures with models	ساخت تصویر با مدل	`OpenAi.image`	part
+ai	coqui-tts / piper	Speech from text, locally	گفتار از متن محلی	`OpenAi.speak`	part
+ai	faster-whisper	Speech to text, locally	گفتار به متن محلی	`OpenAi.hear`	part
+ai	gymnasium	Worlds for learning by reward	محیط یادگیری تقویتی		plan
+ai	stable-baselines3	Learning by reward	یادگیری تقویتی		plan
+ai	shap / lime	Why a model decided so	توضیح تصمیم مدل		plan
+ai	xgboost / lightgbm	Boosted trees	درخت تقویتی	`Boost`	part
+ai	prophet	Forecasting time series	پیش‌بینی سری زمانی	`Series`	part
+ai	evaluate / ragas	Judging model answers	سنجش پاسخ مدل	`Judge`	part
+ai	promptfoo	Tests for prompts	آزمون پرامپت	`ZURVAN_REPLAY`	part
+ai	guardrails	Rules for model answers	قاعده برای پاسخ مدل		plan
+ai	litellm	One way to many model providers	یک راه برای همهٔ مدل‌ها	`Ai`	ready
+ai	google-genai	Gemini models	مدل‌های Gemini	`OpenAi.lemura()`	part
+ai	mistralai / cohere	Other model providers	سرویس‌های مدل دیگر	`OpenAi` (any address)	part
+ai	llamaparse / unstructured	Documents for models	آماده‌سازی سند برای مدل	`Pdf`, `Docs`	part
+ai	webllm / transformers.js	Models in the browser	مدل داخل مرورگر	`Web.ML`, `Js.load`	part
+web	django	A whole web framework	چارچوب کامل وب	`zurvan new --with`	part
+web	flask	A small web framework	چارچوب سبک وب	`route`	ready
+web	fastify / koa / hono	Servers and routes in JavaScript	سرور و مسیر	`route`, `serve`	ready
+web	nestjs	Servers with modules	سرور ماژولار	`route`, `service`	part
+web	laravel	The PHP framework	چارچوب PHP	`zurvan new --with`	part
+web	wordpress	Sites with posts and pages	سایت با نوشته و برگه	piece `blog`	part
+web	woocommerce	A shop in a site	فروشگاه در سایت	piece `shop`	part
+web	next.js	Pages from the server and the browser	صفحه از سرور و مرورگر	`Site`, `App.run`	part
+web	vue	User interface in the browser	رابط کاربری مرورگر	`App.run`	part
+web	svelte	Compiled user interface	رابط کاربری کامپایل‌شده	`App.run`	part
+web	angular	Large browser apps	برنامهٔ بزرگ مرورگر	`App.run`	part
+web	htmx	Pages that change parts of themselves	تغییر بخشی از صفحه		plan
+web	alpine.js	Small behaviour in pages	رفتار ساده در صفحه	`App.run`	part
+web	jquery	Working with the page	کار با صفحه	`Web.document()`	ready
+web	tailwindcss	Styles from class names	استایل با کلاس	`Css`	part
+web	bootstrap	Ready parts for pages	اجزای آمادهٔ صفحه		plan
+web	graphql	Asking exactly for what is needed	پرس‌وجوی GraphQL		plan
+web	grpc	Calls between services	فراخوانی بین سرویس‌ها	`Proto`	part
+web	trpc	Typed calls from browser to server	فراخوانی تایپ‌شده	`Json.schema`	part
+web	openapi / swagger	Descriptions of APIs	توضیح API	`Connector`	part
+web	oauthlib / passport	Signing in with other sites	ورود با سایت‌های دیگر		plan
+web	webauthn / passkeys	Signing in without a password	ورود بدون رمز	`Web.PublicKeyCredential`	part
+web	stripe	Card payments	پرداخت کارتی	`Gateway`	part
+web	zarinpal / idpay	Iranian payment gateways	درگاه‌های ایرانی	`Gateway`	ready
+web	kavenegar / melipayamak	Iranian SMS	پیامک ایرانی	`Connector`	ready
+web	twilio	SMS and calls	پیامک و تماس	`Connector`	part
+web	telegram bot api	Telegram bots	ربات تلگرام	`Connector`	ready
+web	bale / eitaa bots	Iranian messengers	پیام‌رسان‌های ایرانی	`Connector`	part
+web	discord.js / slack-bolt	Bots for chat rooms	ربات گفتگو	`Connector`	part
+web	puppeteer / selenium	Driving a browser	کنترل مرورگر	`Browser`	part
+web	cheerio	Reading HTML on the server	خواندن HTML	`Html`	ready
+web	httpx / got / ky	Web requests	درخواست وب	`Http`	ready
+web	aiohttp	Many requests at once	درخواست هم‌زمان	`par_map`, `spawn`	ready
+web	websockets	Live connections	اتصال زنده	`Response.socket`	ready
+web	server-sent events	Answers that go on	رویداد از سرور	`Response.events`	ready
+web	webrtc (simple-peer)	Calls between browsers	تماس بین مرورگرها	`Web.RTCPeerConnection`	part
+web	peerjs	Easy peer connections	اتصال نقطه‌به‌نقطه	`Web.RTCPeerConnection`	part
+web	webgpu	The graphics card from the page	کارت گرافیک از صفحه	`Web.GPU`	part
+web	webcodecs	Video and sound frames in the page	رمزگذاری صدا و تصویر در صفحه	`Web.VideoEncoder`	part
+web	web audio	Sound in the page	صدا در صفحه	`Web.AudioContext`, `Browser.tone`	part
+web	indexeddb (dexie)	A database in the browser	پایگاه داده مرورگر	`Web.IDBFactory`, `Browser.keep`	part
+web	service worker	Pages that work offline	صفحهٔ آفلاین	`Pwa`	ready
+web	web push	Messages to the browser	اعلان مرورگر	`Web.PushManager`	part
+web	web bluetooth / usb / serial	Devices from the page	دستگاه‌ها از صفحه	`Web.Bluetooth`, `Web.USB`	part
+web	web speech	Speech in the browser	گفتار در مرورگر	`Web.SpeechRecognition`	part
+web	webtransport	Fast streams to the server	جریان سریع به سرور	`Web.WebTransport`	part
+web	web animations	Motion in the page	حرکت در صفحه	`Web.Animation`, `Ease`	part
+web	intl / formatjs	Numbers and dates for each language	قالب عدد و تاریخ	`Web.Intl`, `Persian`	part
+web	nginx / caddy	The door of a server, with https	درگاه سرور و https	`zurvan service online`	ready
+web	certbot / acme	Certificates for https	گواهی https	`zurvan service online`	ready
+web	pm2 / supervisord	Keeping programs running	نگه‌داشتن برنامه	`zurvan service add`	ready
+web	cpanel api	Shared hosting without a terminal	هاست اشتراکی	`zurvan deploy`	ready
+web	matomo / plausible	Counting visits	آمار بازدید		plan
+web	sentry	Collecting errors	جمع‌آوری خطا	`Log`	part
+web	meilisearch / elasticsearch	Search engines for sites	موتور جستجوی سایت	`Docs.search`	part
+web	i18next	Many languages in a page	چندزبانه	`Lang`	ready
+web	dompurify / bleach	Safe HTML from visitors	HTML امن	`El`	ready
+web	csurf	Forms only from the own site	محافظت فرم	`Csrf`	ready
+web	nodemailer smtp	Sending mail	ارسال ایمیل	`MailServer`	ready
+data	polars	Fast tables	جدول سریع	`Table`	part
+data	duckdb	Questions over files	پرس‌وجو روی فایل		plan
+data	mongodb / mongoose	A database of documents	پایگاه داده سندی		plan
+data	elasticsearch-py	Search clusters	خوشهٔ جستجو		plan
+data	clickhouse	Analysis of many rows	تحلیل ردیف‌های زیاد		plan
+data	cassandra / scylla	Wide databases	پایگاه داده گسترده		plan
+data	neo4j	A database of graphs	پایگاه داده گراف	`Graph`	part
+data	prisma / drizzle	Typed database access	دسترسی تایپ‌شده به پایگاه داده	`Sql.all` with types	ready
+data	knex	Building SQL	ساختن SQL	`Sql`	part
+data	peewee / typeorm	Rows as objects	ردیف به شیء	`Sql.all`	ready
+data	kafka	Streams of events	جریان رویداد		plan
+data	rabbitmq / amqp	Message queues	صف پیام		plan
+data	nats	Light messages between services	پیام سبک بین سرویس‌ها		plan
+data	bullmq / rq	Jobs in Redis	کار در Redis	`Jobs`, `Redis`	part
+data	airflow / prefect	Work on a schedule, in steps	کار زمان‌بندی‌شده	`Flow`, `zurvan service plan`	part
+data	dbt	Transforming tables in steps	تبدیل جدول‌ها	`Migrate`	part
+data	great-expectations	Rules for data	قاعده برای داده	`Check`, `Form`	part
+data	faker	Made-up data for tests	دادهٔ ساختگی	`Rng`	part
+data	msgpack	Small binary data	دادهٔ باینری فشرده		plan
+data	cbor	Binary data for devices	CBOR		plan
+data	avro	Rows with a schema	Avro		plan
+data	hdf5 / h5py	Large arrays in a file	آرایهٔ بزرگ در فایل		plan
+data	netcdf	Weather and science data	داده علمی		plan
+data	geojson / shapely	Shapes on maps	شکل روی نقشه	`Geo`	part
+data	gdal / rasterio	Pictures of the earth	تصویر ماهواره‌ای		plan
+data	osmnx	Streets from OpenStreetMap	خیابان‌های OSM		plan
+data	leaflet / maplibre	Maps in a page	نقشه در صفحه	`Js.load`	part
+data	d3.js	Drawing data in a page	نمایش داده در صفحه	`Chart`, `Js.load`	part
+data	plotly / echarts	Charts you can move in	نمودار تعاملی	`Chart`	part
+data	seaborn / altair	Statistical charts	نمودار آماری	`Chart`	part
+data	ics / icalendar	Calendar files	فایل تقویم		plan
+data	vcard	Contact cards	کارت تماس		plan
+data	epub	Electronic books	کتاب الکترونیکی		plan
+data	ods / odf	Office files that are open	فایل‌های اداری باز		plan
+data	markdown-it / remark	Markdown with extensions	Markdown پیشرفته	`Markdown`	part
+data	ini / configparser	INI settings	تنظیمات INI	`Settings`	part
+data	xpath / css selectors	Finding parts of documents	یافتن بخش سند	`Html`, `Xml`	part
+data	jsonpath / jq	Finding parts of JSON	پرس‌وجو در JSON	`Data.at`	part
+data	json-schema	Rules for JSON	اعتبارسنجی JSON	`Json.schema`	ready
+data	base64 / hex	Bytes as text	بایت به متن	`Bytes`	ready
+num	pandas-ta / ta-lib	Signals of markets	شاخص‌های بازار		plan
+num	quantlib	Money mathematics	ریاضی مالی	`Decimal`	part
+num	statsmodels	Statistical models	مدل آماری	`Linear`, `Hypothesis`	part
+num	pymc / stan	Bayesian models	مدل بیزی	`Bayes`	part
+num	cvxpy / pulp	Optimisation with limits	بهینه‌سازی با قید	`Solve`	part
+num	ortools	Planning and routes	برنامه‌ریزی و مسیر	`Graph`	part
+num	numba	Fast loops	حلقهٔ سریع	`zurvan build`	ready
+num	mpmath	Numbers with many digits	عدد با دقت بالا	`Big`	part
+num	fractions	Exact fractions	کسر دقیق		plan
+num	units / pint	Numbers with units	عدد با یکا		plan
+num	astropy	Astronomy	نجوم	`Science`	part
+num	biopython	Biology sequences	توالی زیستی		plan
+num	rdkit	Chemistry	شیمی		plan
+num	opencv-contrib	More computer vision	بینایی ماشین پیشرفته		plan
+num	scikit-image	Picture analysis	تحلیل تصویر	`Image`	part
+num	librosa	Sound analysis	تحلیل صدا	`Fft`, `Wav`	part
+num	sympy.physics	Physics with symbols	فیزیک نمادین	`Sym`	part
+num	simpy	Simulation of events	شبیه‌سازی رویداد		plan
+num	mesa	Simulation of agents	شبیه‌سازی عامل		plan
+num	qiskit	Quantum programs	برنامهٔ کوانتومی		plan
+game	godot	A whole game engine	موتور کامل بازی		plan
+game	bevy	A game engine of entities	موتور بازی ECS	`World`	part
+game	babylon.js	3D scenes in the browser	صحنهٔ سه‌بعدی	`Js.load`	part
+game	pixi.js	Fast 2D in the browser	دوبعدی سریع	`Stage`	part
+game	matter.js / planck	2D physics	فیزیک دوبعدی	`World`	part
+game	rapier / cannon	3D physics	فیزیک سه‌بعدی		plan
+game	howler.js	Sound for games	صدای بازی	`Thing3` sound, `Browser.tone`	part
+game	tiled	Maps of tiles	نقشهٔ کاشی	`Grid`	part
+game	aseprite	Pixel pictures	تصویر پیکسلی	`Image`	part
+game	gltf-transform	Changing 3D models	ویرایش مدل سه‌بعدی	`Mesh`	part
+game	aframe	Worlds in glasses, with HTML	واقعیت مجازی با HTML	`Three.run_xr`	part
+game	colyseus	Games with many players	بازی چندنفره	`Response.socket`, `Topic`	part
+game	yuka	Behaviour of game characters	رفتار شخصیت بازی	`Graph`	part
+game	ink / yarn	Stories with choices	داستان با انتخاب		plan
+game	lottie	Animations from designers	انیمیشن طراحان	`Js.load`	part
+media	sharp / imagemagick	Resizing and changing pictures	تغییر اندازهٔ تصویر	`Image`	part
+media	vips	Large pictures fast	تصویر بزرگ سریع		plan
+media	exif	What a photo says about itself	اطلاعات عکس		plan
+media	svgo	Smaller SVG files	کوچک‌کردن SVG		plan
+media	potrace	Pictures to lines	تبدیل تصویر به خط		plan
+media	tesseract	Reading text in pictures	خواندن متن تصویر	`OpenAi.see`	part
+media	pdfjs	Showing PDF in a page	نمایش PDF	`Js.load`	part
+media	reportlab / pdfkit	Making PDF	ساخت PDF	`Pdf`	ready
+media	weasyprint	PDF from HTML	PDF از HTML	`Pdf`	part
+media	moviepy	Editing video	ویرایش ویدیو	`Media`	part
+media	hls.js / dash	Streaming video	پخش ویدیوی جریانی	`Js.load`	part
+media	mediasoup / livekit	Video calls for many	تماس تصویری گروهی	`Web.RTCPeerConnection`	part
+media	pydub	Cutting sound	برش صدا	`Wav`, `Media`	part
+media	music21	Music notes	نت موسیقی		plan
+media	tone.js	Music in the browser	موسیقی در مرورگر	`Web.AudioContext`	part
+media	obs websocket	Recording and streaming	ضبط و پخش زنده		plan
+media	screen capture	Recording the screen	ضبط صفحه	`Web.MediaDevices`	part
+media	barcode (zxing)	Reading codes	خواندن بارکد		plan
+media	blurhash	A small blur for a picture	پیش‌نمایش محو		plan
+media	fonttools	Working with fonts	کار با فونت	`FontFile`	part
+text	pygments / prism	Colours for code	رنگ کد		plan
+text	tree-sitter	Trees of code	درخت کد		plan
+text	prettier / black	Tidy code	مرتب‌سازی کد	`zurvan fmt`	ready
+text	spellchecker	Spelling	غلط‌یابی		plan
+text	mustache / handlebars	Templates without logic	قالب بی‌منطق	`Template`	ready
+text	nunjucks / ejs	Templates with logic	قالب با منطق	`El`	part
+text	pinyin / romanize	Writing in Latin letters	نوشتن با حروف لاتین		plan
+text	lunr / fuse.js	Search in a page	جستجو در صفحه	`Text.closest`	part
+text	word2number	Words to numbers	واژه به عدد		plan
+text	inflect / pluralize	Plural forms	جمع واژه		plan
+text	humanize	Numbers and times for people	نمایش انسانی عدد	`Math.grouped`	part
+text	ansi colors (chalk)	Colours in the terminal	رنگ در ترمینال		plan
+text	rich / ink	Tables and bars in the terminal	جدول در ترمینال	`Table`	part
+text	readline / prompt	Asking in the terminal	پرسش در ترمینال	`Console.read_line`	ready
+text	jsdiff	Changes of two texts	تفاوت دو متن	`Text.diff`	ready
+time	luxon / dayjs	Dates and times zones	تاریخ و منطقهٔ زمانی	`DateTime`	part
+time	pytz / zoneinfo	Time zones	منطقهٔ زمانی		plan
+time	hijri / umalqura	The Islamic calendar	تقویم قمری		plan
+time	holidays	Holidays of countries	تعطیلات		plan
+time	schedule / node-cron	Work at its time	کار زمان‌بندی‌شده	`Cron`, `zurvan service plan`	ready
+time	ratelimit	Limits per time	محدودیت زمانی	`Limit`	ready
+time	trio / anyio	Tasks together	کار هم‌زمان	`spawn`, `Channel`	ready
+time	rxjs	Streams of values	جریان مقدار	`Channel`	part
+sys	docker sdk	Containers	کانتینر		plan
+sys	kubernetes client	Clusters of containers	خوشهٔ کانتینر		plan
+sys	ansible	Setting up many servers	راه‌اندازی چند سرور	`zurvan panel`	part
+sys	fabric	Commands on servers	فرمان روی سرور	`Process`, `paramiko` above	part
+sys	psutil	What the computer is doing	وضعیت سیستم	`Metrics`	part
+sys	watchdog / chokidar	Watching files	پایش فایل		plan
+sys	rsync	Copying only what changed	همگام‌سازی فایل		plan
+sys	restic / borg	Backups	پشتیبان‌گیری	`zurvan service backup`	part
+sys	wireguard	Private networks	شبکهٔ خصوصی		plan
+sys	dnspython	Asking name servers	پرس‌وجوی DNS	`Net`	part
+sys	scapy	Network packets	بستهٔ شبکه		plan
+sys	ftp / sftp	Moving files to servers	انتقال فایل		plan
+sys	imap / pop3	Reading mail	خواندن ایمیل		plan
+sys	mqtt	Messages for devices	پیام دستگاه‌ها		plan
+sys	modbus / opc-ua	Machines in factories	ماشین‌های صنعتی		plan
+sys	gpio / serial	Pins and cables	پایه‌ها و کابل	`Web.Serial`	part
+sys	keyring	Keeping secrets	نگهداری رمز	`Settings`	part
+sys	nacl / libsodium	Modern encryption	رمزنگاری نوین	`EdKey`	part
+sys	jose / jwcrypto	Signed and encrypted tokens	توکن امضا و رمزشده	`Jwt`	part
+sys	argon2	Password hashes	هش رمز	`Password`	ready
+sys	totp (pyotp)	Codes of authenticator apps	کد دومرحله‌ای	`Totp`	ready
+sys	casbin	Who may do what	سطح دسترسی		plan
+sys	clamav	Looking for viruses in files	ویروس‌یابی		plan
+sys	zstd / brotli	Better packing	فشرده‌سازی پیشرفته		plan
+sys	tar	Tar files	فایل tar		plan
+sys	7z / rar	Other archives	آرشیوهای دیگر		plan
+sys	opentelemetry	Traces of requests	ردگیری درخواست		plan
+sys	grafana / loki	Logs and dashboards	لاگ و داشبورد	`Log`, `Metrics`	part
+sys	fuzzing (atheris)	Tests with random input	آزمون با ورودی تصادفی	`test` with parameters	ready
+sys	coverage	How much the tests touch	پوشش آزمون		plan
+sys	benchmark (criterion)	Measuring speed	سنجش سرعت	`zurvan bench`	part
+sys	mock / sinon	Made-up services in tests	سرویس ساختگی در آزمون	`provide`	ready
+sys	vcrpy / nock	Recorded web talk in tests	ضبط درخواست در آزمون	`ZURVAN_RECORD`	ready
+sys	language server	Help in the editor	کمک در ویرایشگر		plan
+sys	debugger	Stopping and looking inside	اشکال‌زدایی		plan
+engine	blender	Modelling, rendering and turning 3D files into others, without a screen	مدل‌سازی، رندر و تبدیل فایل سه‌بعدی بدون صفحه		plan
+engine	ffmpeg	Every video and sound format	همهٔ قالب‌های صدا و تصویر	`Media`	part
+engine	sqlite	The database in one file, built in	پایگاه داده یک‌فایلی	`Sql`	ready
+engine	webkit / chromium (headless)	Pages drawn without a screen	رندر صفحه بدون نمایشگر	`Browser`	part
+engine	libreoffice (headless)	Office files to PDF and back	تبدیل فایل‌های اداری		plan
+engine	inkscape	Vector drawings	طراحی برداری		plan
+engine	gimp	Painting and photos	ویرایش عکس		plan
+engine	openscad / freecad	Solid parts for printing	قطعهٔ سه‌بعدی برای چاپ		plan
+engine	godot engine	Games built and exported	ساخت و خروجی بازی		plan
+engine	tesseract engine	Reading text in pictures, locally	خواندن متن تصویر محلی		plan
+engine	whisper.cpp	Speech to text on the computer	گفتار به متن روی رایانه		plan
+engine	llama.cpp engine	Language models on the computer	مدل زبانی روی رایانه		plan
+engine	stable diffusion (comfyui)	Pictures from models on the computer	تصویر با مدل روی رایانه		plan
+engine	pandoc	Documents from one format to another	تبدیل قالب سند		plan
+engine	graphviz	Drawing graphs	رسم گراف	`Graph`	part
+engine	mermaid	Diagrams from text	نمودار از متن	`Js.load`	part
+engine	katex / mathjax	Formulas in pages	فرمول در صفحه	`Js.load`	part
+engine	monaco / codemirror	A code editor in the page	ویرایشگر کد در صفحه	`Js.load`	part
+engine	pdf.js engine	PDF drawn in the page	نمایش PDF	`Js.load`	part
+engine	tor	Private connections	اتصال ناشناس		plan
+engine	ipfs	Files spread over many computers	فایل توزیع‌شده		plan
+engine	wasmtime	WebAssembly outside the browser	WebAssembly بیرون مرورگر		plan
+engine	qemu	Whole computers in a program	شبیه‌سازی رایانه		plan
+engine	opencv engine	Vision from its own source	بینایی ماشین از سورس		plan
+office	docx (python-docx)	Word files	فایل Word	`Doc`	part
+office	xlsx formulas	Formulas in sheets	فرمول در اکسل	`Xlsx`	part
+office	charts in sheets	Charts in Excel files	نمودار در اکسل		plan
+office	mail merge	One letter for many people	نامهٔ گروهی	`Template`, `Mail`	part
+office	invoice	Invoices with tax	فاکتور	`Pdf`, `Decimal`	part
+office	signature (pdf)	Signed PDF	امضای PDF		plan
+office	calendar (caldav)	Shared calendars	تقویم مشترک		plan
+office	contacts (carddav)	Shared contacts	مخاطبان مشترک		plan
+office	drive (webdav)	Files on a server	فایل روی سرور		plan
+office	google workspace	Docs, Sheets and Drive	سرویس‌های گوگل	`Connector`	part
+chain	bitcoinjs	Bitcoin keys and transactions	کلید و تراکنش بیت‌کوین	`Bitcoin`	part
+chain	solana web3.js	Solana	سولانا	`Solana`	part
+chain	tronweb	Tron and its tokens	ترون و توکن‌ها		plan
+chain	ton sdk	TON	TON		plan
+chain	hardhat / foundry	Testing contracts	آزمون قرارداد		plan
+chain	solc	Compiling Solidity	کامپایل Solidity		plan
+chain	walletconnect	Wallets from a page	اتصال کیف پول	`Js.load`	part
+chain	ipfs-http-client	Files of NFTs	فایل NFT		plan
+chain	merkle trees	Proof that a value is in a list	درخت مرکل	`Hash`	part
+chain	bip39 / bip32	Recovery words and keys	کلمات بازیابی و کلید	`Bitcoin`	ready
+ai	keras-nlp / keras-cv	Ready models for text and pictures	مدل‌های آماده متن و تصویر		plan
+ai	timm	Picture models	مدل‌های تصویر		plan
+ai	open_clip	Pictures and text in one space	تصویر و متن در یک فضا		plan
+ai	sentence-window retrieval	Answers from nearby sentences	پاسخ از جمله‌های نزدیک	`Rag`	part
+ai	rerankers	Ordering search results by a model	مرتب‌سازی نتایج با مدل		plan
+ai	langsmith / langfuse	Watching what agents do	پایش ایجنت‌ها	`ZURVAN_RECORD`	part
+ai	semantic-kernel	Agents with plugins	ایجنت با افزونه	`agent`, `tool`	part
+ai	smolagents	Agents that write code	ایجنت کدنویس	`agent`	part
+ai	browser-use	Agents that use a browser	ایجنت با مرورگر	`Browser`	part
+ai	a2a protocol	Agents talking to agents	گفتگوی ایجنت‌ها	`Mcp`	part
+data-ai	argilla	Checking data by people	بازبینی داده		plan
+data-ai	distilabel	Making training data with models	ساخت داده با مدل	`Ai`	part
+data-ai	lm-eval-harness	Measuring language models	سنجش مدل زبانی	`Judge`	part
+data-ai	nemo-curator	Large data on graphics cards	دادهٔ بزرگ روی GPU	`Corpus`	part
+data-ai	dolma	Data of open models	دادهٔ مدل‌های باز	`Corpus`	part
+data-ai	fineweb rules	Rules of FineWeb	قواعد FineWeb	`Corpus.quality`	part
+data-ai	perplexity filter (kenlm)	Leaving out strange text	حذف متن نامعمول		plan
+data-ai	toxicity filters	Leaving out hurtful text	حذف متن آزارنده		plan
+data-ai	simhash	Another picture for near copies	SimHash		plan
+data-ai	bloom filter	Seen before, with little memory	فیلتر بلوم		plan
+web	robots.txt parser	What a site lets robots read	قواعد ربات سایت	`Crawl`	ready
+web	url-normalize	One form of every address	یکسان‌سازی نشانی	`Url`	part
+web	user-agents	Which browser asks	تشخیص مرورگر		plan
+web	geoip	Where a visitor is	موقعیت بازدیدکننده		plan
+web	captcha (hcaptcha)	Telling people from robots	تشخیص انسان		plan
+web	image cdn	Pictures in the right size	تصویر در اندازهٔ درست	`Image`	part
+web	amp / open graph	Cards for links	کارت پیوند	`Seo`	ready
+web	schema.org	Facts for search engines	داده ساخت‌یافته	`Seo.facts`	ready
+web	indexnow	Telling search engines of new pages	اطلاع به موتور جستجو		plan
+web	web vitals	How fast a page feels	سرعت حس‌شدهٔ صفحه	`Web.PerformanceObserver`	part
+web	wappalyzer marks	Being known as a Zurvan site	شناخته شدن سایت زروان	`x-powered-by`	ready
+web	shopify / woocommerce api	Shops of others	فروشگاه‌های دیگر	`Connector`	part
+web	torob / basalam api	Iranian shop sites	سایت‌های فروش ایرانی	`Connector`	ready
+web	divar / digikala	Iranian markets	بازارهای ایرانی	`Connector`	part
+web	instagram graph	Instagram posts and messages	اینستاگرام	`Connector`	part
+web	whatsapp cloud	WhatsApp messages	واتس‌اپ	`Connector`	part
+web	youtube data	Videos and channels	یوتیوب	`Connector`	part
+web	aparat api	Iranian videos	آپارات	`Connector`	part
+web	google maps / neshan	Maps and addresses	نقشه و نشانی	`Connector`	part
+web	openstreetmap nominatim	Addresses from places	نشانی از مکان	`Http`	part
+data	sqlcipher	Encrypted SQLite	SQLite رمزشده		plan
+data	litestream	Copying SQLite while it runs	کپی زندهٔ SQLite		plan
+data	etcd / consul	Shared settings of servers	تنظیمات مشترک سرورها		plan
+data	minio / s3	Files in buckets	ذخیره‌سازی S3		plan
+data	arrow flight	Fast columns over the network	انتقال سریع ستون‌ها		plan
+data	sql formatter	Tidy SQL	مرتب‌سازی SQL		plan
+data	sql parser	Reading SQL	تحلیل SQL		plan
+data	change data capture	Following changes of tables	دنبال کردن تغییر جدول		plan
+data	spreadsheet formulas (formula.js)	Excel formulas outside Excel	فرمول اکسل	`Xlsx`	part
+data	pdfplumber	Tables out of PDF	جدول از PDF	`Pdf`	part
+num	numpy.fft / fftw	Fast Fourier	تبدیل فوریهٔ سریع	`Fft`	ready
+num	scipy.signal	Filters for signals	فیلتر سیگنال	`Fft`	part
+num	scipy.integrate	Equations of motion	معادلات دیفرانسیل	`Solve`	part
+num	scipy.interpolate	Curves through points	درون‌یابی	`Curve`	ready
+num	lapack / blas	Fast matrices	ماتریس سریع	`Matrix`	part
+num	eigen	Matrices in C++	ماتریس C++	`Matrix`, `Eigen`	part
+num	random (mt19937)	Repeatable random numbers	عدد تصادفی تکرارپذیر	`Rng`	ready
+num	bignumber.js	Exact big numbers	عدد بزرگ دقیق	`Big`, `Decimal`	ready
+num	mathjs	Mathematics in text	ریاضی از متن	`Sym`	part
+num	statistics.js	Statistics in the browser	آمار در مرورگر	`Stats`	ready
+game	three-mesh-bvh	Fast rays in 3D	پرتو سریع سه‌بعدی		plan
+game	three postprocessing	Effects after drawing	افکت پس از رسم	`Js.load`	part
+game	drei / helpers	Ready parts for three.js	اجزای آمادهٔ three.js	`Js.load`	part
+game	gltf loader	3D models in glTF	مدل glTF	`Thing3` model	ready
+game	draco	Smaller 3D models	فشرده‌سازی مدل		plan
+game	ktx2 / basis	Textures for the card	بافت فشرده		plan
+game	navmesh (recast)	Walking ways in 3D	مسیر راه رفتن	`Path`	part
+game	particles	Fire, smoke and sparks	ذرات	`Stage`	part
+game	sprite sheets	Pictures in strips	برگهٔ اسپرایت	`Picture`	part
+game	gamepad api	Controllers	دسته بازی	`Web.Gamepad`	part
+media	av1 / webm	Modern video	ویدیوی نوین	`Media`	part
+media	opus	Modern sound	صدای نوین	`Media`	part
+media	image codecs (avif, webp)	Modern pictures	تصویر نوین	`Image`	part
+media	color thief	Colours of a picture	رنگ‌های تصویر	`Image`	part
+media	face detection	Faces in pictures	چهره در تصویر		plan
+media	background removal	Taking away the background	حذف پس‌زمینه		plan
+media	speech to subtitles	Subtitles from speech	زیرنویس از گفتار	`OpenAi.hear`	part
+media	audio fingerprint	Knowing a song	شناسایی آهنگ		plan
+media	svg path tools	Working with SVG paths	کار با مسیر SVG	`Draw`	part
+media	canvas 2d	Drawing in the page	رسم در صفحه	`Stage`, `Web.CanvasRenderingContext2D`	part
+text	persian stemmer	Roots of Persian words	ریشهٔ واژهٔ فارسی		plan
+text	persian spelling	Persian spelling	غلط‌یابی فارسی		plan
+text	arabic reshaper	Arabic letters for old screens	اتصال حروف عربی		plan
+text	bidi (unicode)	Right to left and left to right	راست‌به‌چپ و چپ‌به‌راست	`Site`	part
+text	unicode normalization	One form of every letter	یکسان‌سازی یونیکد	`Corpus.clean`	part
+text	grapheme splitter	Letters as people see them	نویسه‌های دیداری		plan
+text	html to markdown	Pages to Markdown	HTML به Markdown		plan
+text	readability	The article of a page	مقالهٔ اصلی صفحه	`Page.read`	part
+text	summarizer	Short versions of texts	خلاصه‌سازی	`Ai`	part
+text	keyword extraction	Words that matter	استخراج کلیدواژه		plan
+sys	single binary	One file for all	برنامهٔ یک‌فایلی	`zurvan build`	ready
+sys	self update	Signed updates	به‌روزرسانی امضاشده	`zurvan update`	ready
+sys	sandbox (seccomp)	Programs in a box	اجرای ایزوله	`zurvan service`	part
+sys	cgroups	Shares of memory and processor	سهم منابع	panel	part
+sys	systemd	Services of Linux	سرویس‌های لینوکس	`zurvan service add`	ready
+sys	windows service	Services of Windows	سرویس‌های ویندوز		plan
+sys	tray icon	A program in the corner	آیکن کنار ساعت		plan
+sys	native dialogs	Windows of the system	پنجره‌های سیستم		plan
+sys	clipboard	Copy and paste	کپی و چسباندن	`Browser.copy`	part
+sys	notifications	Messages of the system	اعلان سیستم	`Web.Notification`	part

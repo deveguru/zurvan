@@ -5,17 +5,22 @@ use std::collections::{HashMap, HashSet};
 
 macro_rules! libs { ($($n:literal)*) => { &[("std", include_str!("prelude.zur")), $(($n, include_str!(concat!("lib/", $n, ".zur")))),*] } }
 /// The standard library, written in Zurvan. The first file is always there, the others when a program uses one of their names.
-pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "science" "ml" "formats" "site" "game" "browser" "net" "draw" "office" "tools" "paper" "chain"];
+pub const LIBS: &[(&str, &str)] = libs!["text" "math" "time" "data" "persian" "web" "sys" "ai" "corpus" "science" "ml" "formats" "site" "game" "js" "browser" "net" "draw" "office" "tools" "paper" "chain"];
 /// Names that a library file declares: types first, then everything callable.
 fn exports(src: &str) -> (HashSet<&str>, HashSet<&str>) {
     let (mut t, mut f) = (HashSet::new(), HashSet::new()); let id = |s: &str| s.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(s.len());
     for l in src.lines() { for k in ["struct ", "enum ", "service "] { if let Some(r) = l.strip_prefix(k) { t.insert(&r[..id(r)]); } } for k in ["fn ", "extern fn ", "const "] { if let Some(r) = l.strip_prefix(k) { f.insert(&r[..id(r)]); } } } (t, f)
 }
 fn names(src: &str, out: &mut HashSet<String>) { fn go(t: &[lex::Tok], o: &mut HashSet<String>) { for t in t { match &t.t { lex::T::Id(s) => { o.insert(s.clone()); } lex::T::Str(p) => for p in p { if let lex::Part::Ex(t) = p { go(t, o) } }, _ => {} } } } if let Ok(t) = lex::lex(src, 0) { go(&t, out) } }
+#[cfg(all(feature = "full", not(target_arch = "wasm32")))] use crate::webapi::{help as web_help, pack as web_part};
+#[cfg(not(all(feature = "full", not(target_arch = "wasm32"))))] fn web_part(_: &HashSet<String>) -> Option<Pack> { None }
+#[cfg(not(all(feature = "full", not(target_arch = "wasm32"))))] fn web_help(_: &str) -> Option<String> { None }
 pub fn compile(src: Vec<(String, String)>) -> Result<IProg, (Files, Vec<Diag>)> { compile_with(src, &[]) }
 /// The same with packages: each one is checked against what the project allows, and gets a name space of its own.
 pub fn compile_with(src: Vec<(String, String)>, packs: &[Pack]) -> Result<IProg, (Files, Vec<Diag>)> {
     let mut files = Files::new(LIBS.iter().map(|l| (format!("<{}>", l.0), l.1.to_string())).collect()); let n = LIBS.len(); files.0.extend(src); let root = files.0.len(); let mut spans = vec![];
+    // the part of the web that the program names, as a package of its own
+    let mut words = HashSet::new(); let mut mine = HashSet::new(); for f in files.0.iter().skip(n) { names(&f.1, &mut words); mine.extend(exports(&f.1).0.into_iter().map(String::from)) } let web = if mine.contains("Web") || packs.iter().any(|p| p.alias == "Web") { None } else { web_part(&words) }; let more: Vec<Pack>; let packs = if let Some(w) = web { more = packs.iter().cloned().chain([w]).collect(); &more[..] } else { packs };
     for p in packs { let a = files.0.len(); files.0.extend(p.files.iter().map(|f| (format!("<{}>/{}", p.name, f.0), f.1.clone()))); spans.push(a..files.0.len()) }
     let mut used = HashSet::new(); let mut own = HashSet::new(); for (i, f) in files.0.iter().enumerate().skip(n) { names(&f.1, &mut used); if i < root { own.extend(exports(&f.1).0.into_iter().map(String::from)) } }
     // a program may use a library name for its own type; then that library stays out
@@ -41,7 +46,7 @@ pub fn compile_with(src: Vec<(String, String)>, packs: &[Pack]) -> Result<IProg,
         for (p, v) in packs.iter().zip(&mut theirs) { let mut s = scope(Some(&p.alias), &known[&p.alias], Some(&mine), &p.sees); for x in v.iter_mut() { s.item(&mut x.0) } errs.append(&mut s.errs); } Ok(())
     })(); if let Err(d) = done { errs.push(d) }
     if errs.is_empty() { items.extend(theirs.into_iter().flatten().map(|x| (x.0, false))); let closed = rules.closed.iter().cloned().collect(); let part: HashMap<u32, Vec<(String, u32)>> = rules.home.iter().filter_map(|(f, a)| Some((*f, rules.limits.get(a)?.clone()))).collect(); let (p, e) = check::check(items, user, rules); if e.is_empty() { let mut p = lower::lower(&p, &files, part); p.closed = closed; p.limits = limits; return Ok(p) } errs = e }
-    errs.sort_by_key(|d| (d.sp.f, d.sp.s)); errs.dedup_by_key(|d| (d.sp.f, d.sp.s, d.code)); Err((files, errs))
+    for d in &mut errs { if let Some(h) = web_help(&d.msg) { d.help = Some(h) } } errs.sort_by_key(|d| (d.sp.f, d.sp.s)); errs.dedup_by_key(|d| (d.sp.f, d.sp.s, d.code)); Err((files, errs))
 }
 /// What a package touches: service, the first function that says so, and where.
 pub fn powers(files: &[(String, String)]) -> Result<Vec<(String, String, String)>, String> {

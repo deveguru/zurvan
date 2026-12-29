@@ -1,6 +1,7 @@
 //! The runtime inside a web page. The program is a second WebAssembly module that shares our memory; a small script
 //! (`web/zurvan.js`) starts both, shows what the program wants and hands in what the visitor does.
 #![allow(static_mut_refs)]
+use zurvan_core::{each_kid, is_text, plain_kids};
 use crate::{ir::*, rt::*, testing, vm, ast::Op};
 use serde::Deserialize;
 #[link(wasm_import_module = "js")] unsafe extern "C" {
@@ -10,7 +11,7 @@ use serde::Deserialize;
     /// Asks the page for something; the answer has this many bytes (-1: none) and `js_take` brings it.
     fn js_ask(what: u32, p: *const u8, n: usize) -> isize; fn js_take(p: *mut u8);
 }
-const PRINT: u32 = 0; const LOG: u32 = 1; const SHOW: u32 = 2; const DRAW: u32 = 3; const STOP: u32 = 4; const PLAY: u32 = 5; const KEEP: u32 = 6; const LOAD: u32 = 7; const FORGET: u32 = 8; const TITLE: u32 = 9; const GO: u32 = 10; const FETCH: u32 = 11; const AFTER: u32 = 12; const COPY: u32 = 13; const TONE: u32 = 14;
+const PRINT: u32 = 0; const LOG: u32 = 1; const SHOW: u32 = 2; const DRAW: u32 = 3; const STOP: u32 = 4; const PLAY: u32 = 5; const KEEP: u32 = 6; const LOAD: u32 = 7; const FORGET: u32 = 8; const TITLE: u32 = 9; const GO: u32 = 10; const FETCH: u32 = 11; const AFTER: u32 = 12; const COPY: u32 = 13; const TONE: u32 = 14; const JS: u32 = 20; const BACK: u32 = 21;
 fn ask(what: u32, s: &[u8]) -> Option<Vec<u8>> { let n = unsafe { js_ask(what, s.as_ptr(), s.len()) }; if n < 0 { return None } let mut v = vec![0; n as usize]; if n > 0 { unsafe { js_take(v.as_mut_ptr()) } } Some(v) }
 pub fn print(s: &[u8]) { ask(PRINT, s); }
 pub fn log(s: &str) { ask(LOG, s.as_bytes()); }
@@ -18,7 +19,7 @@ pub fn log(s: &str) { ask(LOG, s.as_bytes()); }
 #[derive(Deserialize)] struct Head { names: Vec<String>, room: usize, prog: IProg }
 /// What `App.start` or `Stage.play` keep between two events: the state, how it changes and how it looks.
 #[derive(Clone, Copy)] struct Live { state: u64, step: u64, show: u64, event: u32, is_ref: bool, draw: u32 }
-struct Page { prog: Box<IProg>, strs: zurvan_core::Fixed, f: Vec<(String, Option<F>)>, buf: Vec<u64>, c: Option<Box<Ctx>>, live: Option<Live>, out: Vec<u8> }
+struct Page { prog: Box<IProg>, strs: zurvan_core::Fixed, f: Vec<(String, Option<F>)>, buf: Vec<u64>, c: Option<Box<Ctx>>, live: Option<Live>, out: Vec<u8>, /** functions of the program that the page may call */ backs: Vec<Option<u64>> }
 static mut PAGE: Option<Page> = None;
 fn page() -> &'static mut Page { unsafe { PAGE.as_mut().expect("the program is not loaded") } }
 fn c() -> &'static mut Ctx { page().c.as_mut().expect("a task") }
@@ -29,7 +30,7 @@ unsafe fn taken(p: *mut u8, n: usize) -> Vec<u8> { let mut v = unsafe { Vec::fro
 /// Takes the head of a program; 1 when it is right.
 #[unsafe(no_mangle)] pub extern "C" fn z_load(p: *mut u8, n: usize) -> u32 {
     let Ok(h) = serde_json::from_slice::<Head>(&unsafe { taken(p, n) }) else { return 0 }; let prog = Box::new(h.prog); let strs = zurvan_core::Fixed::new(prog.strs.iter().map(|s| s.as_str()));
-    let f = h.names.into_iter().map(|n| { let f = crate::rt::TABLE.iter().find(|x| x.0 == n && !AWAY.contains(&x.0)).map(|x| x.1); (n, f) }).collect(); unsafe { PAGE = Some(Page { prog, strs, f, buf: vec![0; h.room + 1], c: None, live: None, out: vec![] }) } let g = page(); g.c = Some(Ctx::new(&g.prog, g.strs.all.as_ptr(), call, std::ptr::null())); g.c.as_mut().unwrap().floor = 96 << 10; /* the stack of the runtime ends at address 0 */ 1
+    let f = h.names.into_iter().map(|n| { let f = crate::rt::TABLE.iter().find(|x| x.0 == n && !AWAY.contains(&x.0)).map(|x| x.1); (n, f) }).collect(); unsafe { PAGE = Some(Page { prog, strs, f, buf: vec![0; h.room + 1], c: None, live: None, out: vec![], backs: vec![] }) } let g = page(); g.c = Some(Ctx::new(&g.prog, g.strs.all.as_ptr(), call, std::ptr::null())); g.c.as_mut().unwrap().floor = 96 << 10; /* the stack of the runtime ends at address 0 */ unsafe { testing::AT_END = Some(|c| for b in page().backs.iter_mut() { if let Some(f) = b.take() { c.release(f) } }) } 1
 }
 #[unsafe(no_mangle)] pub extern "C" fn z_ctx() -> *const Ctx { &**page().c.as_ref().unwrap() }
 #[unsafe(no_mangle)] pub extern "C" fn z_strs() -> *const u64 { page().strs.all.as_ptr() }
@@ -64,6 +65,26 @@ fn show() { let Some(l) = page().live else { return }; let c = c(); let s = call
     // the state is handed over, so a list that only it holds is changed in place
     let r = call(c, tag(l.step) as u32, &[l.step, l.state, e]); if stopped() { return } if l.is_ref { c.release(l.state) } c.release(e); l.state = r; page().live = Some(l); show()
 }
+/// The page calls a function of the program with a text and gets one back; -1 when the program stopped.
+#[unsafe(no_mangle)] pub extern "C" fn z_back(i: usize, p: *mut u8, n: usize) -> isize {
+    let b = unsafe { taken(p, n) }; let Some(Some(f)) = page().backs.get(i).copied() else { return 0 }; let c = c(); if c.trap != 0 { return -1 } let s = c.str(&String::from_utf8_lossy(&b)); dup(f); let r = call(c, tag(f) as u32, &[f, s]); c.release(f);
+    // inside another call the one outside tells the page about it
+    if c.trap != 0 { return -1 } c.release(s); let t = text(r).to_string(); c.release(r); give(t) as isize
+}
+/// A callback that ended at the outside: tells the page why, if the program stopped.
+#[unsafe(no_mangle)] pub extern "C" fn z_after() -> u32 { stopped() as u32 }
+#[unsafe(no_mangle)] pub extern "C" fn z_unback(i: usize) { if let Some(f) = page().backs.get_mut(i).and_then(|b| b.take()) { c().release(f) } }
+/// The things of the page (numbers from `FAR` on) that the program can still reach, as JSON. Called when nothing runs.
+#[unsafe(no_mangle)] pub extern "C" fn z_held() -> usize {
+    const FAR: u64 = 1 << 52; let g = page(); let mut out: Vec<u64> = vec![]; let mut seen = std::collections::HashSet::new(); let mut todo: Vec<u64> = g.backs.iter().flatten().copied().collect(); if let Some(l) = g.live { todo.extend([l.step, l.show]); if l.is_ref { todo.push(l.state) } } let ctx = c(); todo.extend(ctx.prov.iter().flatten());
+    let near = |x: u64| (FAR..FAR + (1 << 40)).contains(&x);
+    while let Some(v) = todo.pop() {
+        if !heap(v) || !seen.insert(v) { continue }
+        if is_text(v) { let s = text(v); let mut r = s; while let Some(i) = r.find("id_") { r = &r[i + 3..]; let d: String = r.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).take(20).collect(); if let Ok(x) = d.parse() { if near(x) { out.push(x) } } } continue }
+        plain_kids(v, |x| if near(x) { out.push(x) }); each_kid(v, |k| todo.push(k))
+    }
+    out.sort(); out.dedup(); give(serde_json::to_string(&out).unwrap())
+}
 /// One test; the answer is JSON.
 #[unsafe(no_mangle)] pub extern "C" fn z_test(i: usize, runs: u32, seed: u32) -> usize {
     let g = page(); let Some(t) = g.prog.tests.get(i) else { return 0 }; let old = g.c.take().unwrap(); g.c = Some(old); let keep = g.c.as_mut().unwrap(); let r = testing::run_in(keep, t, runs, seed as u64); give(serde_json::json!({ "name": r.name, "ok": r.ok, "message": r.msg, "output": r.output }).to_string())
@@ -79,4 +100,6 @@ pub const TABLE: &[(&str, F)] = &[
     ("Browser.title", |c, a| say(c, TITLE, &[text(a[0])])), ("Browser.go", |c, a| say(c, GO, &[text(a[0])])), ("Browser.fetch", |c, a| say(c, FETCH, &[text(a[0]), text(a[1]), text(a[2]), text(a[3])])), ("Browser.after", |c, a| { let ms = (a[1] as i64).to_string(); say(c, AFTER, &[text(a[0]), &ms]) }),
     ("Browser.copy", |c, a| say(c, COPY, &[text(a[0])])), ("Browser.tone", |c, a| { let (f, s, v) = (f64::from_bits(a[0]).to_string(), f64::from_bits(a[1]).to_string(), f64::from_bits(a[2]).to_string()); say(c, TONE, &[&f, &s, &v, text(a[3])]) }),
     ("Browser.now", |_, _| crate::host::now_ms()),
+    ("Js.ask_", |c, a| { let id = (a[1] as i64).to_string(); let v = ask(JS, serde_json::to_string(&[text(a[0]), &id, text(a[2]), text(a[3])]).unwrap().as_bytes()).unwrap_or_default(); if c.trap != 0 { return 0 } c.str(&String::from_utf8_lossy(&v)) }),
+    ("Js.back_", |c, a| { let _ = c; dup(a[0]); let b = &mut page().backs; let i = b.iter().position(|x| x.is_none()).unwrap_or(b.len()); if i == b.len() { b.push(Some(a[0])) } else { b[i] = Some(a[0]) } String::from_utf8_lossy(&ask(BACK, i.to_string().as_bytes()).unwrap_or_default()).parse::<i64>().unwrap_or(0) as u64 }),
 ];

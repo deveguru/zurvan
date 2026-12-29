@@ -1,0 +1,62 @@
+// Js
+/// Anything of the browser: an object, a function, a promise, a whole library, or a plain value. Everything a page can do is reached
+/// from here, with the names that the web itself uses, so every page of MDN fits:
+/// `let web = Js.window()`, `web.document.title = "Hello"`, `web.fetch("/tea").then(|r| r.text()).then(|t| App.tell("tea", t))`,
+/// `web.RTCPeerConnection.new(["iceServers": servers])`. A function written in place becomes one that the browser can call.
+/// A mistake in the browser stops the program with its message; `Js.try_method` and its sisters give it back as an error instead.
+struct Js { id_: i64, json_: str }
+extern fn Js.ask_(what: str, id: i64, name: str, given: str) -> str
+extern fn Js.back_(work: fn(str) -> str) -> i64
+fn Js.of<T>(value: T) -> Js { Js { id_: 0, json_: Json.encode(value) } }
+fn Js.none() -> Js { Js { id_: 0, json_: "null" } }
+/// The window; in a worker or in Node the object that holds everything.
+fn Js.window() -> Js { Js.hold_(Js.ask_("window", 0, "", "")) }
+/// An empty object of the browser. It can change, so it is also a place for what callbacks have to remember.
+fn Js.object() -> Js { Js.hold_(Js.ask_("object", 0, "", "")) }
+/// A JavaScript library that the page was built with. `zurvan add npm:three` is coming; until then load it by its address with `Js.load`.
+fn Js.library(name: str) -> Js { Js.hold_(Js.ask_("library", 0, name, "")) }
+/// A library or a file by its address, while the program runs; the answer is a promise.
+fn Js.load(address: str) -> Js { Js.hold_(Js.ask_("load", 0, address, "")) }
+fn Js.bytes(data: Bytes) -> Js { Js.hold_(Js.ask_("bytes", 0, "", data.base64())) }
+fn Js.answer_(s: str) -> Js fails { if s.starts_with("!") { fail s.slice(1, s.len()) }; Json.decode(s)? }
+fn Js.hold_(s: str) -> Js { Js.answer_(s) catch e { panic("{e}"); Js.none() } }
+
+/// What `x.name`, `x.name(...)`, `x.Name.new(...)` and `x.name = value` become. Write them yourself when a name is only known later.
+fn Js.field(of: Js, name: Js) -> Js { Js.hold_(Js.ask_("get", of.id_, name.json_, of.json_)) }
+fn Js.method(of: Js, name: str, values: List<Js>) -> Js { Js.hold_(Js.ask_("call", of.id_, name, Json.encode([of].concat(values)))) }
+fn Js.build(of: Js, values: List<Js>) -> Js { Js.hold_(Js.ask_("new", of.id_, "", Json.encode([of].concat(values)))) }
+fn Js.assign(of: Js, name: Js, value: Js) { let _ = Js.hold_(Js.ask_("set", of.id_, name.json_, Json.encode([of, value]))) }
+fn Js.try_field(of: Js, name: str) -> Js fails { Js.answer_(Js.ask_("get", of.id_, Json.encode(name), of.json_))? }
+fn Js.try_method(of: Js, name: str, values: List<Js>) -> Js fails { Js.answer_(Js.ask_("call", of.id_, name, Json.encode([of].concat(values))))? }
+fn Js.try_build(of: Js, values: List<Js>) -> Js fails { Js.answer_(Js.ask_("new", of.id_, "", Json.encode([of].concat(values))))? }
+/// Calls a function that is held in a variable.
+fn Js.run(of: Js, values: List<Js>) -> Js { Js.hold_(Js.ask_("run", of.id_, "", Json.encode([of].concat(values)))) }
+/// Of `of` is this kind: `Js.is(x, web.HTMLElement)`.
+fn Js.is(of: Js, kind: Js) -> bool { Js.hold_(Js.ask_("is", of.id_, "", Json.encode([of, kind]))).json_ == "true" }
+
+/// Functions of the program that the browser may call; written in place they are made by themselves.
+fn Js.back0<T>(work: fn() -> T) -> Js { Js { id_: Js.back_(|_| Json.encode(work())), json_: "" } }
+fn Js.back1<T>(work: fn(Js) -> T) -> Js { Js { id_: Js.back_(|s| { let a = Js.given_(s); Json.encode(work(Js.nth_(a, 0))) }), json_: "" } }
+fn Js.back2<T>(work: fn(Js, Js) -> T) -> Js { Js { id_: Js.back_(|s| { let a = Js.given_(s); Json.encode(work(Js.nth_(a, 0), Js.nth_(a, 1))) }), json_: "" } }
+fn Js.back3<T>(work: fn(Js, Js, Js) -> T) -> Js { Js { id_: Js.back_(|s| { let a = Js.given_(s); Json.encode(work(Js.nth_(a, 0), Js.nth_(a, 1), Js.nth_(a, 2))) }), json_: "" } }
+fn Js.back4<T>(work: fn(Js, Js, Js, Js) -> T) -> Js { Js { id_: Js.back_(|s| { let a = Js.given_(s); Json.encode(work(Js.nth_(a, 0), Js.nth_(a, 1), Js.nth_(a, 2), Js.nth_(a, 3))) }), json_: "" } }
+fn Js.given_(s: str) -> List<Js> { Json.decode(s) ?? [] }
+fn Js.nth_(l: List<Js>, n: i64) -> Js { l.get(n) ?? Js.none() }
+
+/// From the browser into the program. The names are written as nothing in the browser is, so they never hide a name of it.
+fn Js.plain_(self) -> str { if self.id_ == 0 { self.json_ } else { Js.ask_("plain", self.id_, "", "") } }
+fn Js.as_text(self) -> str { if self.id_ == 0 && self.json_.starts_with("\"") { Json.decode(self.json_) ?? "" } else { Js.ask_("text", self.id_, "", self.json_) } }
+fn Js.as_number(self) -> f64 { (if self.id_ == 0 && !self.json_.starts_with("\"") { self.json_ } else { Js.ask_("number", self.id_, "", self.json_) }).to_f64() ?? 0.0 }
+fn Js.as_int(self) -> i64 { let s = Js.ask_("whole", self.id_, "", self.json_); s.to_i64() ?? 0 }
+/// As JavaScript sees it: nothing, zero, false and an empty text are not true.
+fn Js.as_bool(self) -> bool { match self.json_ { "true" => true, "false" => false, _ => Js.ask_("true", self.id_, "", self.json_) == "true" } }
+fn Js.as_list(self) -> List<Js> { Js.given_(Js.ask_("list", self.id_, "", self.json_)) }
+fn Js.as_bytes(self) -> Bytes { Bytes.from_base64(Js.ask_("base64", self.id_, "", self.json_)) ?? Bytes.of("") }
+/// A whole value of the program: `let size: Size = box.as_value()?`.
+fn Js.as_value<T>(self) -> T fails { Json.decode(self.plain_())? }
+fn Js.is_none(self) -> bool { self.id_ == 0 && self.json_ == "null" }
+
+/// Hands something to the `change` of the page, from a callback or after a promise: an event of the kind "told" with this id. `value` is
+/// the text, or JSON; what cannot be written down, such as a connection, is there as `event.js()`.
+fn App.tell<T>(id: str, value: T) { let _ = Js.ask_("tell", 0, id, Json.encode(value)) }
+fn Event.js(self) -> Js { Json.decode(self.value) ?? Js.of(self.value) }

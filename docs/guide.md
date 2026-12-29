@@ -185,7 +185,35 @@ fn main() { App.run(0, view, change) }
 test "one more" { assert change(1, Event { kind: "click", id: "more", value: "", key: "", x: 0.0, y: 0.0 }) == 2 }
 ```
 
+Everything else of the browser is there in two ways. `Js` takes the names of MDN as they are, and a function written in place becomes a callback. `Web.*` is the same with types, from the official definitions: a wrong name or type is found before the program runs.
+
+```zur
+fn view(n: i64) -> El { El.of("p").say("{n}") }
+fn change(n: i64, e: Event) -> i64 {
+    let web = Js.window()
+    if e.kind == "click" { web.navigator.clipboard.writeText("{n}") }
+    let u = Web.URL.new("https://zurvan.guru/fa?n=1")
+    n + ((u.searchParams().get("n") ?? "0").to_i64() ?? 0)
+}
+fn main() { App.run(0, view, change) }
+```
+
 `Browser` keeps values, fetches addresses, sets timers and plays tones. `Stage.run(start, step, draw)` is a flat game, `Three.run(start, meshes, step, scene)` one in space. Open the folder through a web server, not as a file.
+
+## Data for models
+
+```zur
+fn main() {
+    let pages = ["<p>Hello, world. This is   a page.</p>", "Hello, world. This is a page.", "Something else entirely, with other words in it."]
+    let clean = pages.map(|p| Corpus.clean(p))
+    let kept = MinHash.keep(clean, 0.8)
+    print("{kept} {Corpus.language(clean[2]).code} {Corpus.private("call 09121234567")}")
+    let t = Bpe.learn(clean, 300, ["<|end|>"])
+    print(t.decode(t.encode("Hello<|end|>")))
+}
+```
+
+`Corpus.quality` applies rules in the spirit of Gopher and C4, `Corpus.shards` writes JSONL files. `Bpe.read` takes the `tokenizer.json` of a model and gives the same tokens as the `tokenizers` library.
 
 ## Data and learning
 

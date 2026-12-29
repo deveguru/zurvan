@@ -70,7 +70,10 @@ pub fn ascii(v: u64) -> bool { let x = obj(v); if x.sub == 0 { let s = 2 - raw(v
 }
 /// Whether freeing it can free something else.
 pub(crate) fn has_kids(v: u64) -> bool { let x = obj(v); match x.kind { REC => x.mask != 0 || x.n > 32, STR => false, MAP => x.flag != 0 || x.sub != 0, _ => x.flag != 0 } }
-pub(crate) fn each_kid(v: u64, mut f: impl FnMut(u64)) {
+/// The fields and elements that are plain numbers.
+pub fn plain_kids(v: u64, mut f: impl FnMut(u64)) { let x = obj(v); match x.kind { REC => { let m = rec_mask(v); for (i, x) in fields(v).iter().enumerate() { if m >> i & 1 == 0 { f(*x) } } } _ => {} } }
+pub fn is_text(v: u64) -> bool { obj(v).kind == STR }
+pub fn each_kid(v: u64, mut f: impl FnMut(u64)) {
     let x = obj(v);
     match x.kind {
         REC => { let mut m = rec_mask(v); let fs = fields(v); while m != 0 { f(fs[m.trailing_zeros() as usize]); m &= m - 1 } }

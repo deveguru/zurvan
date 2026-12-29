@@ -1,16 +1,63 @@
 // Zurvan in a web page: starts the program, shows what it wants, and hands in what the visitor does.
 const text = new TextDecoder(), bytes = new TextEncoder();
 
+/// The whole browser for the program (`Js`): objects stay here and the program holds their numbers. `tell` hands in an event.
+function bridge(libraries, tell) {
+  const FAR = 2 ** 52, things = new Map(), numbers = new WeakMap(), all = globalThis; let next = FAR, limit = 2000, back, held, gone;
+  const ended = globalThis.FinalizationRegistry ? new FinalizationRegistry(i => gone(i)) : null;
+  const plain = v => v === null || typeof v === "string" || typeof v === "boolean" || typeof v === "number" && Number.isFinite(v);
+  const number = v => { const o = typeof v === "object" || typeof v === "function"; let n = o ? numbers.get(v) : undefined; if (n === undefined || !things.has(n)) { n ??= next++; things.set(n, v); if (o) numbers.set(v, n) } return n };
+  /// A value as the program holds it, and back.
+  const out = v => v === undefined ? { id_: 0, json_: "null" } : plain(v) ? { id_: 0, json_: JSON.stringify(v) } : typeof v === "bigint" && v < 2n ** 53n && v > -(2n ** 53n) ? { id_: 0, json_: String(v) } : { id_: number(v), json_: "" };
+  const thing = n => { if (!things.has(n)) throw new Error("this value of the browser is not there any more"); return things.get(n) };
+  const open = v => {
+    if (v === null || typeof v !== "object") return v; if (Array.isArray(v)) return v.map(open);
+    if (typeof v.id_ === "number" && typeof v.json_ === "string") return v.id_ ? thing(v.id_) : open(JSON.parse(v.json_));
+    // a field without a value is left out: that is what the browser takes for "not said"
+    const o = {}; for (const k in v) if (v[k] !== null) o[k] = open(v[k]); return o;
+  };
+  const read = s => open(JSON.parse(s)), of = (id, s) => id ? thing(id) : read(s);
+  const need = (o, n) => { if (o === undefined || o === null) throw new TypeError(`there is no value here, so it has no \`${String(n)}\``); return o };
+  const base64 = v => { const b = v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : Uint8Array.from(v); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s) };
+  const does = {
+    window: () => all, object: () => ({}), bytes: (id, n, s) => Uint8Array.from(atob(s), c => c.charCodeAt(0)), load: (id, n) => import(/^[./]/.test(n) && all.document ? new URL(n, document.baseURI).href : n),
+    library: (id, n) => { const l = libraries.get(n); if (!l) throw new Error(`the library ${n} is not part of this project: zurvan add npm:${n}`); return l },
+    get: (id, n, s) => { const o = of(id, s), k = read(n); return need(o, k)[k] },
+    set: (id, n, s) => { const [o, v] = read(s), k = read(n); need(o, k)[k] = v },
+    call: (id, n, s) => { const [o, ...a] = read(s), f = need(o, n)[n]; if (typeof f !== "function") throw new TypeError(`\`${n}\` is ${f === undefined ? "not there" : "no function"}`); return Reflect.apply(f, o, a) },
+    new: (id, n, s) => { const [f, ...a] = read(s); return Reflect.construct(f, a) }, run: (id, n, s) => { const [f, ...a] = read(s); return f(...a) }, is: (id, n, s) => { const [o, k] = read(s); return o instanceof k },
+  };
+  // answers that are no `Js` but a text
+  const says = {
+    plain: v => JSON.stringify(v) ?? "null", text: v => typeof v === "string" ? v : v === undefined || v === null ? "" : String(v), number: v => String(Number(v)), whole: v => String(typeof v === "bigint" ? v : Math.trunc(Number(v)) || 0), true: v => v ? "true" : "false",
+    list: v => JSON.stringify(Array.from(v ?? [], out)), base64: v => base64(v ?? []),
+  };
+  return {
+    things, get full() { return things.size >= limit }, connect: r => { ({ back, held, gone } = r) },
+    ask: s => {
+      const [what, id, name, given] = JSON.parse(s), n = Number(id);
+      if (says[what]) try { return says[what](of(n, given)) } catch (e) { return what === "list" ? "[]" : "" }
+      try { if (what === "tell") { let v = JSON.parse(given); if (v && typeof v === "object" && "id_" in v) { const o = open(v); v = typeof o === "string" ? o : plain(o) || o === undefined ? JSON.stringify(o ?? null) : out(o) } tell(name, typeof v === "string" ? v : JSON.stringify(v)); return JSON.stringify(out(null)) } return JSON.stringify(out(does[what](n, name, given))) }
+      catch (e) { return "!" + (e?.name && e.name !== "Error" ? `${e.name}: ` : "") + (e?.message ?? String(e)) }
+    },
+    /// A function of the program as one of JavaScript.
+    back: i => { const f = (...a) => { const s = back(i, JSON.stringify(a.map(out))); return s === undefined ? undefined : read(s) ?? undefined }; ended?.register(f, i); return String(number(f)) },
+    /// Forgets what the program cannot reach any more; `waiting`: events that were not handed in yet.
+    sweep: waiting => { const keep = new Set(held()); for (const m of waiting.matchAll(/id_\D{1,8}(\d{16,})/g)) keep.add(Number(m[1])); for (const k of things.keys()) if (!keep.has(k)) things.delete(k); limit = 2 * things.size + 2000 },
+  };
+}
+
 /// Loads runtime and program. `ask` answers what the program wants from the page. Also works in Node, for tests.
-export async function load(files, ask) {
-  let rt, prog, reply = null;
+/// `libraries`: JavaScript libraries by name; `tell(id, value)` hands in what callbacks say.
+export async function load(files, ask, libraries = new Map(), tell = () => { }) {
+  let rt, prog, reply = null, deep = 0; const far = bridge(libraries, tell);
   const mem = () => new Uint8Array(rt.memory.buffer);
   const give = s => { const b = typeof s === "string" ? bytes.encode(s) : s, p = rt.z_alloc(b.length); mem().set(b, p); return [p, b.length] };
   const js = {
     js_now: () => Date.now(),
     js_random: (p, n) => { for (let i = 0; i < n; i += 65536) crypto.getRandomValues(mem().subarray(p, Math.min(p + n, p + i + 65536)).subarray(i)) },
     js_call: (f, a, n) => prog.enter(f, a, n),
-    js_ask: (what, p, n) => { const r = ask(what, text.decode(mem().slice(p, p + n))); if (r === undefined || r === null) return -1; reply = bytes.encode(r); return reply.length },
+    js_ask: (what, p, n) => { const s = text.decode(mem().slice(p, p + n)), r = what === 20 ? far.ask(s) : what === 21 ? far.back(Number(s)) : ask(what, s); if (r === undefined || r === null) return -1; reply = bytes.encode(r); return reply.length },
     js_take: p => mem().set(reply, p),
   };
   rt = (await WebAssembly.instantiate(files.runtime, { js })).instance.exports;
@@ -18,10 +65,16 @@ export async function load(files, ask) {
   const place = v => new WebAssembly.Global({ value: "i32" }, v);
   prog = (await WebAssembly.instantiate(files.app, { z: { ...rt, ctx: place(rt.z_ctx()), strs: place(rt.z_strs()), buf: place(rt.z_buf()) } })).instance.exports;
   // the page itself ends a function that calls itself without end; after that nothing here can be trusted any more
-  let dead = false; const safe = f => { if (dead) return 101; try { return f() } catch (e) { dead = true; ask(4, e instanceof RangeError ? "stopped: too many nested calls (does a function call itself without end?)" : `stopped: ${e.message}`); return 101 } };
+  let dead = false; const outer = f => { deep++; try { return f() } finally { if (!--deep && !dead && far.full) queueMicrotask(() => { if (!deep && !dead) far.sweep(waiting()) }) } }; let waiting = () => "";
+  far.connect({
+    back: (i, s) => { if (dead) return; if (deep) { const n = rt.z_back(i, ...give(s)); if (n < 0) throw new Error("the program stopped"); return text.decode(mem().slice(rt.z_out(), rt.z_out() + n)) } return safe(() => { const n = rt.z_back(i, ...give(s)); if (n < 0 || rt.z_after()) { dead = true; return } return text.decode(mem().slice(rt.z_out(), rt.z_out() + n)) }) },
+    held: () => { const n = rt.z_held(); return JSON.parse(text.decode(mem().slice(rt.z_out(), rt.z_out() + n))) }, gone: i => { if (!dead) rt.z_unback(i) },
+  });
+  const safe = f => { if (dead) return 101; try { return outer(f) } catch (e) { dead = true; ask(4, e instanceof RangeError ? "stopped: too many nested calls (does a function call itself without end?)" : `stopped: ${e.message}`); return 101 } };
   return {
+    far, get busy() { return deep > 0 }, wait: f => { waiting = f },
     main: () => safe(() => rt.z_main()), event: e => safe(() => rt.z_event(...give(JSON.stringify(e)))),
-    test: (i, runs, seed) => { const n = rt.z_test(i, runs, seed); return n ? JSON.parse(text.decode(mem().slice(rt.z_out(), rt.z_out() + n))) : null },
+    test: (i, runs, seed) => { const n = outer(() => rt.z_test(i, runs, seed)); return n ? JSON.parse(text.decode(mem().slice(rt.z_out(), rt.z_out() + n))) : null },
   };
 }
 
@@ -52,7 +105,8 @@ const get = async u => { const r = await fetch(new URL(u, import.meta.url)); if 
 export async function start(root, given) {
   const [app, runtime, head] = given ?? await Promise.all([get("./app.wasm"), get("./runtime.wasm"), get("./app.json")]);
   let p, stage = null, sound = null;
-  const later = e => queueMicrotask(() => p.event(e));
+  // one event after the other, also when the program itself makes the browser send one
+  const line = []; let due = false; const flow = () => { due = false; while (line.length) { if (p.busy) return later(); p.event(line.shift()) } }, later = e => { if (e) line.push(e); if (!due) { due = true; queueMicrotask(flow) } }, send = e => { if (p.busy || line.length) later(e); else p.event(e) };
   const event = (kind, id, value = "", key = "", x = 0, y = 0) => ({ kind, id, value: String(value), key, x, y });
   const ask = (what, s) => {
     const a = () => JSON.parse(s);
@@ -69,18 +123,19 @@ export async function start(root, given) {
       case 9: document.title = a()[0]; return;
       case 10: { const u = new URL(a()[0], location.href); if (/^(https?|mailto|tel):$/.test(u.protocol)) location.href = u.href; return }
       case 11: { const [id, method, url, body] = a(); fetch(url, { method, body: method === "GET" ? undefined : body, headers: method === "GET" ? {} : { "content-type": "application/json" } }).then(async r => later(event("answer", id, await r.text(), "", r.status)), () => later(event("answer", id))); return }
-      case 12: { const [id, ms] = a(); setTimeout(() => p.event(event("timer", id)), Number(ms)); return }
+      case 12: { const [id, ms] = a(); setTimeout(() => send(event("timer", id)), Number(ms)); return }
       case 13: navigator.clipboard?.writeText(a()[0]); return;
       case 14: { const [f, s2, v, shape] = a(); sound ??= new AudioContext(); const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime; o.type = ["sine", "square", "sawtooth", "triangle"].includes(shape) ? shape : "sine"; o.frequency.value = Number(f); g.gain.setValueAtTime(Math.min(1, Number(v)), t); g.gain.exponentialRampToValueAtTime(.0001, t + Number(s2)); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + Number(s2)); return }
     }
   };
-  p = await load({ app, runtime, head }, ask);
+  const names = JSON.parse(text.decode(head)).libraries ?? [], libraries = new Map(await Promise.all(names.map(async n => [n, await import(n)])));
+  p = await load({ app, runtime, head }, ask, libraries, (id, v) => later(event("told", id, v))); p.wait(() => line.map(e => e.value).join());
   for (const kind of ["click", "input", "change", "submit", "keydown"]) root.addEventListener(kind, e => {
     const name = kind === "keydown" ? "key" : kind, t = e.target.closest?.(`[data-on-${name}]`); if (!t) return; if (kind === "submit") e.preventDefault();
     const f = kind === "submit" ? JSON.stringify(Object.fromEntries([...new FormData(t)].filter(x => typeof x[1] === "string"))) : t.type === "checkbox" ? (t.checked ? "true" : "") : t.value ?? t.dataset.value ?? "";
-    p.event(event(name, t.getAttribute(`data-on-${name}`), f, e.key ?? "", e.clientX ?? 0, e.clientY ?? 0));
+    send(event(name, t.getAttribute(`data-on-${name}`), f, e.key ?? "", e.clientX ?? 0, e.clientY ?? 0));
   });
-  addEventListener("popstate", () => p.event(event("address", "", location.pathname + location.search)));
+  addEventListener("popstate", () => send(event("address", "", location.pathname + location.search)));
   const r = p.main(); if (stage) stage.go(); return r;
 }
 

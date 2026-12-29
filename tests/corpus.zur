@@ -1,0 +1,36 @@
+// The library for training data: cleaning, rules, language, personal data, near copies and tokens. tests/tokens.py compares the tokens with Hugging Face.
+test "cleaning keeps what is text" {
+    let t = Corpus.clean("  سلام\u{200C}ها \u{200B}دنیا\r\n\r\n\r\n\tخط   دوم  \u{FEFF}")
+    assert t == "سلام\u{200C}ها دنیا\n\nخط دوم" && Corpus.clean("<p>a</p><p>b &amp; c</p>").contains("b & c") && Corpus.persian("كتاب ي ۱۲") == "کتاب ی 12"
+}
+test "languages" {
+    assert Corpus.language("این یک متن فارسی است که برای آزمون نوشته شده و در آن واژه‌های رایج هست.").code == "fa"
+    assert Corpus.language("هذا نص عربي في الاختبار الذي كتب من أجل التأكد من أن اللغة صحيحة.").code == "ar"
+    assert Corpus.language("This is a short English text that is written for the test of the language.").code == "en"
+    assert Corpus.language("Dies ist ein deutscher Text, der für den Test geschrieben ist und nicht englisch ist.").code == "de"
+    assert Corpus.language("Это русский текст для проверки языка.").code == "ru" && Corpus.language("12 34").code == ""
+}
+test "personal data gets a mark, and nothing else does" {
+    let t = Corpus.private("ایمیل ali.r@mail.co.ir و شماره ۰۹۱۲۳۴۵۶۷۸۹ و +98 912 345 6789، کارت 6037-9975-9942-7482 و کد 0499370899 و آی‌پی 192.168.1.20؛ عدد ۱۲۳۴۵۶۷۸۹۰ و 1234567890123456 بماند")
+    assert t == "ایمیل [email] و شماره [phone] و [phone]، کارت [card] و کد [national-id] و آی‌پی [ip]؛ عدد ۱۲۳۴۵۶۷۸۹۰ و 1234567890123456 بماند"
+}
+test "the rules of quality" {
+    let good = " ".join((0).until(12).map(|i| "این جملهٔ شمارهٔ {i} است و درباره‌اش چند واژهٔ دیگر هم می‌آید.")).replace(". ", ".\n")
+    assert Corpus.quality(good).ok && !Corpus.quality("کوتاه").ok && Corpus.quality("a\n".repeat(80)).why != ""
+    assert Corpus.quality(good + "\nwe use cookies to make this site better.").why == "parts of a page or of code"
+}
+test "near copies are found, others stay" {
+    let a = "زبان زروان برای ساختن ایجنت و سرویس وب و بازی و داده ساخته شده است و یک فایل می‌سازد که همه جا اجرا می‌شود"
+    let b = a.replace("بازی", "بازی‌ها")
+    let c = "The quick brown fox jumps over the lazy dog while the cat watches from the old wooden fence near the river"
+    assert MinHash.of(a).like(MinHash.of(b)) > 0.6 && MinHash.of(a).like(MinHash.of(c)) < 0.1
+    assert MinHash.keep([a, c, b, a.upper(), c], 0.6) == [0, 1]
+}
+test "byte-level BPE: pieces, learning, and back" {
+    assert Bpe.pieces("Hello  world's 2026!\n\nسلام دنیا") == ["Hello", " ", " world", "'s", " 2026", "!", "\n", "\n", "سلام", " دنیا"]
+    let t = Bpe.learn(["سلام دنیا، سلام زروان", "hello world hello zurvan", "سلام سلام سلام"], 300, ["<|end|>"])
+    let ids = t.encode("سلام zurvan<|end|>")
+    assert t.vocab["<|end|>"] == 0 && ids.last() == Some(0) && t.decode(ids) == "سلام zurvan<|end|>" && !ids.contains(-1) && ids.len() < 10
+    let back = Bpe.read(t.json())?
+    assert back.encode("hello سلام دنیا 🐉") == t.encode("hello سلام دنیا 🐉") && back.decode(back.encode("🐉 x")) == "🐉 x"
+}

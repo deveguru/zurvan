@@ -14,17 +14,14 @@ EN={'openai':'Models in the OpenAI format','anthropic':'The Anthropic format','L
 'dateutil':'Dates','jdatetime':'Persian calendar','croniter':'Schedules','celery':'Background jobs','asyncio':'Tasks at the same time','multiprocessing':'Many cores','subprocess':'Running programs','pathlib':'Files','argparse':'Command line','python-dotenv':'Settings','logging / winston':'Logs','tenacity':'Trying again','cachetools':'Cache','uuid':'Identifiers','hashlib':'Hashes','cryptography':'Encryption','gzip':'Packing','zipfile':'Zip files','semver':'Versions','pytest':'Tests','hypothesis':'Tests by rules','paramiko':'SSH','prometheus':'Metrics'}
 CAT={'هوش مصنوعی':'AI','وب':'Web','داده':'Data','محاسبات':'Numbers','بازی، سه‌بعدی و صفحهٔ وب':'Games, 3D and pages','رسانه':'Media','متن':'Text','زمان':'Time','سیستم و امنیت':'System and security'}
 ST={'آماده':'ready','بخشی':'part','در نقشه':'plan'}
-rows=[]; cat=''
-for l in rd('docs/libraries.md').split('\n'):
-    if l.startswith('## '): cat=l[3:].strip()
-    c=[x.strip() for x in l.strip('|').split('|')]
-    if len(c)==4 and c[3] in ST:
-        code=re.findall(r'`([^`]+)`',c[2]); note=re.sub(r'`[^`]+`|[،()]|\s+',' ',c[2]).strip()
-        rows.append((CAT[cat],cat,c[0],EN[c[0]],c[1],', '.join(code),'' if code else note,ST[c[3]]))
+# the libraries: docs/catalog/libraries.json, made by tools/scripts/catalog.py from the code itself
+import json as _j
+C=_j.loads(rd('docs/catalog/libraries.json')); G=C['groups']
+rows=[(x['kind'],G[x['group']][0],G[x['group']][1],x['known'],x['use'],x['use_fa'],x['name'],x.get('note',''),x['state']) for x in C['libraries']]
 ORDER=['start','agent','web','learn','rule','wrong','effects','data','science','path','persian','todo','pong','orbit']; have={os.path.basename(f)[:-4]:open(f,encoding='utf8').read() for f in glob.glob(os.path.join(R,'examples/tour/*.zur'))}
 assert set(ORDER)==set(have),set(ORDER)^set(have)
-o='// Made by tools/scripts/site_data.py from examples/tour, docs/guide.md and docs/libraries.md. Do not change it here.\nstruct Library { group: str, group_fa: str, known: str, use: str, use_fa: str, name: str, note: str, state: str }\n'
-o+='fn libraries() -> List<Library> {\n    ['+',\n    '.join('Library { group: %s, group_fa: %s, known: %s, use: %s, use_fa: %s, name: %s, note: %s, state: %s }'%tuple(map(q,r)) for r in rows)+']\n}\n'
+o='// Made by tools/scripts/site_data.py from examples/tour, docs/guide.md and docs/libraries.md. Do not change it here.\nstruct Library { kind: str, group: str, group_fa: str, known: str, use: str, use_fa: str, name: str, note: str, state: str }\n'
+o+='fn libraries() -> List<Library> {\n    ['+',\n    '.join('Library { kind: %s, group: %s, group_fa: %s, known: %s, use: %s, use_fa: %s, name: %s, note: %s, state: %s }'%tuple(map(q,r)) for r in rows)+']\n}\n'
 o+='fn sample(name: str) -> str {\n    match name {\n'+''.join(f'        {q(n)} => {q(have[n].rstrip())}\n' for n in ORDER)+'        _ => ""\n    }\n}\n'
 o+='const GUIDE: str = '+q(rd('docs/guide.md'))+'\n'
 # the race: bench/results.json holds what bench/compare.py measured on one machine

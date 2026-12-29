@@ -2,11 +2,14 @@
 use crate::{ir::*, rt::*};
 
 pub struct TestResult { pub name: String, pub at: String, pub ok: bool, pub msg: String, pub output: String, pub cached: bool, pub runs: u32 }
+/// What has to be let go when a test ends, before its memory is counted: in a page, the functions it handed to the browser.
+pub static mut AT_END: Option<fn(&mut Ctx)> = None;
 fn once(c: &mut Ctx, t: &ITest, tape: &mut Tape) -> Result<(), String> {
     c.reset(); c.capture = Some(String::new()); tape.i = 0; let a: Vec<u64> = t.params.iter().map(|(ty, r)| c.gen_value(*ty, *r, tape, 0)).collect();
     let r = (c.call)(c, t.f, &a); if c.trap != 0 { return Err(if c.msg == "%assume" { "%assume".into() } else { format!("{} ({})", c.msg, c.place()) }) }
     if heap(r) && tag(r) == 1 { let mut s = String::new(); let (e, ty) = (fields(r)[0], c.prog().error_ty); c.show(&mut s, e, ty, true); return Err(format!("the test failed with an error: {s}")) }
     c.release(r); for (v, (ty, _)) in a.iter().zip(&t.params) { if c.prog().types[*ty as usize].is_ref() { c.release(*v) } }
+    #[allow(static_mut_refs)] if let Some(f) = unsafe { AT_END } { f(c) }
     if c.leaked() != 0 { return Err(format!("internal error: {} objects were not freed", c.leaked())) } Ok(())
 }
 /// Runs one test, with many inputs when it takes any, and looks for the smallest one that fails.

@@ -1,0 +1,281 @@
+// Corpus, Quality, MinHash, Bpe
+// Text for training models: cleaning, quality rules, language, personal data, near copies, and byte-level BPE tokens.
+
+/// Tidy text as it comes from pages and files: one kind of line end, no control or invisible signs (the zero-width non-joiner of
+/// Persian stays), no spaces at the ends of lines, at most one empty line in a row. Pages are turned into their text first.
+fn Corpus.clean(text: str) -> str {
+    var s = text.replace("\r\n", "\n").replace("\r", "\n")
+    if Regex.test(r"(?i)<(html|body|div|p|br)\b", s) { s = Html.to_text(s) }
+    s = Regex.replace(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u{200B}\u{200E}\u{200F}\u{202A}-\u{202E}\u{2060}-\u{2064}\u{FEFF}]", s, "")
+    s = Regex.replace(r"[\t\u{00A0}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]", s, " ")
+    s = Regex.replace(r"(?m)[ ]+$", Regex.replace(r"(?m)^[ ]+", Regex.replace(r"[ ]{2,}", s, " "), ""), "")
+    Regex.replace(r"\n{3,}", s, "\n\n").trim()
+}
+/// Persian written with Arabic letters, and Arabic or Persian digits, in one spelling. Only for Persian text.
+fn Corpus.persian(text: str) -> str { Persian.to_english(text.replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").replace("ۀ", "هٔ")) }
+
+/// What the rules said about a text. `why` names the first rule that failed; empty when it is fine.
+struct Quality { ok: bool, why: str, words: i64, lines: i64 }
+/// Rules in the spirit of Gopher and C4: enough words, words of a normal length, few symbols, few repeated lines,
+/// lines that end like sentences, and no lines of a page around the text (cookies, "lorem ipsum"). Loose enough for Persian.
+fn Corpus.quality(text: str) -> Quality {
+    let lines = text.lines().map(|l| l.trim()).filter(|l| !l.is_empty())
+    let words = text.words()
+    let n = words.len()
+    let q = |why: str| Quality { ok: why.is_empty(), why, words: n, lines: lines.len() }
+    if n < 50 { return q("fewer than 50 words") }
+    if n > 100000 { return q("more than 100000 words") }
+    let mean = f64(words.map(|w| w.len()).sum()) / f64(n)
+    if mean < 2.0 || mean > 12.0 { return q("words are too short or too long") }
+    let signs = words.filter(|w| !Regex.test(r"[\p{L}\p{N}]", w)).len()
+    if f64(signs) / f64(n) > 0.2 { return q("too many words without letters") }
+    if f64(text.chars().filter(|c| c == "#").len() + text.split("...").len() - 1 + text.split("…").len() - 1) / f64(n) > 0.1 { return q("too many hashes or ellipses") }
+    var seen: Map<str, i64> = [:]
+    for l in lines { seen[l] = (seen.get(l) ?? 0) + 1 }
+    let twice = lines.filter(|l| (seen.get(l) ?? 0) > 1).len()
+    if f64(twice) / f64(max(1, lines.len())) > 0.3 { return q("more than 30% of the lines come again") }
+    if lines.len() > 3 && f64(lines.filter(|l| Regex.test(r"[.!?؟。:؛;»”\x22')]$", l)).len()) / f64(lines.len()) < 0.1 { return q("almost no line ends like a sentence") }
+    if Regex.test(r"(?i)lorem ipsum|\{\{|<\?php|function\s*\(|we use cookies|enable javascript", text) { return q("parts of a page or of code") }
+    q("")
+}
+
+/// Which language a text is in, by its letters and by its most common words; `sure` is 0 to 1. "" when there is too little text.
+struct Language { code: str, sure: f64 }
+fn Corpus.language(text: str) -> Language {
+    var by: Map<str, i64> = [:]
+    var letters = 0
+    for c in text.slice(0, 4000).chars() {
+        let k = c.code() ?? 0
+        let s = if k >= 1536 && k <= 1791 || k >= 64336 && k <= 65279 { "arabic" } else if k >= 1024 && k <= 1279 { "cyrillic" } else if k >= 19968 && k <= 40959 { "han" } else if k >= 12352 && k <= 12543 { "kana" } else if k >= 44032 && k <= 55215 { "hangul" } else if k >= 1424 && k <= 1535 { "hebrew" } else if k >= 880 && k <= 1023 { "greek" } else if k >= 2304 && k <= 2431 { "devanagari" } else if k >= 3584 && k <= 3711 { "thai" } else if k >= 65 && k <= 90 || k >= 97 && k <= 122 || k >= 192 && k <= 591 { "latin" } else { "" }
+        if !s.is_empty() { by[s] = (by.get(s) ?? 0) + 1; letters += 1 }
+    }
+    if letters < 12 { return Language { code: "", sure: 0.0 } }
+    var top = ""
+    var most = 0
+    for s in by.keys() { if by[s] > most { most = by[s]; top = s } }
+    let share = f64(most) / f64(letters)
+    let one = |code: str| Language { code, sure: share }
+    match top {
+        "cyrillic" => one("ru"), "han" => if (by.get("kana") ?? 0) * 10 > most { one("ja") } else { one("zh") }, "kana" => one("ja"), "hangul" => one("ko"), "hebrew" => one("he"), "greek" => one("el"), "devanagari" => one("hi"), "thai" => one("th")
+        "arabic" => Corpus.closest_(text, ["fa": ["و", "در", "به", "از", "که", "این", "را", "با", "است", "می", "برای", "آن", "یک", "هم", "تا", "شد", "های", "کرد", "ما", "نیز"], "ar": ["في", "من", "على", "إلى", "أن", "التي", "الذي", "عن", "هذا", "مع", "كان", "ما", "لا", "هو", "هذه", "قد", "بين", "كل", "ذلك", "أو"], "ur": ["کے", "میں", "کی", "ہے", "اور", "سے", "کا", "کو", "نے", "یہ", "پر", "ہیں", "بھی", "کہ", "ایک", "تھا", "گیا", "وہ", "جو", "ہو"]], share)
+        _ => Corpus.closest_(text, ["en": ["the", "and", "of", "to", "in", "is", "that", "it", "for", "with", "as", "was", "on", "are", "this", "be", "by", "you", "not", "or"], "de": ["der", "die", "und", "in", "den", "von", "zu", "das", "mit", "sich", "des", "auf", "für", "ist", "im", "nicht", "ein", "eine", "als", "auch"], "fr": ["de", "la", "le", "et", "les", "des", "en", "un", "du", "une", "que", "est", "pour", "qui", "dans", "par", "pas", "sur", "au", "avec"], "es": ["de", "la", "que", "el", "en", "y", "los", "del", "se", "las", "por", "un", "para", "con", "una", "es", "al", "lo", "como", "más"], "it": ["di", "che", "è", "e", "la", "il", "un", "per", "non", "una", "in", "sono", "mi", "ho", "lo", "ma", "si", "con", "del", "le"], "pt": ["de", "que", "não", "o", "a", "e", "do", "da", "em", "um", "para", "é", "com", "uma", "os", "no", "se", "na", "por", "mais"], "nl": ["de", "het", "een", "van", "en", "in", "is", "dat", "op", "te", "zijn", "voor", "met", "die", "niet", "aan", "er", "om", "ook", "als"], "tr": ["ve", "bir", "bu", "da", "de", "için", "ile", "çok", "ne", "olarak", "daha", "gibi", "kadar", "en", "ama", "o", "var", "sonra", "her", "mi"], "id": ["yang", "dan", "di", "itu", "dengan", "untuk", "tidak", "ini", "dari", "dalam", "akan", "pada", "juga", "saya", "ke", "karena", "tersebut", "bisa", "ada", "mereka"]], share)
+    }
+}
+fn Corpus.closest_(text: str, common: Map<str, List<str>>, share: f64) -> Language {
+    let words = Regex.all(r"[\p{L}\p{M}]+", text.slice(0, 4000).lower()).map(|m| m.text)
+    var best = ""
+    var hits = -1
+    var second = 0
+    for code in common.keys() {
+        let h = words.filter(|w| common[code].contains(w)).len()
+        if h > hits { second = max(hits, 0); hits = h; best = code } else if h > second { second = h }
+    }
+    if hits <= 0 { return Language { code: if common.has("en") { "" } else { "fa" }, sure: share * 0.3 } }
+    Language { code: best, sure: share * f64(hits - second) / f64(hits) }
+}
+
+/// Puts a mark where personal data was: mail addresses, telephone numbers, bank cards (only those that pass the Luhn check),
+/// IBANs, Iranian national codes that pass their check, and IP addresses. Persian and Arabic digits count too.
+fn Corpus.private(text: str) -> str {
+    var s = Regex.replace(r"[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}", text, "[email]")
+    s = Regex.replace(r"\b(?:IR|ir)\s?[0-9۰-۹٠-٩]{2}(?:[ ]?[0-9۰-۹٠-٩]{4}){5}[ ]?[0-9۰-۹٠-٩]{2}\b|\b[A-Z]{2}[0-9۰-۹٠-٩]{2}(?:[ ]?[A-Z0-9]{4}){3,7}\b", s, "[iban]")
+    s = Corpus.checked_(s, r"(?:[0-9۰-۹٠-٩][ -]?){15}[0-9۰-۹٠-٩]", "[card]", |x| Persian.card_ok(Regex.replace(r"\D", Persian.to_english(x), "")))
+    s = Regex.replace(r"(?:\+|00)98[ -]?[9۹٩][0-9۰-۹٠-٩]{2}[ -]?[0-9۰-۹٠-٩]{3}[ -]?[0-9۰-۹٠-٩]{4}|(?:\b|^)[0۰٠][9۹٩][0-9۰-۹٠-٩]{2}[ -]?[0-9۰-۹٠-٩]{3}[ -]?[0-9۰-۹٠-٩]{4}\b|\+[0-9۰-۹٠-٩]{1,3}[ -]?\(?[0-9۰-۹٠-٩]{2,4}\)?[ -]?[0-9۰-۹٠-٩]{3,4}[ -]?[0-9۰-۹٠-٩]{3,4}", s, "[phone]")
+    s = Corpus.checked_(s, r"\b[0-9۰-۹٠-٩]{10}\b", "[national-id]", |x| Persian.national_code_ok(Persian.to_english(x)))
+    Regex.replace(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b", s, "[ip]")
+}
+fn Corpus.checked_(text: str, pattern: str, mark: str, ok: fn(str) -> bool) -> str {
+    var out = ""
+    var at = 0
+    for m in Regex.all(pattern, text) { if ok(m.text) { out += text.slice(at, m.at) + mark; at = m.at + m.text.len() } }
+    out + text.slice(at, text.len())
+}
+/// The same text once: the key of a text for finding exact copies, after cleaning, without case and spaces.
+fn Corpus.key(text: str) -> str { Hash.sha256(Bytes.of(Regex.replace(r"\s+", Corpus.clean(text).lower(), " "))) }
+
+/// The rows of a JSONL file, one value in each line. Empty lines are left out; a broken line stops with its number.
+fn Corpus.read_lines<T>(text: str) -> List<T> fails {
+    var out: List<T> = []
+    var n = 0
+    for l in text.split("\n") { n += 1; if !l.trim().is_empty() { let v: T = Json.decode(l) catch e { fail "line {n}: {e}" }; out.push(v) } }
+    out
+}
+fn Corpus.lines<T>(rows: List<T>) -> str { "".join(rows.map(|r| Json.encode(r) + "\n")) }
+/// Writes `rows` as files of at most `size` rows: `name-00000.jsonl`, `name-00001.jsonl` ... in `folder`. Gives the paths.
+fn Corpus.shards<T>(folder: str, name: str, rows: List<T>, size: i64) -> List<str> fails needs { Fs } {
+    if !Fs.exists(folder) { Fs.make_dir(folder)? }
+    var paths: List<str> = []
+    for part in rows.chunks(max(1, size)) { let p = "{folder}/{name}-{Text.pad_left("{paths.len()}", 5, "0")}.jsonl"; Fs.write(p, Corpus.lines(part))?; paths.push(p) }
+    paths
+}
+
+/// A short picture of a text for finding near copies: `MinHash.of(text).like(other)` estimates how many of their five-word pieces they share.
+struct MinHash { mins: List<i64> }
+const MIN_SEEDS_: i64 = 128
+fn MinHash.word_hash_(s: str) -> i64 { var h = 1469598103934665603; for b in Bytes.of(s).list() { h = wrap_mul(bit_xor(h, i64(b)), 1099511628211) }; h }
+fn MinHash.mix_(h: i64, seed: i64) -> i64 { var x = bit_xor(h, wrap_mul(seed + 1, 7046029254386353131)); x = wrap_mul(bit_xor(x, wrap_shift_right(x, 31)), 7109453100751455733); x = wrap_mul(bit_xor(x, wrap_shift_right(x, 28)), 3584174582413917469); bit_and(bit_xor(x, wrap_shift_right(x, 32)), 9223372036854775807) }
+fn MinHash.of(text: str) -> MinHash {
+    let w = Regex.all(r"[\p{L}\p{N}\p{M}]+", text.lower()).map(|m| m.text)
+    let pieces = if w.len() <= 5 { [" ".join(w)] } else { (0).until(w.len() - 4).map(|i| " ".join(w.slice(i, i + 5))) }
+    let hashes = pieces.map(|p| MinHash.word_hash_(p))
+    MinHash { mins: (0).until(MIN_SEEDS_).map(|s| hashes.map(|h| MinHash.mix_(h, s)).min() ?? 0) }
+}
+fn MinHash.like(self, other: MinHash) -> f64 { f64((0).until(MIN_SEEDS_).filter(|i| self.mins[i] == other.mins[i]).len()) / f64(MIN_SEEDS_) }
+/// Which texts to keep, so that no two that are kept share more than about `limit` of their pieces (0.8 is usual).
+/// Texts are put into buckets first, so not every pair is compared. Gives the positions of the texts that stay.
+fn MinHash.keep(texts: List<str>, limit: f64) -> List<i64> {
+    let all = texts.map(|t| MinHash.of(t))
+    let rows = if limit >= 0.85 { 4 } else if limit >= 0.7 { 3 } else { 2 }
+    var buckets: Map<str, List<i64>> = [:]
+    var kept: List<i64> = []
+    var same: Map<str, bool> = [:]
+    for i in 0..all.len() {
+        let bands = (0).until(MIN_SEEDS_ / rows).map(|b| "{b}:{" ".join(all[i].mins.slice(b * rows, b * rows + rows).map(|x| "{x}"))}")
+        var copy = false
+        let exact = Corpus.key(texts[i])
+        if same.has(exact) { copy = true }
+        for k in bands { if !copy { for j in buckets.get(k) ?? [] { if !copy && all[i].like(all[j]) >= limit { copy = true } } } }
+        if !copy { kept.push(i); same[exact] = true; for k in bands { var l = buckets.get(k) ?? []; l.push(i); buckets[k] = l } }
+    }
+    kept
+}
+
+/// Byte-level BPE, as GPT-2 and most models since use it: every text is made of the 256 byte tokens, and learned pairs join them.
+/// `Bpe.learn` makes one from your texts, `Bpe.read` takes the `tokenizer.json` of a model, and both give the same numbers as the
+/// `tokenizers` library for the same file.
+struct Bpe { vocab: Map<str, i64>, words: Map<i64, str>, ranks: Map<str, i64>, special: Map<str, i64>, signs_: List<str> }
+/// The 256 bytes as the printable signs GPT-2 uses for them.
+fn Bpe.byte_signs_() -> List<str> {
+    var out: List<str> = []
+    for b in 0..256 { let shown = b >= 33 && b <= 126 || b >= 161 && b <= 172 || b >= 174; out.push(str.from_code(if shown { b } else { 256 + (0).until(b).filter(|x| !(x >= 33 && x <= 126 || x >= 161 && x <= 172 || x >= 174)).len() }) ?? "") }
+    out
+}
+/// The pieces a text is cut into before the pairs are joined: the pattern of GPT-2, also for spaces before a word.
+fn Bpe.pieces(text: str) -> List<str> {
+    let found = Regex.all(r"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+", text)
+    var out: List<str> = []
+    for i in 0..found.len() {
+        let t = found[i].text
+        let space = t.trim().is_empty()
+        let next = found.get(i + 1)
+        // spaces before something else give their last one to it, as `\s+(?!\S)` does
+        if space && next != None && !(next ?? found[i]).text.trim().is_empty() && found[i].at + t.len() == (next ?? found[i]).at {
+            if t.len() > 1 { out.push(t.slice(0, t.len() - 1)) }
+            let last = t.slice(t.len() - 1, t.len())
+            if last == " " && !(next ?? found[i]).text.starts_with(" ") && !(next ?? found[i]).text.starts_with("'") { out.push("\u{1}") } else { out.push(last) }
+        } else { out.push(t) }
+    }
+    // a lone space was kept back for the piece after it
+    var joined: List<str> = []
+    var held = false
+    for p in out { if p == "\u{1}" { held = true } else { joined.push(if held { " " + p } else { p }); held = false } }
+    joined
+}
+fn Bpe.signs_(piece: str, signs: List<str>) -> List<str> { Bytes.of(piece).list().map(|b| signs[i64(b)]) }
+fn Bpe.join_(self, piece: str, mut seen: Map<str, List<str>>) -> List<str> {
+    if let Some(done) = seen.get(piece) { return done }
+    var parts = Bpe.signs_(piece, self.signs_)
+    while parts.len() > 1 {
+        var best = -1
+        var at = -1
+        for i in 0..parts.len() - 1 { if let Some(r) = self.ranks.get("{parts[i]} {parts[i + 1]}") { if best < 0 || r < best { best = r; at = i } } }
+        if at < 0 { break }
+        let a = parts[at]
+        let b = parts[at + 1]
+        var next: List<str> = []
+        var i = 0
+        while i < parts.len() { if i + 1 < parts.len() && parts[i] == a && parts[i + 1] == b { next.push(a + b); i += 2 } else { next.push(parts[i]); i += 1 } }
+        parts = next
+    }
+    if seen.len() < 200000 { seen[piece] = parts }
+    parts
+}
+/// The numbers of a text. Special tokens such as `<|endoftext|>` that are written in the text stay one token.
+fn Bpe.encode(self, text: str) -> List<i64> { var seen: Map<str, List<str>> = [:]; self.encode_(text, mut seen) }
+/// The same for many texts at once; pieces that come again are joined only once.
+fn Bpe.encode_all(self, texts: List<str>) -> List<List<i64>> { var seen: Map<str, List<str>> = [:]; var out: List<List<i64>> = []; for t in texts { out.push(self.encode_(t, mut seen)) }; out }
+fn Bpe.encode_(self, text: str, mut seen: Map<str, List<str>>) -> List<i64> {
+    var out: List<i64> = []
+    var rest = text
+    while !rest.is_empty() {
+        var first = -1
+        var name = ""
+        for s in self.special.keys() { if let Some(at) = rest.find(s) { if first < 0 || at < first || at == first && s.len() > name.len() { first = at; name = s } } }
+        let plain = if first < 0 { rest } else { rest.slice(0, first) }
+        for p in Bpe.pieces(plain) { for t in self.join_(p, mut seen) { out.push(self.vocab.get(t) ?? -1) } }
+        if first < 0 { break }
+        out.push(self.special[name])
+        rest = rest.slice(first + name.len(), rest.len())
+    }
+    out
+}
+fn Bpe.decode(self, ids: List<i64>) -> str {
+    let signs = self.signs_
+    var back: Map<str, u8> = [:]
+    for b in 0..256 { back[signs[b]] = u8(b) }
+    var bytes: List<u8> = []
+    for id in ids { let w = self.words.get(id) ?? ""; if self.special.has(w) { bytes.append(Bytes.of(w).list()) } else { for c in w.chars() { if let Some(b) = back.get(c) { bytes.push(b) } } } }
+    Bytes.from_list(bytes).text() ?? ""
+}
+fn Bpe.size(self) -> i64 { self.vocab.len() }
+
+struct BpeModel_ { vocab: Map<str, i64>, merges: List<str> }
+struct BpeFile_ { model: BpeModel_, added_tokens: List<BpeAdded_> }
+struct BpeAdded_ { id: i64, content: str, special: bool }
+struct BpeModelPairs_ { vocab: Map<str, i64>, merges: List<List<str>> }
+struct BpeFilePairs_ { model: BpeModelPairs_, added_tokens: List<BpeAdded_> }
+fn Bpe.made_(vocab: Map<str, i64>, merges: List<str>, added: List<BpeAdded_>) -> Bpe {
+    var ranks: Map<str, i64> = [:]
+    for i in 0..merges.len() { ranks[merges[i]] = i }
+    var words: Map<i64, str> = [:]
+    var all = vocab
+    var special: Map<str, i64> = [:]
+    for a in added { all[a.content] = a.id; special[a.content] = a.id }
+    for k in all.keys() { words[all[k]] = k }
+    Bpe { vocab: all, words, ranks, special, signs_: Bpe.byte_signs_() }
+}
+/// The tokenizer of a model from its `tokenizer.json` (byte-level BPE, as GPT-2, Llama 3, Qwen, Whisper and many others).
+fn Bpe.read(json: str) -> Bpe fails {
+    let f: BpeFile_ = Json.decode(json) catch _ { let p: BpeFilePairs_ = Json.decode(json) catch e { fail "this is no byte-level BPE tokenizer.json: {e}" }; return Bpe.made_(p.model.vocab, p.model.merges.map(|m| " ".join(m)), p.added_tokens) }
+    Bpe.made_(f.model.vocab, f.model.merges, f.added_tokens)
+}
+/// Learns a tokenizer of `size` tokens from texts; `special` get the first numbers.
+fn Bpe.learn(texts: List<str>, size: i64, special: List<str>) -> Bpe {
+    let signs = Bpe.byte_signs_()
+    var count: Map<str, i64> = [:]
+    for t in texts { for p in Bpe.pieces(t) { let k = " ".join(Bpe.signs_(p, signs)); count[k] = (count.get(k) ?? 0) + 1 } }
+    var words = count.keys().map(|k| k.split(" "))
+    let times = count.keys().map(|k| count[k])
+    var vocab: Map<str, i64> = [:]
+    for s in special { vocab[s] = vocab.len() }
+    for s in signs { vocab[s] = vocab.len() }
+    var merges: List<str> = []
+    while vocab.len() < size {
+        var pairs: Map<str, i64> = [:]
+        for w in 0..words.len() { let p = words[w]; for i in 0..p.len() - 1 { let k = "{p[i]} {p[i + 1]}"; pairs[k] = (pairs.get(k) ?? 0) + times[w] } }
+        var best = ""
+        var most = 0
+        for k in pairs.keys() { let n = pairs[k]; if n > most || n == most && n > 0 && k < best { most = n; best = k } }
+        if most < 2 { break }
+        let ab = best.split(" ")
+        merges.push(best)
+        vocab[ab[0] + ab[1]] = vocab.len()
+        for w in 0..words.len() {
+            let p = words[w]
+            if p.len() < 2 { continue }
+            var next: List<str> = []
+            var i = 0
+            while i < p.len() { if i + 1 < p.len() && p[i] == ab[0] && p[i + 1] == ab[1] { next.push(ab[0] + ab[1]); i += 2 } else { next.push(p[i]); i += 1 } }
+            words[w] = next
+        }
+    }
+    Bpe.made_(vocab, merges, special.map(|s| BpeAdded_ { id: vocab[s], content: s, special: true }))
+}
+/// The tokenizer as a `tokenizer.json` that the `tokenizers` library and the models of Hugging Face can read.
+fn Bpe.json(self) -> str {
+    // special tokens are in the vocabulary too, or the library gives them new numbers
+    let plain = self.vocab
+    let order = self.ranks.keys().sort_by(|k| self.ranks[k])
+    let added = self.special.keys().map(|k| "\{\"id\":{self.special[k]},\"content\":{Json.encode(k)},\"single_word\":false,\"lstrip\":false,\"rstrip\":false,\"normalized\":false,\"special\":true\}")
+    "\{\"version\":\"1.0\",\"truncation\":null,\"padding\":null,\"added_tokens\":[{",".join(added)}],\"normalizer\":null,\"pre_tokenizer\":\{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"trim_offsets\":true,\"use_regex\":true\},\"post_processor\":null,\"decoder\":\{\"type\":\"ByteLevel\",\"add_prefix_space\":true,\"trim_offsets\":true,\"use_regex\":true\},\"model\":\{\"type\":\"BPE\",\"dropout\":null,\"unk_token\":null,\"continuing_subword_prefix\":null,\"end_of_word_suffix\":null,\"fuse_unk\":false,\"byte_fallback\":false,\"vocab\":{Json.encode(plain)},\"merges\":{Json.encode(order)}\}\}"
+}

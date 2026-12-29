@@ -2,7 +2,7 @@
 use crate::{ir::IProg, rt::*};
 use std::path::Path;
 fn no(c: &mut Ctx, _: &[u64]) -> u64 { c.fail("this works only in a web page: build it with `--target web`") }
-pub const TABLE: &[(&str, F)] = &[("App.start_", no), ("Stage.play_", no), ("Browser.keep", no), ("Browser.load", no), ("Browser.forget", no), ("Browser.title", no), ("Browser.go", no), ("Browser.fetch", no), ("Browser.after", no), ("Browser.copy", no), ("Browser.tone", no), ("Browser.now", no)];
+pub const TABLE: &[(&str, F)] = &[("App.start_", no), ("Stage.play_", no), ("Browser.keep", no), ("Browser.load", no), ("Browser.forget", no), ("Browser.title", no), ("Browser.go", no), ("Browser.fetch", no), ("Browser.after", no), ("Browser.copy", no), ("Browser.tone", no), ("Browser.now", no), ("Js.ask_", no), ("Js.back_", no)];
 
 /// The runtime without and with `Regex`.
 const RUNTIME: [&[u8]; 2] = [include_bytes!("../web/runtime.wasm.gz"), include_bytes!("../web/runtime-patterns.wasm.gz")]; const GLUE: &str = include_str!("../web/zurvan.js");

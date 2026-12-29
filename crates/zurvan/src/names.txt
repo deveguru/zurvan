@@ -194,6 +194,8 @@ Browser.after
 Browser.copy
 Browser.tone
 Browser.now
+Js.ask_
+Js.back_
 keccak_
 ripemd_
 hmac512_

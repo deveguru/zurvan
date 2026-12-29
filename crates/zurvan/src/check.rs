@@ -333,6 +333,12 @@ impl Ck {
                 TS::Each { var, list, body: b? }
             }
             SK::Set { place, op, val } => {
+                // `page.title = "x"` on a value of the browser
+                if let (EK::Field(b, _) | EK::Index(b, _), Some(js)) = (&place.k, self.adt_ix.get("Js").copied()) { if self.maybe_js(b, js) { let x = self.expr(b, None)?; if self.zonk(&x.ty) == Ty::Adt(js, vec![]) {
+                    if op.is_some() { return errh("type", s.sp, "a value of the browser is changed as a whole", "`x.count = x.count.as_int() + 1`") }
+                    let name = match &place.k { EK::Index(_, i) => (**i).clone(), EK::Field(_, f) => Expr { k: EK::Str(vec![SPart::Lit(f.clone())]), sp: place.sp }, _ => unreachable!() };
+                    let id = self.fn_ix["Js.assign"]; let a = [Arg { name: None, mt: false, e: js_of(&name) }, Arg { name: None, mt: false, e: js_of(val) }]; let e = self.call(id, Some((b, x)), &a, None, s.sp)?; return Ok(TS::Expr(e))
+                } } }
                 let p = self.place(place, "change")?;
                 let v = self.expr(val, Some(&p.ty))?;
                 let v = self.fit(v, &p.ty, val.sp)?;
@@ -394,6 +400,9 @@ impl Ck {
         let y = self.fit(y, &x.ty.clone(), b.sp)?; Ok((x, y))
     }
     fn wake(&mut self, id: u32) { if let Some(f) = self.lazy.remove(&id) { self.queue.insert(0, (id, f, false)) } }
+    fn is_js(&self, x: &TE) -> bool { self.adt_ix.get("Js").is_some_and(|js| self.zonk(&x.ty) == Ty::Adt(*js, vec![])) }
+    /// A quick look at the name in front, so that ordinary places are not checked twice.
+    fn maybe_js(&mut self, e: &Expr, js: u32) -> bool { match &e.k { EK::Name(n) => match self.find(n) { Some(v) => match self.zonk(&v.2) { Ty::Adt(i, _) => i == js || self.p.adts[i as usize].is_struct, Ty::List(_) | Ty::Map(..) => true, _ => false }, None => false }, EK::Field(b, _) | EK::Index(b, _) => self.maybe_js(b, js), EK::Method(..) | EK::Call(..) | EK::Try(_) => true, _ => false } }
     fn uses(&mut self, n: &[u32], sp: Span) { for s in n { self.fx().used.entry(*s).or_insert(sp); } }
     fn method(&self, t: &Ty, n: &str) -> Option<u32> {
         let h = match t { Ty::List(_) => "List", Ty::Map(..) => "Map", Ty::Str => "str", Ty::F64 => "f64", Ty::Bool => "bool", Ty::Int(k) => k.name(), Ty::Adt(i, _) => &self.p.adts[*i as usize].name, _ => return None };
@@ -454,10 +463,13 @@ impl Ck {
             EK::Field(b, f) => {
                 if let EK::Name(n) = &b.k { let m = format!("{n}.{f}"); if self.find(n).is_none() && self.fn_ix.contains_key(&m) { return self.expr(&Expr { k: EK::Name(m), sp }, want) } }
                 if let EK::Name(n) = &b.k { if self.find(n).is_none() && self.adt_ix.contains_key(n) { return self.variant(Some(n), f, &[], want, sp) } }
-                let x = self.expr(b, None)?; let (i, t) = self.field(&x.ty.clone(), f, sp)?; te(TK::Field(Box::new(x), i), t, sp)
+                let x = self.expr(b, None)?;
+                if self.is_js(&x) && !f.ends_with('_') { let a = [Arg { name: None, mt: false, e: js_of(&Expr { k: EK::Str(vec![SPart::Lit(f.clone())]), sp }) }]; let id = self.fn_ix["Js.field"]; return self.call(id, Some((b, x)), &a, None, sp) }
+                let (i, t) = self.field(&x.ty.clone(), f, sp)?; te(TK::Field(Box::new(x), i), t, sp)
             }
             EK::Index(b, i) => {
                 let x = self.expr(b, None)?;
+                if self.is_js(&x) { let a = [Arg { name: None, mt: false, e: js_of(i) }]; let id = self.fn_ix["Js.field"]; return self.call(id, Some((b, x)), &a, None, sp) }
                 match self.zonk(&x.ty) {
                     Ty::List(t) => { let i = self.index(i)?; te(TK::Index(Box::new(x), Box::new(i)), *t, sp) }
                     Ty::Map(k, v) => { let y = self.expr(i, Some(&k))?; let y = self.fit(y, &k, i.sp)?; te(TK::Index(Box::new(x), Box::new(y)), *v, sp) }
@@ -612,6 +624,12 @@ impl Ck {
                 } }
                 let x = self.expr(r, None)?; let t = self.zonk(&x.ty);
                 if t == Ty::Err { return Ok(x) }
+                // whatever the library itself does not know is asked of the browser
+                if self.is_js(&x) && !n.ends_with('_') && self.method(&t, n).is_none_or(|id| self.p.fns[id as usize].sig.ps[0].0 != "self") {
+                    let l = Arg { name: None, mt: false, e: Expr { k: EK::List(args.iter().map(|a| js_of(&a.e)).collect()), sp } };
+                    if n == "new" { let id = self.fn_ix["Js.build"]; return self.call(id, Some((r, x)), &[l], None, sp) }
+                    let id = self.fn_ix["Js.method"]; return self.call(id, Some((r, x)), &[Arg { name: None, mt: false, e: Expr { k: EK::Str(vec![SPart::Lit(n.clone())]), sp } }, l], None, sp)
+                }
                 if let Some(id) = self.method(&t, n) { return self.call(id, Some((r, x)), args, want, sp) }
                 if let Ty::Adt(i, a) = &t { let d = &self.p.adts[*i as usize]; if d.is_struct { if let Some(k) = d.vars[0].1.iter().position(|f| &f.0 == n && matches!(f.1, Ty::Fn(..))) { let ft = d.vars[0].1[k].1.subst(a); return self.callv(te(TK::Field(Box::new(x), k), ft, sp), args, sp) } } }
                 let s = self.show(&t); if matches!(t, Ty::Var(_)) { return errh("unknown_type", r.sp, "the type of this value is not known yet", "write it: `let x: List<i64> = []`") }
@@ -634,6 +652,8 @@ impl Ck {
     }
     fn args(&mut self, s: &Sig, ta: &[Ty], skip: usize, args: &[Arg], sp: Span) -> Res<Vec<TArg>> {
         let ps = &s.ps[skip..]; let sg = || format!("{}({})", s.name, ps.iter().map(|p| format!("{}{}: {}", if p.2 { "mut " } else { "" }, p.0, self.show(&p.1))).collect::<Vec<_>>().join(", "));
+        // what a browser lets one leave out may be left out
+        let some: Vec<Arg>; let args = if args.len() < ps.len() && s.name.starts_with("Web.") && args.iter().all(|a| a.name.is_none()) && ps[args.len()..].iter().all(|p| matches!(p.1, Ty::Adt(OPTION, _))) { some = args.iter().cloned().chain((args.len()..ps.len()).map(|_| Arg { name: None, mt: false, e: Expr { k: EK::Name("None".into()), sp } })).collect(); &some[..] } else { args };
         if args.len() != ps.len() { return errh("arguments", sp, format!("`{}` takes {} value(s), here are {}", s.name, ps.len(), args.len()), sg()) }
         let mut slot: Vec<Option<&Arg>> = vec![None; ps.len()];
         for (i, a) in args.iter().enumerate() { let k = match &a.name { Some(n) => match ps.iter().position(|p| &p.0 == n) { Some(k) => k, None => return errh("arguments", a.e.sp, format!("no parameter is called `{n}`"), sg()) }, None => i }; if slot[k].is_some() { return errh("arguments", a.e.sp, format!("`{}` gets two values", ps[k].0), sg()) } slot[k] = Some(a) }
@@ -644,7 +664,10 @@ impl Ck {
             else { if a.mt { return err("mut", a.e.sp, format!("`{}` does not change this value, remove `mut`", s.name)) }
                 // functions without written types are checked last, when the other values have fixed the types
                 if matches!(a.e.k, EK::Lambda(..)) { later.push((i, a, t)); out.push(None); continue }
-                let x = self.expr(&a.e, Some(&t))?; out.push(Some(TArg::Val(self.fit(x, &t, a.e.sp)?))) }
+                let x = self.expr(&a.e, Some(&t))?;
+                // a value where a browser takes one that may be missing: as in JavaScript, it is simply given
+                let x = if s.name.starts_with("Web.") && matches!(t, Ty::Adt(OPTION, _)) && !matches!(self.zonk(&x.ty), Ty::Adt(OPTION, _) | Ty::Var(_) | Ty::Err) { let w = Expr { k: EK::Call(Box::new(Expr { k: EK::Name("Some".into()), sp: a.e.sp }), vec![a.clone()]), sp: a.e.sp }; self.expr(&w, Some(&t))? } else { x };
+                out.push(Some(TArg::Val(self.fit(x, &t, a.e.sp)?))) }
         }
         for (i, a, t) in later { let x = self.expr(&a.e, Some(&t))?; out[i] = Some(TArg::Val(self.fit(x, &t, a.e.sp)?)) }
         Ok(out.into_iter().flatten().collect())
@@ -793,4 +816,9 @@ impl Zonk<'_> {
             TK::Provide(v, b) => { for (_, x) in v { if let Some(x) = x { self.te(x) } } self.te(b) }
         }
     }
+}
+/// A value on its way to the browser; a function written in place becomes one that the browser can call.
+fn js_of(e: &Expr) -> Expr {
+    let sp = e.sp; let f = match &e.k { EK::Lambda(ps, _) => format!("back{}", ps.len()), _ => "of".into() };
+    Expr { k: EK::Method(Box::new(Expr { k: EK::Name("Js".into()), sp }), f, vec![Arg { name: None, mt: false, e: e.clone() }]), sp }
 }

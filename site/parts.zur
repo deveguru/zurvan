@@ -1,7 +1,7 @@
 // The parts every page of zurvan.guru is made of. The style is called Katibeh, "inscription": stepped corners like the walls
 // of Persepolis, numbers in Old Persian cuneiform, wedges as marks, and faces cut with a single line.
 const REPO: str = "https://github.com/deveguru/zurvan"
-const VERSION: str = "18"
+const VERSION: str = "19"
 const ZURVAN: str = "0.6.0"
 
 /// The words of a page in its language.

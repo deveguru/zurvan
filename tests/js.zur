@@ -1,0 +1,67 @@
+// The bridge to the browser. Runs in Node (tests/page.py) with what Node has of the web, and in a real browser by tests/browser.py.
+struct Size { width: i64, name: str? }
+test "names of the browser, as they are" {
+    let web = Js.window()
+    assert web.Math.max(1, 5, 3).as_int() == 5 && web.parseInt("42px").as_int() == 42 && web.Math.PI.as_number() > 3.14
+    let u = web.URL.new("https://zurvan.guru/fa?tea=%DA%86%D8%A7%DB%8C#x")
+    assert u.hostname.as_text() == "zurvan.guru" && u.searchParams.get("tea").as_text() == "چای" && u.searchParams.get("no").is_none()
+    u.hash = "end"
+    u.searchParams.append("n", 7)
+    assert u.href.as_text().ends_with("&n=7#end") && u["protocol"].as_text() == "https:"
+}
+test "whole values there and back" {
+    let web = Js.window()
+    let o = web.Object.assign(Js.object(), Size { width: 3, name: None })
+    assert web.Object.keys(o).length.as_int() == 1
+    o.name = "a\"b\n🐉"
+    o.list = [1, 2, 3]
+    let s: Size = o.as_value()?
+    assert s == Size { width: 3, name: Some("a\"b\n🐉") } && o.list[1].as_int() == 2 && o.list.as_list().map(|x| x.as_int()).sum() == 6
+    assert web.JSON.stringify(["a": [1.5, 2.0]]).as_text() == "\{\"a\":[1.5,2]\}"
+    let b = Js.bytes(Bytes.of("سلام"))
+    assert b.length.as_int() == 8 && web.TextDecoder.new().decode(b).as_text() == "سلام" && web.TextEncoder.new().encode("تا").as_bytes().text() == Some("تا")
+}
+test "functions of the program are called by the browser" {
+    let web = Js.window()
+    let l = web.Array.of(3, 1, 2)
+    assert l.map(|x, i| x.as_int() * 10 + i.as_int()).join(",").as_text() == "30,11,22"
+    l.sort(|a, b| b.as_int() - a.as_int())
+    assert l.join("").as_text() == "321" && l.reduce(|a, x| a.as_int() + x.as_int(), 0).as_int() == 6
+    // what a callback has to remember lives in an object of the browser
+    let box = Js.object()
+    box.n = 0
+    l.forEach(|x| { box.n = box.n.as_int() + x.as_int() })
+    assert box.n.as_int() == 6
+    let twice = Js.back1(|x| x.as_int() * 2)
+    assert Js.run(twice, [Js.of(21)]).as_int() == 42 && Js.is(l, web.Array) && !Js.is(l, web.Map)
+}
+test "mistakes have their message" {
+    let web = Js.window()
+    let bad = Js.try_method(web.JSON, "parse", [Js.of("\{oops")]) catch e { assert e.message.starts_with("SyntaxError: "); Js.none() }
+    assert bad.is_none()
+    let no = Js.try_method(web, "noSuchThing", []) catch e { assert e.message.contains("`noSuchThing` is not there"); Js.none() }
+    assert no.is_none() && web.noSuchThing.is_none()
+    let far = Js.try_field(web.noSuchThing, "x") catch e { assert e.message.contains("no `x`"); Js.none() }
+    assert far.is_none()
+}
+test "WebAssembly by hand" {
+    let web = Js.window()
+    // (func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add)
+    let code = Js.bytes(Hex.read("0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b") ?? Bytes.of(""))
+    assert web.WebAssembly.validate(code).as_bool()
+    let m = web.WebAssembly.Instance.new(web.WebAssembly.Module.new(code))
+    assert m.exports.add(40, 2).as_int() == 42
+}
+test "the typed web: every name is checked before it runs" {
+    let u = Web.URL.new("https://zurvan.guru/fa?tea=1")
+    u.searchParams().append("n", "۷")
+    u.set_hash("end")
+    assert u.hostname() == "zurvan.guru" && u.searchParams().get("tea") == Some("1") && u.searchParams().get("no") == None && u.href().ends_with("#end")
+    assert u.searchParams().getAll("n") == ["۷"] && u.searchParams().size() == 2
+    let e = Web.TextEncoder.new()
+    assert e.encoding() == "utf-8" && e.encode("سلام").as_bytes().text() == Some("سلام")
+    let c = Web.AbortController.new()
+    assert !c.signal().aborted()
+    c.abort()
+    assert c.signal().aborted()
+}

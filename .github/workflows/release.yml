@@ -12,17 +12,21 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0 && rustup target add ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cargo build --profile tiny --locked -p zurvan-tiny --target ${{ matrix.target }}
       - run: python tests/run.py ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }}
       - shell: bash
-        run: mkdir out && cp target/${{ matrix.target }}/release/${{ matrix.exe }} out/${{ matrix.name }}
+        run: mkdir out && cp target/${{ matrix.target }}/release/${{ matrix.exe }} out/${{ matrix.name }}; X=${{ matrix.exe }}; mkdir small && cp target/${{ matrix.target }}/tiny/zurvan-tiny${X#zurvan} small/${{ matrix.name }}.small
       - uses: actions/upload-artifact@v4
         with: { name: "${{ matrix.name }}", path: out }
+      - uses: actions/upload-artifact@v4
+        with: { name: "small-${{ matrix.name }}", path: small }
   publish:
     needs: build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
+      - run: mkdir small && mv out/*.small small/ && cp out/zurvan-linux-x64 tool && chmod 755 tool && for f in out/zurvan-linux-x64 out/zurvan-windows-x64.exe; do ./tool bundle $f small/zurvan-linux-x64.small small/zurvan-windows-x64.exe.small; done
       - run: cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS # the signed list for `zurvan update` is made by the owner, not here
       - run: gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --title "Zurvan $GITHUB_REF_NAME" --generate-notes
         env: { GH_TOKEN: "${{ github.token }}" }

@@ -89,6 +89,7 @@ fn List.first<T>(self) -> T? { self.get(0) }
 fn List.last<T>(self) -> T? { self.get(self.len() - 1) }
 fn List.map<T, U>(self, f: fn(T) -> U) -> List<U> {
     var out: List<U> = []
+    out.reserve(self.len())
     for x in self { out.push(f(x)) }
     out
 }
@@ -155,6 +156,7 @@ fn List.chunks<T>(self, size: i64) -> List<List<T>> {
 }
 fn i64.until(self, end: i64) -> List<i64> {
     var out: List<i64> = []
+    if end > self && (self >= 0 || end < 0) { out.reserve(end - self) }
     for i in self..end { out.push(i) }
     out
 }

@@ -14,6 +14,8 @@
 - **A control panel, first part:** `zurvan panel` installs it on a Linux server: load, sites, logs, backups and going back to one. It is written in Zurvan and has no rights of its own; a small helper does a closed list of works by name and writes down each one. Signing in needs the six digits of an authenticator app (`Totp` in the library).
 - `Tcp.open("unix:/run/x.sock", ...)` opens a door on the same computer.
 - **`zurvan hardware`** looks at the computer and says what Zurvan makes of it, with the reason for every decision. Services get their limits from it.
+- **Small programs are small:** the compiler carries a second runtime of 1.3 MB and takes it for every program that uses no network, database, patterns or ciphers. A finished `hello` is 1.3 MB instead of 14.7.
+- **Less memory:** 4.7 MB instead of 16 for a small program on Linux; lists made with `until` and `map` take their room at once.
 - **Packages straight from GitHub:** `zurvan add github:owner/repo@tag`, fixed to one commit. `GitHub` in the library searches and reads open source projects.
 - **`zurvan mcp`:** the compiler as a tool server for coding agents: look things up, check, test.
 - **Any service from a description:** `Connector`, with 21 descriptions in `examples/services`: SMS, shops, models, messengers. A fifth payment gateway, Aqaye Pardakht.

@@ -13,6 +13,9 @@ jobs:
       - run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0 && rustup target add ${{ matrix.target }} x86_64-unknown-none
       - run: cargo test --locked -p zurvan-core --target ${{ matrix.target }} && cargo build --locked -p zurvan-core --target x86_64-unknown-none
       - run: cargo build --release --locked --target ${{ matrix.target }}
+      - run: cargo build --profile tiny --locked -p zurvan-tiny --target ${{ matrix.target }}
+      - shell: bash
+        run: T=target/${{ matrix.target }}; X=${{ matrix.exe }}; S=$T/tiny/zurvan-tiny${X#zurvan}; ls -la $S; cp $T/release/$X tool-$X && ./tool-$X bundle $T/release/$X $S $S && rm tool-$X
       - run: python bench/start.py target/${{ matrix.target }}/release/${{ matrix.exe }}
       - run: cargo test --release --locked --lib --target ${{ matrix.target }}
       - run: python tests/run.py ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }}

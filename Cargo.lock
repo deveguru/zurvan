@@ -2230,3 +2230,10 @@ version = "0.5.2"
 dependencies = [
  "zurvan",
 ]
+
+[[package]]
+name = "zurvan-tiny"
+version = "0.5.2"
+dependencies = [
+ "zurvan",
+]

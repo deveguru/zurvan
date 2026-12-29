@@ -1,0 +1,10 @@
+[package]
+name = "zurvan-tiny"
+version = "0.5.2"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+authors = ["Guru DragonBlood"]
+description = "The small runtime: what a finished program needs that uses no network, no database, no patterns and no ciphers"
+
+[dependencies]
+zurvan = { path = "../zurvan", default-features = false }

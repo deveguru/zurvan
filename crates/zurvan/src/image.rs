@@ -8,6 +8,17 @@ const MARK: &[u8; 16] = b"ZURVAN-PROGRAM-2"; const TAIL: u64 = 40;
 
 /// Machine code knows places inside the runtime, so both must come from the same version.
 fn fingerprint() -> String { use sha2::Digest; let mut h = sha2::Sha256::new(); for x in rt::TABLE.iter() { h.update(x.0); h.update([0]) } h.update(format!("{:?}", [rt::C_TRAP, rt::C_LIMIT, rt::C_TABLE, rt::C_OUT, rt::C_STRS, rt::C_POKE, rt::C_NATIVE, rt::C_SP, rt::C_PARKED, rt::C_GO, rt::C_ENTRY, rt::C_RESULT, rt::C_REAL, rt::C_NOW, rt::C_HELP, rt::C_MORE, rt::P_FREE, rt::P_USED])); format!("{} {}", env!("CARGO_PKG_VERSION"), crate::native::hex(&h.finalize()[..8])) }
+// The compiler carries the small runtimes at its own end: two packed files, their sizes, and a mark.
+const BUNDLE: &[u8; 16] = b"ZURVAN-RUNTIMES1";
+fn behind(b: &[u8]) -> Option<[usize; 3]> { let n = b.len().checked_sub(32)?; if &b[n + 16..] != BUNDLE { return None } let size = |i: usize| u64::from_le_bytes(b[n + 8 * i..n + 8 * i + 8].try_into().unwrap()) as usize; let two = n.checked_sub(size(1))?; Some([two.checked_sub(size(0))?, two, n]) }
+/// The file without what is behind it.
+pub fn alone(mut b: Vec<u8>) -> Vec<u8> { if let Some([at, ..]) = behind(&b) { b.truncate(at) } b }
+pub fn bundle(b: Vec<u8>, linux: &[u8], windows: &[u8]) -> Vec<u8> { let mut b = alone(b); let mut sizes = vec![]; for x in [linux, windows] { let mut z = flate2::write::GzEncoder::new(vec![], flate2::Compression::best()); z.write_all(x).unwrap(); let z = z.finish().unwrap(); sizes.extend((z.len() as u64).to_le_bytes()); b.extend(z) } b.extend(sizes); b.extend(BUNDLE); b }
+/// The small runtime out of the compiler `me`, when this program needs nothing that only the full one has.
+#[cfg(feature = "full")] pub fn small(me: &[u8], windows: bool, p: &IProg) -> Option<Vec<u8>> {
+    let [a, b, n] = behind(me)?; let keep = opt::used(p); if p.fns.iter().zip(&keep).filter(|x| *x.1).flat_map(|x| x.0.blocks.iter().flatten()).any(|i| matches!(i, I::Rt(_, f, ..) if !rt::is_small(rt::TABLE[*f as usize].0))) { return None }
+    let mut o = vec![]; flate2::read::GzDecoder::new(if windows { &me[b..n] } else { &me[a..b] }).read_to_end(&mut o).ok()?; Some(o)
+}
 /// The runtime `base` with the program at its end.
 pub fn write(mut base: Vec<u8>, mut p: IProg) -> Result<Vec<u8>, String> {
     p.tests.clear(); let keep = opt::used(&p); for (f, k) in p.fns.iter_mut().zip(&keep) { if !k { f.blocks.clear() } }

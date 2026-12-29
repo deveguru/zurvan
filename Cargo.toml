@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/zurvan", "crates/page", "crates/play"]
+members = ["crates/core", "crates/zurvan", "crates/page", "crates/play", "crates/tiny"]
 default-members = ["crates/core", "crates/zurvan"]
 exclude = ["tools"]
 resolver = "3"
@@ -15,6 +15,16 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 panic = "abort"
+
+# the small runtime of finished programs
+[profile.tiny]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+[profile.tiny.package.zurvan-core]
+opt-level = 3
 
 [profile.release]
 opt-level = 3

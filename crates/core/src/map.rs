@@ -4,7 +4,7 @@
 use crate::{heap::*, obj::*};
 use core::hash::Hasher;
 
-#[repr(C)] pub(crate) struct Tab { _head: u64, pairs: *mut [u64; 2], slots: *mut u64, gone: *mut u64, len: u32, live: u32, cap: u32, mask: u32, sip: u32 }
+#[repr(C)] pub(crate) struct Tab { _head: u64, pairs: *mut [u64; 2], slots: *mut u64, gone: *mut u64, len: u32, live: u32, cap: u32, mask: u32, sip: u32, /** where the last key was found: `m[k] = (m.get(k) ?? 0) + 1` looks twice for the same one */ last: core::cell::Cell<u32> }
 const FEW: u32 = 8; const LONG: usize = 128; const FREE: u64 = 0;
 fn tab<'a>(v: u64) -> &'a mut Tab { unsafe { &mut *(v as *mut Tab) } }
 pub fn map_len(v: u64) -> usize { tab(v).live as usize }
@@ -49,7 +49,7 @@ pub(crate) fn copy(h: &mut Heap, v: u64) -> u64 {
 
 impl Heap {
     /// An empty map with room for `cap` keys.
-    pub fn map(&mut self, str_key: bool, refs: bool, cap: usize) -> u64 { let p = self.alloc(size_of::<Tab>()); let head = 1 | (MAP as u64) << 32 | (str_key as u64) << 40 | (refs as u64) << 48; unsafe { *(p as *mut Tab) = Tab { _head: head, pairs: core::ptr::null_mut(), slots: core::ptr::null_mut(), gone: core::ptr::null_mut(), len: 0, live: 0, cap: 0, mask: 0, sip: 0 } } if cap > 0 { self.grow(p as u64, cap) } p as u64 }
+    pub fn map(&mut self, str_key: bool, refs: bool, cap: usize) -> u64 { let p = self.alloc(size_of::<Tab>()); let head = 1 | (MAP as u64) << 32 | (str_key as u64) << 40 | (refs as u64) << 48; unsafe { *(p as *mut Tab) = Tab { _head: head, pairs: core::ptr::null_mut(), slots: core::ptr::null_mut(), gone: core::ptr::null_mut(), len: 0, live: 0, cap: 0, mask: 0, sip: 0, last: core::cell::Cell::new(0) } } if cap > 0 { self.grow(p as u64, cap) } p as u64 }
     /// Makes the pairs dense, with room for `n`, and builds the index.
     fn grow(&mut self, v: u64, n: usize) {
         let t = tab(v); assert!(n < 1 << 30, "a map is too large"); let size = Heap::room(n.max(4) * 16); let cap = size / 16;
@@ -68,12 +68,13 @@ impl Heap {
     }
     fn find(&self, v: u64, k: Key) -> Option<(usize, usize)> {
         let t = tab(v); if t.mask == 0 { return (0..t.len as usize).find(|i| !is_gone(t, *i) && same(k, unsafe { (*t.pairs.add(*i))[0] })).map(|i| (0, i)) }
-        unsafe { seek(t, k, hash_of(k, self.seed, t.sip != 0)) }
+        let r = unsafe { seek(t, k, hash_of(k, self.seed, t.sip != 0)) }; if let Some((_, i)) = r { t.last.set(i as u32) } r
     }
     pub fn map_get(&self, v: u64, k: Key) -> Option<u64> { self.find(v, k).map(|(_, i)| unsafe { (*tab(v).pairs.add(i))[1] }) }
     /// Sets a value and gives back the old one. `new` makes the key when it is not there yet; the map then owns it.
     pub fn map_put_with(&mut self, v: u64, k: Key, x: u64, new: impl FnOnce(&mut Heap) -> u64) -> Option<u64> {
-        let t = tab(v); let h = if t.mask > 0 { hash_of(k, self.seed, t.sip != 0) } else { 0 };
+        let t = tab(v); if t.mask > 0 { let i = t.last.get() as usize; if i < t.len as usize && !is_gone(t, i) && same(k, unsafe { (*t.pairs.add(i))[0] }) { return Some(core::mem::replace(unsafe { &mut (*t.pairs.add(i))[1] }, x)) } }
+        let h = if t.mask > 0 { hash_of(k, self.seed, t.sip != 0) } else { 0 };
         let hit = if t.mask > 0 { unsafe { seek(t, k, h) } } else { self.find(v, k) };
         if let Some((_, i)) = hit { return Some(core::mem::replace(unsafe { &mut (*t.pairs.add(i))[1] }, x)) }
         let kv = new(self); let full = t.len == t.cap; if full { let n = t.live as usize; self.grow(v, if n < 4 { 4 } else { n * 2 }) }

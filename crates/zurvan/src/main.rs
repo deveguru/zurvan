@@ -33,13 +33,16 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
   PATH is a .zur file or a folder; without it, the current folder.";
 /// The program file for `target`: the matching runtime with the machine code at its end.
 fn pack(p: IProg, target: &str) -> Vec<u8> {
-    let me = std::env::current_exe().unwrap(); let own = if cfg!(windows) { "windows" } else { "linux" }; let base = if target == own { me.clone() } else { match target { "linux" => me.with_file_name("zurvan-linux-x64"), "windows" => me.with_file_name("zurvan-windows-x64.exe"), _ => die(format!("unknown target `{target}`: linux, windows or web")) } };
-    let b = std::fs::read(&base).unwrap_or_else(|_| die(format!("{} is missing; it comes with the full download", base.display()))); image::write(b, p).unwrap_or_else(|e| die(e))
+    let me = std::env::current_exe().unwrap(); let own = if cfg!(windows) { "windows" } else { "linux" }; if !["linux", "windows"].contains(&target) { die(format!("unknown target {target}; there are linux, windows and web")) }
+    let mine = std::fs::read(&me).unwrap_or_else(|e| die(e.to_string())); if let Some(b) = image::small(&mine, target == "windows", &p) { return image::write(b, p).unwrap_or_else(|e| die(e)) }
+    let b = if target == own { mine } else { let base = me.with_file_name(if target == "linux" { "zurvan-linux-x64" } else { "zurvan-windows-x64.exe" }); std::fs::read(&base).unwrap_or_else(|_| die(format!("{} is missing; it comes with the full download", base.display()))) };
+    image::write(image::alone(b), p).unwrap_or_else(|e| die(e))
 }
 fn die(m: String) -> ! { eprintln!("error: {m}"); exit(2) }
 
-#[global_allocator] static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+#[global_allocator] static ALLOC: zurvan::memory::Alloc = zurvan::memory::Alloc;
 fn main() {
+    zurvan::memory::pieces(false);
     if let Err(e) = zurvan::cgi::load_env() { eprintln!("error: {e}"); if zurvan::cgi::is_cgi() { zurvan::cgi::write(500, &[], b"internal error") } exit(2) }
     if zurvan::cgi::is_cgi() { match zurvan::cgi::read() { Ok(r) => { if zurvan::cgi::forward(&r).is_some() { return } *zurvan::svc::PENDING.lock().unwrap() = Some(r) } Err(_) => { zurvan::cgi::write(413, &[], b"too large"); return } } }
     if let Some(p) = std::env::current_exe().ok().or_else(|| std::env::args_os().next().map(PathBuf::from)).and_then(|p| image::read(&p)) { exit(run::main(&p.unwrap_or_else(|e| die(e)), std::env::args().skip(1).collect())) }
@@ -93,6 +96,9 @@ fn main() {
             println!("{n} file(s) {}", if look { "are not tidy" } else { "changed" }); exit((bad > 0 || look && n > 0) as i32)
         }
         "update" => match zurvan::update::update(flag("--check", false).is_some()) { Ok(m) => println!("{m}"), Err(e) => die(e) },
+        "bundle" => { // for making a release: puts the small runtimes for Linux and Windows behind the compiler itself
+            if a.len() != 3 { die("zurvan bundle FILE SMALL-LINUX SMALL-WINDOWS".into()) } let r = |p: &str| std::fs::read(p).unwrap_or_else(|e| die(format!("{p}: {e}"))); let b = image::bundle(r(&a[0]), &r(&a[1]), &r(&a[2])); std::fs::write(&a[0], &b).unwrap_or_else(|e| die(e.to_string())); println!("{} ({:.1} MB)", a[0], b.len() as f64 / 1e6)
+        }
         "hardware" => { let s = zurvan::hardware::look(); let p = zurvan::hardware::plan(&s); if json { println!("{:#}", zurvan::hardware::json(&s, &p)) } else { println!("{}", zurvan::hardware::show(&s, &p)) } }
         "service" => {
             use zurvan::service as v; let port = flag("--port", true).map(|p| p.parse::<u16>().unwrap_or_else(|_| die("--port needs a number".into()))); let named = flag("--name", true); let what: String = if a.is_empty() { "list".into() } else { a.remove(0) }; if !cfg!(target_os = "linux") { die("services are for Linux servers; here use `zurvan run`".into()) }

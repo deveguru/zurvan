@@ -54,9 +54,18 @@ fn Site.page(self, body: List<El>) -> Html {
     if !self.head.any(|e| e.values.get("name") == Some("generator")) { head.push(El.of("meta").set("name", "generator").set("content", "Zurvan")) }
     if !self.about.is_empty() { head.push(El.of("meta").set("name", "description").set("content", self.about)) }
     if !self.style.is_empty() { head.push(El.of("style").add(El.raw(self.style))) }
-    Html { text: "<!doctype html>{El.of("html").set("lang", self.lang).set("dir", if rtl { "rtl" } else { "ltr" }).add(El.of("head").all(head.concat(self.head))).add(El.of("body").all(body)).html()}" }
+    Html { text: "<!doctype html>{El.of("html").set("lang", self.lang).set("dir", if rtl { "rtl" } else { "ltr" }).add(El.of("head").all(head.concat(self.head))).add(El.of("body").all(body.map(|e| e.alts_()))).html()}" }
 }
 
+/// Every picture gets a text for those who cannot see it and for search engines: one without `alt` takes it from its file name
+/// ("red-chair.jpg" becomes "red chair"). Write a better one yourself; `Seo.check` finds pictures without it in any page.
+fn El.alts_(self) -> El {
+    if self.tag.is_empty() { return self }
+    var e = self
+    if e.tag.lower() == "img" && !e.values.has("alt") { e.values["alt"] = Seo.alt_from_(e.values.get("src") ?? "") }
+    if !e.parts.is_empty() { e.parts = e.parts.map(|p| p.alts_()) }
+    e
+}
 /// Headers that make attacks on a page harder. `scripts` are the addresses that may send programs besides the site itself.
 fn Response.guard(mut self, scripts: List<str>) {
     let from = " ".join(["'self'"].concat(scripts).map(|s| Regex.replace(r"[;,\r\n]", s, "")))
@@ -264,4 +273,95 @@ fn IndexNow.send(host: str, key: str, urls: List<str>) fails needs { Http } {
         let r = Http.send("POST", "https://api.indexnow.org/indexnow", ["content-type": "application/json; charset=utf-8"], Json.encode(IndexNowAsk_ { host, key, urlList: part }))?
         if r.status != 200 && r.status != 202 { fail "IndexNow: {r.status} {match r.status { 400 => "the request is not right", 403 => "the key is not at https://{host}/{key}.txt", 422 => "the addresses are not of this host", 429 => "too many requests", _ => r.body.slice(0, 200) }}" }
     }
+}
+
+/// Everything a page tells search engines and apps about itself, as Google, Bing and the others read it today.
+struct SeoPage { title: str, about: str, url: str, image: str, image_alt: str, kind: str, lang: str, site: str, keywords: List<str>, languages: Map<str, str>, author: str, published: str, changed: str, robots: str }
+fn SeoPage.of(title: str, about: str, url: str) -> SeoPage { SeoPage { title, about, url, image: "", image_alt: "", kind: "website", lang: "en", site: "", keywords: [], languages: [:], author: "", published: "", changed: "", robots: "" } }
+fn Seo.locale_(lang: str) -> str { match lang.split("-")[0] { "fa" => "fa_IR", "en" => "en_US", "ar" => "ar_AR", "de" => "de_DE", "fr" => "fr_FR", "es" => "es_ES", "tr" => "tr_TR", "ru" => "ru_RU", "nl" => "nl_NL", "it" => "it_IT", "pt" => "pt_BR", "ur" => "ur_PK", x => x } }
+fn Seo.alt_from_(src: str) -> str { let name = (src.split("?")[0].split("/").last() ?? "").split(".")[0]; Regex.replace(r"\s+", Regex.replace(r"[-_]+", Url.decode(name), " "), " ").trim() }
+/// The tags of a page: canonical address, robots, description, keywords, Open Graph, the cards of X, every language of the page
+/// with `x-default`, and the times of an article.
+fn Seo.page(p: SeoPage) -> List<El> {
+    let meta = |k: str, n: str, v: str| El.of("meta").set(k, n).set("content", v)
+    var out = [El.of("link").set("rel", "canonical").set("href", p.url), meta("name", "robots", if p.robots.is_empty() { "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" } else { p.robots })]
+    if !p.keywords.is_empty() { out.push(meta("name", "keywords", ", ".join(p.keywords))) }
+    if !p.author.is_empty() { out.push(meta("name", "author", p.author)) }
+    out.append([meta("property", "og:title", p.title), meta("property", "og:description", p.about), meta("property", "og:url", p.url), meta("property", "og:type", p.kind), meta("property", "og:locale", Seo.locale_(p.lang))])
+    if !p.site.is_empty() { out.push(meta("property", "og:site_name", p.site)) }
+    for l in p.languages.keys() { if l != p.lang && l != "x-default" { out.push(meta("property", "og:locale:alternate", Seo.locale_(l))) } }
+    out.append([meta("name", "twitter:card", if p.image.is_empty() { "summary" } else { "summary_large_image" }), meta("name", "twitter:title", p.title), meta("name", "twitter:description", p.about)])
+    if !p.image.is_empty() {
+        let alt = if p.image_alt.is_empty() { p.title } else { p.image_alt }
+        out.append([meta("property", "og:image", p.image), meta("property", "og:image:alt", alt), meta("name", "twitter:image", p.image), meta("name", "twitter:image:alt", alt)])
+        if p.image.starts_with("https://") { out.push(meta("property", "og:image:secure_url", p.image)) }
+    }
+    if p.kind == "article" {
+        if !p.published.is_empty() { out.push(meta("property", "article:published_time", p.published)) }
+        if !p.changed.is_empty() { out.push(meta("property", "article:modified_time", p.changed)) }
+        if !p.author.is_empty() { out.push(meta("property", "article:author", p.author)) }
+    }
+    for l in p.languages.keys() { out.push(El.of("link").set("rel", "alternate").set("hreflang", l).set("href", p.languages[l])) }
+    if !p.languages.is_empty() && !p.languages.has("x-default") { out.push(El.of("link").set("rel", "alternate").set("hreflang", "x-default").set("href", p.languages.get("en") ?? p.url)) }
+    out
+}
+
+/// Facts in the words of schema.org, each one a script that Google reads for rich results.
+/// Any fact of schema.org, written as `Data`; the helpers below make the common ones.
+fn Seo.ld(d: Data) -> El { El.of("script").set("type", "application/ld+json").add(El.raw(d.json().replace("<", "\\u003c"))) }
+/// One thing of schema.org with its kind and fields; nest them for authors, offers and places.
+fn Seo.thing(kind: str, fields: Map<str, Data>) -> Data { var m: Map<str, Data> = ["@context": Words("https://schema.org"), "@type": Words(kind)]; for k in fields.keys() { m[k] = fields[k] }; Named(m) }
+fn Seo.words(l: List<str>) -> Data { Many(l.map(|x| Words(x))) }
+fn Seo.website(name: str, url: str, lang: str, about: str) -> El { Seo.ld(Seo.thing("WebSite", ["name": Words(name), "url": Words(url), "inLanguage": Words(lang), "description": Words(about)])) }
+fn Seo.organization(name: str, url: str, logo: str, same: List<str>) -> El { Seo.ld(Seo.thing("Organization", ["name": Words(name), "url": Words(url), "logo": Words(logo), "sameAs": Seo.words(same)])) }
+fn Seo.person(name: str, url: str, image: str, same: List<str>) -> El { Seo.ld(Seo.thing("Person", ["name": Words(name), "url": Words(url), "image": Words(image), "sameAs": Seo.words(same)])) }
+fn Seo.article(title: str, about: str, url: str, image: str, author: str, published: str, changed: str, lang: str) -> El {
+    Seo.ld(Seo.thing("Article", ["headline": Words(title.slice(0, 110)), "description": Words(about), "mainEntityOfPage": Words(url), "image": Words(image), "author": Seo.thing("Person", ["name": Words(author)]), "datePublished": Words(published), "dateModified": Words(if changed.is_empty() { published } else { changed }), "inLanguage": Words(lang)]))
+}
+fn Seo.product(name: str, about: str, image: str, price: f64, currency: str, available: bool, url: str) -> El {
+    Seo.ld(Seo.thing("Product", ["name": Words(name), "description": Words(about), "image": Words(image), "offers": Seo.thing("Offer", ["price": Words(price.fixed(2)), "priceCurrency": Words(currency), "availability": Words(if available { "https://schema.org/InStock" } else { "https://schema.org/OutOfStock" }), "url": Words(url)])]))
+}
+/// A program that people download, such as the compiler of a language.
+fn Seo.software(name: str, about: str, url: str, version: str, systems: List<str>, download: str) -> El {
+    Seo.ld(Seo.thing("SoftwareApplication", ["name": Words(name), "description": Words(about), "url": Words(url), "softwareVersion": Words(version), "operatingSystem": Words(", ".join(systems)), "applicationCategory": Words("DeveloperApplication"), "downloadUrl": Words(download), "offers": Seo.thing("Offer", ["price": Words("0"), "priceCurrency": Words("USD")])]))
+}
+/// The way to a page from the first one: [[name, address], ...].
+fn Seo.breadcrumbs(way: List<List<str>>) -> El { Seo.ld(Seo.thing("BreadcrumbList", ["itemListElement": Many((0).until(way.len()).map(|i| Seo.thing("ListItem", ["position": Number(f64(i + 1)), "name": Words(way[i][0]), "item": Words(way[i][1])])))])) }
+/// Questions with their answers: [[question, answer], ...].
+fn Seo.faq(all: List<List<str>>) -> El { Seo.ld(Seo.thing("FAQPage", ["mainEntity": Many(all.map(|q| Seo.thing("Question", ["name": Words(q[0]), "acceptedAnswer": Seo.thing("Answer", ["text": Words(q[1])])])))])) }
+
+/// What a search engine would miss in a finished page, rule by rule. Empty: nothing.
+struct SeoProblem { rule: str, detail: str }
+fn Seo.check(html: str) -> List<SeoProblem> {
+    var out: List<SeoProblem> = []
+    let add = |rule: str, detail: str| SeoProblem { rule, detail }
+    let attr = |tag: str, name: str| match Regex.first("(?is)\\b{name}\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", tag) { Some(m) => Some(Html.decode(m.groups[0] + m.groups[1])), None => None }
+    let tags = |name: str| Regex.all("(?is)<{name}\\b[^>]*>", html).map(|m| m.text)
+    let metas = tags("meta")
+    let meta = |key: str, value: str| match metas.find(|m| (attr(m, key) ?? "").lower() == value) { Some(m) => Some(attr(m, "content") ?? ""), None => None }
+    if (match tags("html").first() { Some(t) => attr(t, "lang"), None => None }) == None { out.push(add("lang", "the page does not say its language: <html lang=...>")) }
+    if meta("name", "viewport") == None { out.push(add("viewport", "no viewport: phones show the page small")) }
+    let title = match Regex.first("(?is)<title[^>]*>(.*?)</title>", html) { Some(m) => Html.decode(m.groups[0]).trim(), None => "" }
+    if title.is_empty() { out.push(add("title", "the page has no title")) } else if title.len() > 65 { out.push(add("title", "the title has {title.len()} letters; search results show about 60")) } else if title.len() < 10 { out.push(add("title", "the title is very short")) }
+    let about = meta("name", "description") ?? ""
+    if about.is_empty() { out.push(add("description", "no meta description")) } else if about.len() > 170 { out.push(add("description", "the description has {about.len()} letters; about 160 are shown")) } else if about.len() < 50 { out.push(add("description", "the description is very short")) }
+    if !tags("link").any(|l| (attr(l, "rel") ?? "").lower() == "canonical") { out.push(add("canonical", "no canonical address")) }
+    if let Some(r) = meta("name", "robots") { if r.lower().contains("noindex") { out.push(add("robots", "the page asks search engines not to list it")) } }
+    if meta("property", "og:image") == None { out.push(add("image", "no og:image: shared links show no picture")) }
+    let h1 = tags("h1").len()
+    if h1 != 1 { out.push(add("h1", "{h1} main headings (h1); there should be one")) }
+    var last = 0
+    for m in Regex.all("(?i)<h([1-6])\\b", html) { let n = m.groups[0].to_i64() ?? 1; if last > 0 && n > last + 1 { out.push(add("headings", "a heading h{n} comes after h{last}")); break }; last = n }
+    for i in tags("img") { if attr(i, "alt") == None { out.push(add("alt", "a picture without alt: {attr(i, "src") ?? "?"}")) } }
+    for m in Regex.all("(?is)<a\\b([^>]*)>(.*?)</a>", html) { if Html.to_text(m.groups[1]).trim().is_empty() && attr(m.text, "aria-label") == None && !Seo.img_alt_(m.groups[1]) { out.push(add("links", "a link without words: {attr(m.text, "href") ?? "?"}")) } }
+    for m in Regex.all("(?is)<script[^>]*application/ld\\+json[^>]*>(.*?)</script>", html) { let d = Data.of_json(m.groups[0]) catch _ { Nothing }; if d == Nothing || d.at("@type") == None && d.at("@graph") == None { out.push(add("schema", "a JSON-LD block that is no valid schema.org object")) } }
+    out
+}
+fn Seo.img_alt_(s: str) -> bool { Regex.test(r#"(?is)<img\b[^>]*\balt\s*=\s*"[^"]+""#, s) }
+
+/// A sitemap with the day each page changed and its other languages, as Google reads them.
+struct SitemapPage { url: str, changed: str, languages: Map<str, str> }
+fn Sitemap.pages(all: List<SitemapPage>) -> str {
+    let one = |p: SitemapPage| "<url><loc>{p.url.escape()}</loc>{if p.changed.is_empty() { "" } else { "<lastmod>{p.changed.escape()}</lastmod>" }}{"".join(p.languages.keys().map(|l| "<xhtml:link rel=\"alternate\" hreflang=\"{l.escape()}\" href=\"{p.languages[l].escape()}\"/>"))}</url>"
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\" xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">{"".join(all.map(|p| one(p)))}</urlset>"
 }

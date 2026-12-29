@@ -31,7 +31,7 @@ web	express-rate-limit	Rate limits	محدودیت نرخ	`Limit`	ready
 web	multer	Uploads	بارگذاری فایل	`Request.sent`، `Upload`	ready
 web	socket.io / ws	Live connections	ارتباط زنده	`Response.socket`، `Response.events`، `Topic`	part
 web	feedparser	RSS feeds	خوراک RSS	`Feed`	ready
-web	sitemap	Sitemap	نقشهٔ سایت	`Sitemap`	ready
+web	sitemap	Sitemap	نقشهٔ سایت	`Sitemap.pages`	ready
 web	internetarchive / waybackpy	The Internet Archive and old copies of pages	آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها	`Archive`، `OldPage`	ready
 web	validator.js	Checking mail and addresses	بررسی ایمیل و نشانی	`Check`	ready
 web	nodemailer	Writing mail	ارسال ایمیل	`Mail.write`، `Mail.send`	ready
@@ -81,7 +81,7 @@ game	noise	Random land and textures	زمین و بافت تصادفی	`Noise`	re
 game	gsap (easing)	The feel of motion	حس حرکت	`Ease`	part
 game	trimesh	Surfaces, volume, OBJ and STL	سطح، حجم، OBJ و STL	`Mesh`, `Blender.info`	part
 game	WTForms	Forms	فرم و بررسی آن	`Form`، `Field`، `Csrf`	ready
-game	next-seo	Tags for search engines	برچسب‌های موتور جستجو	`Seo`	ready
+game	next-seo	Tags for search engines	برچسب‌های موتور جستجو	`Seo.page`, `Seo.check`	ready
 game	workbox	Apps that install and work offline	برنامهٔ قابل نصب و بدون شبکه	`Pwa`	part
 game	styled-components	Making CSS	ساخت CSS	`Css`	part
 media	ffmpeg-python	Video and sound	ویدیو و صدا	`Media`	ready
@@ -470,8 +470,8 @@ web	user-agents	Which browser asks	تشخیص مرورگر	`UserAgent`	ready
 web	geoip	Where a visitor is	موقعیت بازدیدکننده		plan
 web	captcha (hcaptcha)	Telling people from robots	تشخیص انسان		plan
 web	image cdn	Pictures in the right size	تصویر در اندازهٔ درست	`Image`	part
-web	amp / open graph	Cards for links	کارت پیوند	`Seo`	ready
-web	schema.org	Facts for search engines	داده ساخت‌یافته	`Seo.facts`	ready
+web	amp / open graph	Cards for links	کارت پیوند	`Seo.page`	ready
+web	schema.org	Facts for search engines	داده ساخت‌یافته	`Seo.website`, `Seo.software`, `Seo.thing`	ready
 web	indexnow	Telling search engines of new pages	اطلاع به موتور جستجو	`IndexNow`	ready
 web	web vitals	How fast a page feels	سرعت حس‌شدهٔ صفحه	`Web.PerformanceObserver`	part
 web	wappalyzer marks	Being known as a Zurvan site	شناخته شدن سایت زروان	`x-powered-by`	ready
@@ -545,3 +545,4 @@ sys	native dialogs	Windows of the system	پنجره‌های سیستم		plan
 sys	clipboard	Copy and paste	کپی و چسباندن	`Browser.copy`	part
 sys	notifications	Messages of the system	اعلان سیستم	`Web.Notification`	part
 data	struct (python) / DataView	Numbers as their bytes	عدد به بایت	`Float`	ready
+web	lighthouse (SEO audit)	Checking a page for search engines	بررسی سئوی صفحه	`Seo.check`	ready

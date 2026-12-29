@@ -1,0 +1,40 @@
+// What search engines see: tags, schema.org, the review of a page, pictures with words, and sitemaps with languages.
+fn good() -> Html {
+    var s = Site.of("fa", "زُروان، زبان برنامه‌نویسی ایرانی")
+    s.about = "زُروان یک زبان برنامه‌نویسی ایرانی برای ایجنت، وب، داده و بازی است که برنامه را مثل Rust بررسی می‌کند."
+    var p = SeoPage.of(s.title, s.about, "https://zurvan.guru/fa")
+    p.lang = "fa"
+    p.site = "Zurvan"
+    p.image = "https://zurvan.guru/static/card-fa.jpg"
+    p.keywords = ["زبان برنامه‌نویسی ایرانی", "زروان"]
+    p.languages = ["en": "https://zurvan.guru/", "fa": "https://zurvan.guru/fa"]
+    s.head = Seo.page(p).concat([Seo.website("Zurvan", "https://zurvan.guru/", "fa", s.about), Seo.breadcrumbs([["Zurvan", "https://zurvan.guru/"], ["فارسی", "https://zurvan.guru/fa"]])])
+    s.page([El.of("h1").say("زُروان"), El.of("h2").say("شروع"), El.of("img").set("src", "/static/red-chair_1.webp"), El.of("a").set("href", "/x").say("بیشتر")])
+}
+test "the tags of a page" {
+    let h = good().text
+    for t in ["<link rel=\"canonical\" href=\"https://zurvan.guru/fa\">", "content=\"index, follow, max-image-preview:large", "<meta property=\"og:locale\" content=\"fa_IR\">", "<meta property=\"og:locale:alternate\" content=\"en_US\">", "<meta name=\"keywords\" content=\"زبان برنامه‌نویسی ایرانی, زروان\">", "hreflang=\"x-default\" href=\"https://zurvan.guru/\"", "<meta name=\"twitter:card\" content=\"summary_large_image\">", "<meta property=\"og:image:alt\" content=\"زُروان، زبان برنامه‌نویسی ایرانی\">", "<meta property=\"og:site_name\" content=\"Zurvan\">"] { assert h.contains(t) }
+    assert h.contains("<img src=\"/static/red-chair_1.webp\" alt=\"red chair 1\">") && Seo.check(h).is_empty()
+}
+test "schema.org as Google reads it" {
+    let all = [Seo.website("Z", "https://z.ir/", "fa", "about"), Seo.organization("Z", "https://z.ir/", "https://z.ir/l.png", ["https://github.com/z"]), Seo.person("Guru", "https://z.ir/", "https://z.ir/g.jpg", []), Seo.article("Title", "about", "https://z.ir/a", "https://z.ir/a.jpg", "Guru", "2026-12-30", "", "fa"), Seo.product("چای", "خوب", "https://z.ir/t.jpg", 120000.0, "IRR", true, "https://z.ir/t"), Seo.software("Zurvan", "a language", "https://zurvan.guru/", "0.6.0", ["Linux", "Windows"], "https://zurvan.guru/download"), Seo.breadcrumbs([["a", "https://z.ir/"], ["b", "https://z.ir/b"]]), Seo.faq([["چه؟", "این."]])]
+    let kinds = all.map(|e| { let d = Data.of_json(e.parts[0].words) catch _ { Nothing }; (d.at("@type") ?? Nothing).text() ?? "" })
+    assert kinds == ["WebSite", "Organization", "Person", "Article", "Product", "SoftwareApplication", "BreadcrumbList", "FAQPage"] && all.all(|e| e.values["type"] == "application/ld+json")
+    let p = Data.of_json(all[4].parts[0].words)?
+    assert (p.at("offers.price") ?? Nothing).text() == Some("120000.00") && (p.at("offers.availability") ?? Nothing).text() == Some("https://schema.org/InStock") && (Data.of_json(all[6].parts[0].words)?.at("itemListElement.1.position") ?? Nothing).number() == Some(2.0)
+    assert !Seo.ld(Words("</script><script>x")).html().contains("</script><script>")
+}
+test "the review of a page names every fault" {
+    let bad = "<html><head><title>x</title><meta name=\"robots\" content=\"noindex\"><script type=\"application/ld+json\">\{oops</script></head><body><h1>a</h1><h1>b</h1><h4>c</h4><img src=\"a.png\"><a href=\"/q\"></a><a href=\"/p\"><img src=\"p.png\" alt=\"p\"></a></body></html>"
+    let rules = Seo.check(bad).map(|p| p.rule)
+    assert rules == ["lang", "viewport", "title", "description", "canonical", "robots", "image", "h1", "headings", "alt", "links", "schema"]
+    assert (Seo.check(bad).find(|p| p.rule == "alt") ?? SeoProblem { rule: "", detail: "" }).detail == "a picture without alt: a.png"
+}
+test "every page of a site gets words for its pictures" {
+    let h = Site.of("en", "x").page([El.of("div").add(El.of("img").set("src", "https://a.b/c/My%20Photo-2026.jpg?x=1")), El.of("img").set("src", "k.png").set("alt", "")]).text
+    assert h.contains("alt=\"My Photo 2026\"") && h.contains("<img src=\"k.png\" alt=\"\">")
+}
+test "a sitemap with days and languages" {
+    let s = Sitemap.pages([SitemapPage { url: "https://zurvan.guru/", changed: "2026-12-30", languages: ["en": "https://zurvan.guru/", "fa": "https://zurvan.guru/fa"] }])
+    assert s.contains("xmlns:xhtml=\"http://www.w3.org/1999/xhtml\"") && s.contains("<lastmod>2026-12-30</lastmod>") && s.contains("<xhtml:link rel=\"alternate\" hreflang=\"fa\" href=\"https://zurvan.guru/fa\"/>")
+}

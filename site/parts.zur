@@ -1,8 +1,10 @@
 // The parts every page of zurvan.guru is made of. The style is called Katibeh, "inscription": stepped corners like the walls
 // of Persepolis, numbers in Old Persian cuneiform, wedges as marks, and faces cut with a single line.
 const REPO: str = "https://github.com/deveguru/zurvan"
-const VERSION: str = "19"
+const VERSION: str = "20"
 const ZURVAN: str = "0.6.0"
+/// The day the pages last changed, for the sitemap.
+const CHANGED: str = "2026-12-30"
 
 /// The words of a page in its language.
 fn say(l: str, en: str, fa: str) -> str { if l == "fa" { fa } else { en } }
@@ -82,6 +84,14 @@ fn tongue(l: str, lang: str, url: str, name: str) -> El { let e = El.link(url, n
 struct Place { path: str, name: str }
 fn places(l: str) -> List<Place> { [Place { path: "/workshop", name: say(l, "Workshop", "کارگاه") }, Place { path: "/libraries", name: say(l, "Libraries", "کتابخانه‌ها") }, Place { path: "/commands", name: say(l, "Commands", "دستورها") }, Place { path: "/guide", name: say(l, "Guide", "راهنما") }, Place { path: "/compare", name: say(l, "Compare", "مقایسه") }, Place { path: "/download", name: say(l, "Download", "دانلود") }] }
 
+/// What the first page says of Zurvan in the words of schema.org: the language, its compiler, the site and the maker.
+fn home_facts(l: str, about: str) -> List<El> {
+    let me = Seo.thing("Person", ["name": Words("Guru DragonBlood"), "url": Words("https://zurvan.guru/"), "sameAs": Seo.words([REPO.split("/zurvan")[0]])])
+    [Seo.ld(Seo.thing("ComputerLanguage", ["name": Words("Zurvan"), "alternateName": Seo.words(["زُروان", "زروان", "Zurvan language"]), "description": Words(about), "url": Words("https://zurvan.guru/"), "inLanguage": Words(l), "author": me, "countryOfOrigin": Seo.thing("Country", ["name": Words("Iran")]), "sameAs": Seo.words([REPO])])),
+     Seo.software("Zurvan", about, "https://zurvan.guru/", ZURVAN, ["Linux", "Windows"], "https://zurvan.guru{at(l, "/download")}"),
+     Seo.website(say(l, "Zurvan", "زُروان"), "https://zurvan.guru{at(l, "/")}", l, about),
+     Seo.ld(me)]
+}
 /// A whole page with its head, its top and its foot.
 fn page(l: str, path: str, title: str, about: str, inside: List<El>) -> Html {
     let here = |x: str| "https://zurvan.guru{if at(x, path) == "/" { "/" } else { at(x, path) }}"
@@ -95,8 +105,17 @@ fn page(l: str, path: str, title: str, about: str, inside: List<El>) -> Html {
         .add(links(say(l, "Project", "پروژه"), [El.link(REPO, "GitHub"), El.link(doc("CHANGELOG.md"), say(l, "What is new", "تازه‌ها")), El.link(doc("docs/ROADMAP.md"), say(l, "Roadmap (Persian)", "نقشهٔ راه")), El.link("{REPO}/issues", say(l, "Report a mistake", "گزارش اشتباه")), El.link("/pictures", say(l, "The pictures", "تصویرها"))])))
     var s = Site.of(l, title)
     s.about = about
-    s.head = Seo { title, about, url: here(l), image: "https://zurvan.guru/static/card.jpg", kind: "website" }.tags().concat([
-        El.of("link").set("rel", "alternate").set("hreflang", "en").set("href", here("en")), El.of("link").set("rel", "alternate").set("hreflang", "fa").set("href", here("fa")),
+    // what search engines and apps read: Zurvan is named an Iranian programming language in both languages, with its picture
+    var seo = SeoPage.of(title, about, here(l))
+    seo.lang = l
+    seo.site = say(l, "Zurvan", "زُروان")
+    seo.image = "https://zurvan.guru/static/card-{l}.jpg"
+    seo.image_alt = say(l, "Zurvan, the Iranian programming language, with the face of its maker Guru DragonBlood drawn with one line", "زُروان، زبان برنامه‌نویسی ایرانی، با چهرهٔ سازنده‌اش گورو دراگون‌بلاد که با یک خط کشیده شده")
+    seo.author = "Guru DragonBlood"
+    seo.keywords = if l == "fa" { ["زروان", "زُروان", "زبان برنامه‌نویسی ایرانی", "زبان برنامه نویسی فارسی", "زبان برنامه‌نویسی", "کامپایلر", "ایجنت هوش مصنوعی", "وب‌اسمبلی", "جایگزین پایتون", "جایگزین Rust", "گورو دراگون‌بلاد"] } else { ["Zurvan", "Iranian programming language", "Persian programming language", "programming language", "compiler", "AI agents", "WebAssembly", "Rust alternative", "Python alternative", "web development", "Guru DragonBlood"] }
+    seo.languages = ["en": here("en"), "fa": here("fa")]
+    let way = [[say(l, "Zurvan", "زُروان"), here(l).split("zurvan.guru")[0] + "zurvan.guru" + at(l, "/")]].concat(if path == "/" { [] } else { [[title.split(",")[0].split("،")[0], here(l)]] })
+    s.head = Seo.page(seo).concat([Seo.breadcrumbs(way)]).concat(if path == "/" { home_facts(l, about) } else { [] }).concat([
         El.of("link").set("rel", "icon").set("href", "/static/icon.svg"), El.of("meta").set("name", "generator").set("content", "Zurvan {ZURVAN}"), El.of("meta").set("name", "theme-color").set("content", "#15062b"),
         El.of("link").set("rel", "preload").set("as", "font").set("type", "font/woff2").set("crossorigin", "").set("href", say(l, "/static/fonts/IMFellDoublePica400.woff2", "/static/fonts/Gulzar400.woff2")),
         El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}"), El.of("script").set("type", "module").set("src", "/static/page.js?{VERSION}")

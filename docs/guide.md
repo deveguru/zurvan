@@ -172,7 +172,7 @@ route GET "/static/{path...}" (req: Request, path: str) -> Response needs { Fs }
 route POST "/photo" (req: Request) -> str fails { let sent = req.sent()?; "{sent.files.len()} file(s)" }
 ```
 
-`Csrf` protects forms, `Response.guard` sets safe headers, `Migrate.run` brings the database to its newest form, `Jobs` keeps work that must not get lost.
+`Seo.page(SeoPage.of(title, about, url))` gives a page every tag search engines read, `Seo.software`, `Seo.article` and the others its facts of schema.org, and `Seo.check(html)` says what a page still lacks; `Site.page` gives every picture without `alt` one. `Csrf` protects forms, `Response.guard` sets safe headers, `Migrate.run` brings the database to its newest form, `Jobs` keeps work that must not get lost.
 
 ## In the browser
 

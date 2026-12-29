@@ -1688,7 +1688,7 @@
 "use": "Tags for search engines",
 "use_fa": "برچسب‌های موتور جستجو",
 "state": "ready",
-"size": 3,
+"size": 16,
 "file": "site"
 },
 {
@@ -1742,6 +1742,28 @@
 "known": "",
 "use": "Telling search engines of new pages",
 "use_fa": "اطلاع به موتور جستجو",
+"state": "ready",
+"size": 1,
+"file": "site"
+},
+{
+"kind": "own",
+"group": "web",
+"name": "SeoPage",
+"known": "",
+"use": "Everything a page tells search engines and apps about itself, as Google, Bing and the others read it today.",
+"use_fa": "",
+"state": "ready",
+"size": 1,
+"file": "site"
+},
+{
+"kind": "own",
+"group": "web",
+"name": "Sitemap",
+"known": "",
+"use": "Sitemap",
+"use_fa": "نقشهٔ سایت",
 "state": "ready",
 "size": 1,
 "file": "site"
@@ -2162,17 +2184,6 @@
 "use_fa": "خوراک RSS",
 "state": "ready",
 "size": 2,
-"file": "web"
-},
-{
-"kind": "own",
-"group": "web",
-"name": "Sitemap",
-"known": "",
-"use": "Sitemap",
-"use_fa": "نقشهٔ سایت",
-"state": "ready",
-"size": 1,
 "file": "web"
 },
 {
@@ -6126,7 +6137,7 @@
 {
 "kind": "known",
 "group": "web",
-"name": "Sitemap",
+"name": "Sitemap.pages",
 "known": "sitemap",
 "use": "Sitemap",
 "use_fa": "نقشهٔ سایت",
@@ -6726,7 +6737,7 @@
 {
 "kind": "known",
 "group": "game",
-"name": "Seo",
+"name": "Seo.page, Seo.check",
 "known": "next-seo",
 "use": "Tags for search engines",
 "use_fa": "برچسب‌های موتور جستجو",
@@ -11394,7 +11405,7 @@
 {
 "kind": "known",
 "group": "web",
-"name": "Seo",
+"name": "Seo.page",
 "known": "amp / open graph",
 "use": "Cards for links",
 "use_fa": "کارت پیوند",
@@ -11406,7 +11417,7 @@
 {
 "kind": "known",
 "group": "web",
-"name": "Seo.facts",
+"name": "Seo.website, Seo.software, Seo.thing",
 "known": "schema.org",
 "use": "Facts for search engines",
 "use_fa": "داده ساخت‌یافته",
@@ -12286,6 +12297,18 @@
 "known": "struct (python) / DataView",
 "use": "Numbers as their bytes",
 "use_fa": "عدد به بایت",
+"state": "ready",
+"note": "",
+"size": 0,
+"file": ""
+},
+{
+"kind": "known",
+"group": "web",
+"name": "Seo.check",
+"known": "lighthouse (SEO audit)",
+"use": "Checking a page for search engines",
+"use_fa": "بررسی سئوی صفحه",
 "state": "ready",
 "note": "",
 "size": 0,

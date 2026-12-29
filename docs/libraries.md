@@ -1,10 +1,10 @@
-# کتابخانه‌های زُروان: ۱۰۶۲ مورد
+# کتابخانه‌های زُروان: ۱۰۶۴ مورد
 
 این فهرست را `tools/scripts/catalog.py` از خود کد می‌سازد؛ دستی عوض نکنید. «آماده» یعنی آزمونش در `tests/` سبز است، نه اینکه همهٔ امکانات کتابخانهٔ معروف را دارد. «بخشی» یعنی کار می‌کند ولی کامل یا آزموده نیست، و «در نقشه» یعنی هنوز نیست.
 
-- **کتابخانه‌های خود زُروان:** ۲۰۲ (۱۹۴ آماده، ۸ بخشی) با ۷۸۵ تابع، در `crates/zurvan/src/lib/`.
+- **کتابخانه‌های خود زُروان:** ۲۰۳ (۱۹۵ آماده، ۸ بخشی) با ۷۹۹ تابع، در `crates/zurvan/src/lib/`.
 - **همهٔ مرورگر، با نوع:** ۳۱۴ بخش از تعریف‌های رسمی W3C و WHATWG (@webref/idl 3.88.3)، ۱۵۲۰۷ تابع، به‌صورت `Web.*`. برنامه فقط آنچه را نام می‌برد می‌گیرد.
-- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۶ (۱۶۶ آماده، ۲۵۱ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
+- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۷ (۱۶۷ آماده، ۲۵۱ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
 
 ## کتابخانه‌های خود زُروان
 
@@ -205,7 +205,8 @@
 | `Page` | استخراج از صفحه | ۱ | آماده |
 | `Pwa` | برنامهٔ قابل نصب و بدون شبکه | ۲ | آماده |
 | `Request` | بارگذاری فایل | ۲ | آماده |
-| `Seo` | برچسب‌های موتور جستجو | ۳ | آماده |
+| `Seo` | برچسب‌های موتور جستجو | ۱۶ | آماده |
+| `SeoPage` | Everything a page tells search engines and apps about itself, as Google, Bing and the others read it today. | ۱ | آماده |
 | `Session` | نشست | ۳ | آماده |
 | `Site` | صفحه از سرور و مرورگر | ۴ | آماده |
 | `Sitemap` | نقشهٔ سایت | ۱ | آماده |
@@ -667,7 +668,7 @@
 | multer | بارگذاری فایل | `Request.sent`, `Upload` | آماده |
 | socket.io / ws | ارتباط زنده | `Response.socket`, `Response.events`, `Topic` | بخشی |
 | feedparser | خوراک RSS | `Feed` | آماده |
-| sitemap | نقشهٔ سایت | `Sitemap` | آماده |
+| sitemap | نقشهٔ سایت | `Sitemap.pages` | آماده |
 | internetarchive / waybackpy | آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها | `Archive`, `OldPage` | آماده |
 | validator.js | بررسی ایمیل و نشانی | `Check` | آماده |
 | nodemailer | ارسال ایمیل | `Mail.write`, `Mail.send` | آماده |
@@ -743,8 +744,8 @@
 | geoip | موقعیت بازدیدکننده |  | در نقشه |
 | captcha (hcaptcha) | تشخیص انسان |  | در نقشه |
 | image cdn | تصویر در اندازهٔ درست | `Image` | بخشی |
-| amp / open graph | کارت پیوند | `Seo` | آماده |
-| schema.org | داده ساخت‌یافته | `Seo.facts` | آماده |
+| amp / open graph | کارت پیوند | `Seo.page` | آماده |
+| schema.org | داده ساخت‌یافته | `Seo.website`, `Seo.software`, `Seo.thing` | آماده |
 | indexnow | اطلاع به موتور جستجو | `IndexNow` | آماده |
 | web vitals | سرعت حس‌شدهٔ صفحه | `Web.PerformanceObserver` | بخشی |
 | wappalyzer marks | شناخته شدن سایت زروان | `x-powered-by` | آماده |
@@ -757,6 +758,7 @@
 | aparat api | آپارات | `Connector` | بخشی |
 | google maps / neshan | نقشه و نشانی | `Connector` | بخشی |
 | openstreetmap nominatim | نشانی از مکان | `Http` | بخشی |
+| lighthouse (SEO audit) | بررسی سئوی صفحه | `Seo.check` | آماده |
 
 ## داده
 
@@ -892,7 +894,7 @@
 | gsap (easing) | حس حرکت | `Ease` | بخشی |
 | trimesh | سطح، حجم، OBJ و STL | `Mesh`, `Blender.info` | بخشی |
 | WTForms | فرم و بررسی آن | `Form`, `Field`, `Csrf` | آماده |
-| next-seo | برچسب‌های موتور جستجو | `Seo` | آماده |
+| next-seo | برچسب‌های موتور جستجو | `Seo.page`, `Seo.check` | آماده |
 | workbox | برنامهٔ قابل نصب و بدون شبکه | `Pwa` | بخشی |
 | styled-components | ساخت CSS | `Css` | بخشی |
 | godot | موتور کامل بازی | `Godot` | آماده |

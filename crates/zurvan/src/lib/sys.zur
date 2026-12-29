@@ -66,3 +66,27 @@ fn Wav.make(samples: List<f64>, rate: i64) -> Bytes {
     Bytes.from_list(out)
 }
 fn Wav.tone(hertz: f64, seconds: f64, rate: i64) -> Bytes { Wav.make((0).until(i64(seconds * f64(rate))).map(|i| (f64(i) / f64(rate) * hertz * 2.0 * PI).sin() * 0.5), rate) }
+
+/// Who may do what: roles that take over other roles, rules such as `read:posts/*` with `*` for anything, and rules that forbid,
+/// which always win. `access.may("sara", "write", "posts/12")`.
+struct Access { parents: Map<str, List<str>>, allow: Map<str, List<str>>, deny: Map<str, List<str>>, people: Map<str, List<str>> }
+fn Access.new() -> Access { Access { parents: [:], allow: [:], deny: [:], people: [:] } }
+fn Access.role(mut self, role: str, takes_over: List<str>) { self.parents[role] = takes_over }
+fn Access.allow(mut self, role: str, rule: str) { var l = self.allow.get(role) ?? []; l.push(rule); self.allow[role] = l }
+fn Access.forbid(mut self, role: str, rule: str) { var l = self.deny.get(role) ?? []; l.push(rule); self.deny[role] = l }
+fn Access.give(mut self, who: str, role: str) { var l = self.people.get(who) ?? []; if !l.contains(role) { l.push(role) }; self.people[who] = l }
+fn Access.take(mut self, who: str, role: str) { self.people[who] = (self.people.get(who) ?? []).filter(|r| r != role) }
+/// Every role somebody has, also through the roles that their roles take over.
+fn Access.roles(self, who: str) -> List<str> {
+    var all: List<str> = []
+    var todo = self.people.get(who) ?? []
+    while !todo.is_empty() { let r = todo.pop() ?? ""; if !all.contains(r) { all.push(r); todo.append(self.parents.get(r) ?? []) } }
+    all.sorted()
+}
+fn Access.fits_(rule: str, wish: str) -> bool { Regex.test("^{"".join(rule.chars().map(|c| if c == "*" { ".*" } else { Regex.replace(r"([\\.+?()\[\]\{\}|^$])", c, "\\$1") }))}$", wish) }
+fn Access.may(self, who: str, action: str, thing: str) -> bool {
+    let wish = "{action}:{thing}"
+    let roles = self.roles(who)
+    if roles.any(|r| (self.deny.get(r) ?? []).any(|x| Access.fits_(x, wish))) { return false }
+    roles.any(|r| (self.allow.get(r) ?? []).any(|x| Access.fits_(x, wish)))
+}

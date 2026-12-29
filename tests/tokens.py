@@ -34,5 +34,20 @@ for t,z in zip(texts,out[0]): same(z,ref.encode(t).ids,f'reading the library\'s 
 for t,z in zip(texts,out[1]): same(z,t,f'back to text: {t!r}')
 mine=Tokenizer.from_file(D+'/mine.json')
 for t,z in zip(texts,out[2]): same(z,mine.encode(t).ids,f'the library reading Zurvan\'s file: {t!r}')
+# Unigram, as SentencePiece models use it: the library learns one, Zurvan reads it and must cut every text the same way
+from tokenizers import models, trainers, pre_tokenizers, decoders
+u=Tokenizer(models.Unigram()); u.pre_tokenizer=pre_tokenizers.Metaspace(); u.decoder=decoders.Metaspace()
+u.train_from_iterator(learn,trainers.UnigramTrainer(vocab_size=400,special_tokens=['<unk>','<|end|>'],unk_token='<unk>')); u.save(D+'/uni.json')
+open(D+'/uni.zur','w',encoding='utf8').write(f'''fn main() fails needs {{ Fs }} {{
+    let texts: List<str> = Json.decode(Fs.read("{D}/texts.json")?)?
+    let u = Unigram.read(Fs.read("{D}/uni.json")?)?
+    print(Json.encode(texts.map(|t| u.encode(t))))
+    print(Json.encode(texts.map(|t| u.decode(u.encode(t)))))
+}}''')
+r=subprocess.run([Z,'run',D+'/uni.zur'],capture_output=True,text=True,encoding='utf8',timeout=300)
+if r.returncode: print('FAILED to run Unigram\n',r.stdout[-2000:],r.stderr[-3000:]); sys.exit(1)
+ue,ud=[json.loads(l) for l in r.stdout.strip().split('\n')[-2:]]
+for t,z in zip(texts,ue): same(z,u.encode(t).ids,f'Unigram: {t!r}')
+for t,z,i in zip(texts,ud,ue): same(z,u.decode(i),f'Unigram back to text: {t!r}')
 if bad: sys.exit(1)
-print(f'{len(texts)*3} checks: the same tokens as tokenizers {__import__("tokenizers").__version__}, both ways')
+print(f'{len(texts)*5} checks: the same tokens as tokenizers {__import__("tokenizers").__version__}, byte-level BPE both ways and Unigram')

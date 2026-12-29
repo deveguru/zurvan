@@ -1,10 +1,10 @@
-# کتابخانه‌های زُروان: ۱۰۵۴ مورد
+# کتابخانه‌های زُروان: ۱۰۶۲ مورد
 
 این فهرست را `tools/scripts/catalog.py` از خود کد می‌سازد؛ دستی عوض نکنید. «آماده» یعنی آزمونش در `tests/` سبز است، نه اینکه همهٔ امکانات کتابخانهٔ معروف را دارد. «بخشی» یعنی کار می‌کند ولی کامل یا آزموده نیست، و «در نقشه» یعنی هنوز نیست.
 
-- **کتابخانه‌های خود زُروان:** ۱۹۴ (۱۸۶ آماده، ۸ بخشی) با ۷۵۷ تابع، در `crates/zurvan/src/lib/`.
+- **کتابخانه‌های خود زُروان:** ۲۰۲ (۱۹۴ آماده، ۸ بخشی) با ۷۸۵ تابع، در `crates/zurvan/src/lib/`.
 - **همهٔ مرورگر، با نوع:** ۳۱۴ بخش از تعریف‌های رسمی W3C و WHATWG (@webref/idl 3.88.3)، ۱۵۲۰۷ تابع، به‌صورت `Web.*`. برنامه فقط آنچه را نام می‌برد می‌گیرد.
-- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۶ (۱۶۲ آماده، ۲۴۵ بخشی، ۱۳۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
+- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۶ (۱۶۶ آماده، ۲۵۱ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
 
 ## کتابخانه‌های خود زُروان
 
@@ -89,6 +89,7 @@
 | `Corpus` | حذف تکراری از داده | ۹ | آماده |
 | `MinHash` | MinHash برای متن تکراری | ۳ | آماده |
 | `SimHash` | SimHash | ۲ | آماده |
+| `Unigram` | توکن Unigram و BPE | ۴ | آماده |
 | `Blender` | سطح، حجم، OBJ و STL | ۶ | آماده |
 | `Engine` | The program of an engine: | ۱ | بخشی |
 | `Godot` | موتور کامل بازی | ۳ | آماده |
@@ -116,7 +117,9 @@
 | `World` | برخورد و حرکت | ۳ | آماده |
 | `Barcode` | خواندن بارکد | ۳ | آماده |
 | `Chart` | نمودار | ۷ | آماده |
+| `Exif` | اطلاعات عکس | ۱ | آماده |
 | `Picture` | تصویر | ۱۲ | آماده |
+| `Svg` | کوچک‌کردن SVG | ۱ | آماده |
 | `Complex` | عدد مختلط | ۴ | آماده |
 | `Curve` | حل معادله و بهینه‌سازی | ۱ | آماده |
 | `Decimal` | عدد دقیق پول | ۷ | آماده |
@@ -140,10 +143,12 @@
 | `Slides` | پاورپوینت | ۲ | آماده |
 | `Sym` | جبر نمادین | ۵ | آماده |
 | `Word` | Word | ۲ | آماده |
+| `Access` | سطح دسترسی | ۸ | آماده |
 | `Args` | خط فرمان | ۱ | آماده |
 | `Log` | گزارش | ۳ | آماده |
 | `Mail` | ارسال ایمیل | ۱ | آماده |
 | `Media` | ویدیو و صدا | ۶ | آماده |
+| `Mqtt` | پیام دستگاه‌ها | ۵ | آماده |
 | `Redis` | Redis | ۱۱ | آماده |
 | `RedisReply` | پاسخ Redis | ۳ | بخشی |
 | `Retry` | تلاش دوباره | ۱ | آماده |
@@ -155,11 +160,13 @@
 | `Csv` | CSV | ۴ | آماده |
 | `Emoji` | ایموجی | ۳ | آماده |
 | `English` | واژه به عدد | ۳ | آماده |
+| `Highlight` | رنگ کد | ۱ | آماده |
 | `Html` | استخراج از صفحه | ۵ | آماده |
 | `Keywords` | استخراج کلیدواژه | ۱ | آماده |
 | `Markdown` | مارک‌داون به صفحه | ۱ | آماده |
-| `Persian` | فارسی | ۱۰ | آماده |
+| `Persian` | فارسی | ۱۱ | آماده |
 | `Readability` | سنجش خوانایی | ۲ | آماده |
+| `Spell` | غلط‌یابی | ۴ | آماده |
 | `Template` | قالب | ۱ | آماده |
 | `Text` | شباهت متن | ۱۰ | آماده |
 | `UserAgent` | تشخیص مرورگر | ۱ | آماده |
@@ -172,6 +179,7 @@
 | `Ical` | فایل تقویم | ۲ | آماده |
 | `Jalali` | تاریخ شمسی | ۸ | آماده |
 | `VCard` | کارت تماس | ۲ | آماده |
+| `Zone` | منطقهٔ زمانی | ۳ | آماده |
 | `Archive` | آرشیو اینترنت و نسخه‌های قدیمی صفحه‌ها | ۴ | آماده |
 | `Check` | بررسی ایمیل و نشانی | ۲ | آماده |
 | `Connector` | هر سرویس با آدرس، از روی توصیف: پیامک، ترب، باسلام، مدل‌ها، پیام‌رسان‌ها | ۳ | آماده |
@@ -244,7 +252,7 @@
 | css-fonts-5 | رابط مرورگر: css-fonts-5 (2 نوع، 83 تابع) | `Web.CSSFontFaceDescriptors` | بخشی |
 | prompt-api | مدل زبانی مرورگر (18 نوع، 83 تابع) | `Web.LanguageModel` | بخشی |
 | pointerevents | ماوس، قلم و لمس (6 نوع، 81 تابع) | `Web.MouseEvent` | بخشی |
-| fetch | درخواست‌ها (7 نوع، 80 تابع) | `Web.Request` | بخشی |
+| fetch | درخواست‌ها (7 نوع، 80 تابع) | `Web.Request` | آماده |
 | fedcm | ورود با سایت‌های دیگر (19 نوع، 79 تابع) | `Web.IdentityProviderAccount` | بخشی |
 | hid | رابط مرورگر: hid (11 نوع، 76 تابع) | `Web.HIDReportItem` | بخشی |
 | uievents | کلید و کلیک (12 نوع، 75 تابع) | `Web.KeyboardEvent` | بخشی |
@@ -258,7 +266,7 @@
 | media-source | رابط مرورگر: media-source (8 نوع، 53 تابع) | `Web.SourceBuffer` | بخشی |
 | edit-context | رابط مرورگر: edit-context (10 نوع، 53 تابع) | `Web.EditContext` | بخشی |
 | notifications | اعلان‌ها (6 نوع، 52 تابع) | `Web.Notification` | بخشی |
-| xhr | درخواست‌های قدیمی (6 نوع، 51 تابع) | `Web.XMLHttpRequest` | بخشی |
+| xhr | درخواست‌های قدیمی (6 نوع، 51 تابع) | `Web.XMLHttpRequest` | آماده |
 | mediacapture-extensions | رابط مرورگر: mediacapture-extensions (9 نوع، 49 تابع) | `Web.MediaStreamTrackAudioStats` | بخشی |
 | credential-management | ورودهای ذخیره‌شده (10 نوع، 49 تابع) | `Web.CredentialRequestOptions` | بخشی |
 | media-capabilities | رابط مرورگر: media-capabilities (11 نوع، 48 تابع) | `Web.VideoConfiguration` | بخشی |
@@ -269,7 +277,7 @@
 | navigation-timing | رابط مرورگر: navigation-timing (4 نوع، 47 تابع) | `Web.PerformanceTiming` | بخشی |
 | touch-events | لمس (5 نوع، 47 تابع) | `Web.Touch` | بخشی |
 | encrypted-media | رابط مرورگر: encrypted-media (11 نوع، 46 تابع) | `Web.MediaKeySession` | بخشی |
-| FileAPI | رابط مرورگر: FileAPI (7 نوع، 43 تابع) | `Web.FileReader` | بخشی |
+| FileAPI | رابط مرورگر: FileAPI (7 نوع، 43 تابع) | `Web.FileReader` | آماده |
 | handwriting-recognition | رابط مرورگر: handwriting-recognition (11 نوع، 43 تابع) | `Web.HandwritingDrawing` | بخشی |
 | observable | رابط مرورگر: observable (6 نوع، 42 تابع) | `Web.Observable` | بخشی |
 | serial | درگاه سریال (8 نوع، 42 تابع) | `Web.SerialPort` | بخشی |
@@ -285,7 +293,7 @@
 | orientation-event | رابط مرورگر: orientation-event (8 نوع، 36 تابع) | `Web.DeviceMotionEvent` | بخشی |
 | fs | فایل‌های دستگاه (11 نوع، 36 تابع) | `Web.FileSystemSyncAccessHandle` | بخشی |
 | intersection-observer | آنچه دیده می‌شود (4 نوع، 36 تابع) | `Web.IntersectionObserver` | بخشی |
-| webidl | رابط مرورگر: webidl (3 نوع، 35 تابع) | `Web.DOMException` | بخشی |
+| webidl | رابط مرورگر: webidl (3 نوع، 35 تابع) | `Web.DOMException` | آماده |
 | presentation-api | رابط مرورگر: presentation-api (10 نوع، 35 تابع) | `Web.PresentationConnection` | بخشی |
 | WEBGL_draw_buffers | رابط مرورگر: WEBGL_draw_buffers (1 نوع، 35 تابع) | `Web.WEBGL_draw_buffers` | بخشی |
 | translation-api | رابط مرورگر: translation-api (9 نوع، 34 تابع) | `Web.Translator` | بخشی |
@@ -600,7 +608,7 @@
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
 | tokenizers | توکنایزرهای Hugging Face | `Bpe` | آماده |
-| sentencepiece | توکن Unigram و BPE |  | در نقشه |
+| sentencepiece | توکن Unigram و BPE | `Unigram` | بخشی |
 | datasketch | MinHash برای متن تکراری | `MinHash` | آماده |
 | text-dedup | حذف تکراری از داده | `MinHash.keep`, `Corpus.key` | آماده |
 | datatrove | خط پردازش دادهٔ متنی بزرگ | `Corpus` | بخشی |
@@ -924,8 +932,8 @@
 | qrcode | QR | `Qr` | آماده |
 | sharp / imagemagick | تغییر اندازهٔ تصویر | `Image` | بخشی |
 | vips | تصویر بزرگ سریع |  | در نقشه |
-| exif | اطلاعات عکس |  | در نقشه |
-| svgo | کوچک‌کردن SVG |  | در نقشه |
+| exif | اطلاعات عکس | `Exif` | آماده |
+| svgo | کوچک‌کردن SVG | `Svg.small` | بخشی |
 | potrace | تبدیل تصویر به خط |  | در نقشه |
 | tesseract | خواندن متن تصویر | `OpenAi.see` | بخشی |
 | pdfjs | نمایش PDF | `Js.load` | بخشی |
@@ -964,10 +972,10 @@
 | hazm | فارسی | `Persian.normalize` | بخشی |
 | num2words | عدد به حروف | `Persian.words` | آماده |
 | babel / i18n | چندزبانگی | `Lang` | آماده |
-| pygments / prism | رنگ کد |  | در نقشه |
+| pygments / prism | رنگ کد | `Highlight` | آماده |
 | tree-sitter | درخت کد |  | در نقشه |
 | prettier / black | مرتب‌سازی کد | `zurvan fmt` | آماده |
-| spellchecker | غلط‌یابی |  | در نقشه |
+| spellchecker | غلط‌یابی | `Spell` | آماده |
 | mustache / handlebars | قالب بی‌منطق | `Template` | آماده |
 | nunjucks / ejs | قالب با منطق | `El` | بخشی |
 | pinyin / romanize | نوشتن با حروف لاتین | `Text.latin` | بخشی |
@@ -979,12 +987,12 @@
 | rich / ink | جدول در ترمینال | `Table` | بخشی |
 | readline / prompt | پرسش در ترمینال | `Console.read_line` | آماده |
 | jsdiff | تفاوت دو متن | `Text.diff` | آماده |
-| persian stemmer | ریشهٔ واژهٔ فارسی |  | در نقشه |
+| persian stemmer | ریشهٔ واژهٔ فارسی | `Persian.stem` | بخشی |
 | persian spelling | غلط‌یابی فارسی |  | در نقشه |
 | arabic reshaper | اتصال حروف عربی |  | در نقشه |
 | bidi (unicode) | راست‌به‌چپ و چپ‌به‌راست | `Site` | بخشی |
 | unicode normalization | یکسان‌سازی یونیکد | `Corpus.clean` | بخشی |
-| grapheme splitter | نویسه‌های دیداری |  | در نقشه |
+| grapheme splitter | نویسه‌های دیداری | `Text.graphemes` | بخشی |
 | html to markdown | HTML به Markdown | `Pandoc.text` | آماده |
 | readability | مقالهٔ اصلی صفحه | `Page.read` | بخشی |
 | summarizer | خلاصه‌سازی | `Ai` | بخشی |
@@ -999,7 +1007,7 @@
 | croniter | زمان‌بندی | `Cron` | آماده |
 | celery | صف کار پس‌زمینه | `Jobs` | آماده |
 | luxon / dayjs | تاریخ و منطقهٔ زمانی | `DateTime` | بخشی |
-| pytz / zoneinfo | منطقهٔ زمانی |  | در نقشه |
+| pytz / zoneinfo | منطقهٔ زمانی | `Zone` | بخشی |
 | hijri / umalqura | تقویم قمری | `Hijri` | بخشی |
 | holidays | تعطیلات | `Holidays.iran` | بخشی |
 | schedule / node-cron | کار زمان‌بندی‌شده | `Cron`, `zurvan service plan` | آماده |
@@ -1043,7 +1051,7 @@
 | scapy | بستهٔ شبکه |  | در نقشه |
 | ftp / sftp | انتقال فایل |  | در نقشه |
 | imap / pop3 | خواندن ایمیل |  | در نقشه |
-| mqtt | پیام دستگاه‌ها |  | در نقشه |
+| mqtt | پیام دستگاه‌ها | `Mqtt` | بخشی |
 | modbus / opc-ua | ماشین‌های صنعتی |  | در نقشه |
 | gpio / serial | پایه‌ها و کابل | `Web.Serial` | بخشی |
 | keyring | نگهداری رمز | `Settings` | بخشی |
@@ -1051,7 +1059,7 @@
 | jose / jwcrypto | توکن امضا و رمزشده | `Jwt` | بخشی |
 | argon2 | هش رمز | `Password` | آماده |
 | totp (pyotp) | کد دومرحله‌ای | `Totp` | آماده |
-| casbin | سطح دسترسی |  | در نقشه |
+| casbin | سطح دسترسی | `Access` | آماده |
 | clamav | ویروس‌یابی |  | در نقشه |
 | zstd / brotli | فشرده‌سازی پیشرفته |  | در نقشه |
 | tar | فایل tar | `Tar` | آماده |

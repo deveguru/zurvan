@@ -279,3 +279,98 @@ fn Bpe.json(self) -> str {
     let added = self.special.keys().map(|k| "\{\"id\":{self.special[k]},\"content\":{Json.encode(k)},\"single_word\":false,\"lstrip\":false,\"rstrip\":false,\"normalized\":false,\"special\":true\}")
     "\{\"version\":\"1.0\",\"truncation\":null,\"padding\":null,\"added_tokens\":[{",".join(added)}],\"normalizer\":null,\"pre_tokenizer\":\{\"type\":\"ByteLevel\",\"add_prefix_space\":false,\"trim_offsets\":true,\"use_regex\":true\},\"post_processor\":null,\"decoder\":\{\"type\":\"ByteLevel\",\"add_prefix_space\":true,\"trim_offsets\":true,\"use_regex\":true\},\"model\":\{\"type\":\"BPE\",\"dropout\":null,\"unk_token\":null,\"continuing_subword_prefix\":null,\"end_of_word_suffix\":null,\"fuse_unk\":false,\"byte_fallback\":false,\"vocab\":{Json.encode(plain)},\"merges\":{Json.encode(order)}\}\}"
 }
+
+/// The Unigram tokenizer of SentencePiece, as T5, mBART, XLM-R, ALBERT and many others use it, read from a `tokenizer.json`.
+/// It finds the cutting of each word whose pieces are most likely together (Viterbi), and gives the same numbers as the
+/// `tokenizers` library for files without a normalizer of their own.
+struct Unigram { ids: Map<str, i64>, words: Map<i64, str>, scores: List<f64>, unk: i64, special: Map<str, i64>, longest: i64, low: f64, prepend: bool }
+fn Unigram.read(json: str) -> Unigram fails {
+    let d = Data.of_json(json)?
+    let m = d.at("model") ?? fail "this is no tokenizer.json"
+    if (m.at("type") ?? Nothing).text() != Some("Unigram") { fail "this tokenizer is no Unigram; byte-level BPE is read by `Bpe.read`" }
+    var ids: Map<str, i64> = [:]
+    var words: Map<i64, str> = [:]
+    var scores: List<f64> = []
+    var longest = 1
+    var low = 0.0
+    for p in (m.at("vocab") ?? Nothing).list() {
+        let l = p.list()
+        let piece = (l.get(0) ?? Nothing).text() ?? fail "a piece without text"
+        let s = (l.get(1) ?? Nothing).number() ?? 0.0
+        let id = scores.len()
+        if !ids.has(piece) { ids[piece] = id }
+        words[id] = piece
+        scores.push(s)
+        longest = max(longest, piece.len())
+        if s < low { low = s }
+    }
+    var special: Map<str, i64> = [:]
+    for a in (d.at("added_tokens") ?? Nothing).list() { if let Some(c) = (a.at("content") ?? Nothing).text() { special[c] = i64((a.at("id") ?? Nothing).number() ?? 0.0) } }
+    let scheme = (d.at("pre_tokenizer.prepend_scheme") ?? Words("always")).text() ?? "always"
+    Unigram { ids, words, scores, unk: i64((m.at("unk_id") ?? Number(0.0)).number() ?? 0.0), special, longest, low, prepend: scheme != "never" }
+}
+/// The pieces before the model: spaces become ▁, and every ▁ starts a new piece.
+fn Unigram.pieces(self, text: str) -> List<str> {
+    var s = text.replace(" ", "▁")
+    if self.prepend && !s.starts_with("▁") { s = "▁" + s }
+    var out: List<str> = []
+    var now = ""
+    for c in s.chars() { if c == "▁" && !now.is_empty() { out.push(now); now = "" }; now += c }
+    if !now.is_empty() { out.push(now) }
+    out
+}
+fn Unigram.cut_(self, piece: str) -> List<i64> {
+    let c = piece.chars()
+    let n = c.len()
+    let unk_score = self.low - 10.0
+    var best = List.filled(n + 1, 0.0)
+    var from = List.filled(n + 1, -1)
+    var by = List.filled(n + 1, -1)
+    // the order and the strict `>` are those of the library, so that equal paths are chosen the same way
+    for at in 0..n {
+        if at > 0 && from[at] < 0 { continue }
+        var single = false
+        var text = ""
+        for len in 1..min(self.longest, n - at) + 1 {
+            text += c[at + len - 1]
+            if let Some(id) = self.ids.get(text) {
+                if self.special.has(text) && id != self.unk { continue }
+                let s = best[at] + self.scores[id]
+                let to = at + len
+                if from[to] < 0 || s > best[to] { best[to] = s; from[to] = at; by[to] = id }
+                if len == 1 { single = true }
+            }
+        }
+        if !single { let to = at + 1; let s = best[at] + unk_score; if from[to] < 0 || s > best[to] { best[to] = s; from[to] = at; by[to] = self.unk } }
+    }
+    var out: List<i64> = []
+    var at = n
+    while at > 0 { out.push(by[at]); at = from[at] }
+    out.reverse()
+    // unknown letters next to each other are one unknown token
+    var fused: List<i64> = []
+    for id in out { if !(id == self.unk && fused.last() == Some(self.unk)) { fused.push(id) } }
+    fused
+}
+fn Unigram.encode(self, text: str) -> List<i64> {
+    var out: List<i64> = []
+    var rest = text
+    while !rest.is_empty() {
+        var first = -1
+        var name = ""
+        for s in self.special.keys() { if let Some(at) = rest.find(s) { if first < 0 || at < first || at == first && s.len() > name.len() { first = at; name = s } } }
+        let plain = if first < 0 { rest } else { rest.slice(0, first) }
+        var held: List<i64> = []
+        // an empty part before a special token gives nothing, not a lone ▁
+        if !plain.is_empty() { for p in self.pieces(plain) { for id in self.cut_(p) { if !(id == self.unk && held.last() == Some(self.unk)) { held.push(id) } } } }
+        out.append(held)
+        if first < 0 { break }
+        out.push(self.special[name])
+        rest = rest.slice(first + name.len(), rest.len())
+    }
+    out
+}
+fn Unigram.decode(self, ids: List<i64>) -> str {
+    let t = "".join(ids.filter(|id| !self.special.has(self.words.get(id) ?? "")).map(|id| self.words.get(id) ?? "")).replace("▁", " ")
+    if self.prepend && t.starts_with(" ") { t.slice(1, t.len()) } else { t }
+}

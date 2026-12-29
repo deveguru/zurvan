@@ -65,3 +65,27 @@ test "the typed web: every name is checked before it runs" {
     c.abort()
     assert c.signal().aborted()
 }
+test "more of the web: fetch, files, events, crypto, time, errors and forms" {
+    let h = Web.Headers.new()
+    h.append("Content-Type", "text/plain")
+    h.set("X-A", "1")
+    assert h.get("content-type") == Some("text/plain") && h.has("x-a") && h.get("none") == None
+    h.delete("x-a")
+    assert !h.has("x-a")
+    let b = Web.Blob.new([Js.of("سلام"), Js.of("!")])
+    assert b.size() == 9 && b.slice(0, 8).size() == 8
+    let f = Web.File.new([Js.of("abc")], "a.txt")
+    assert f.name() == "a.txt" && f.size() == 3
+    let t = Web.EventTarget.new()
+    let box = Js.object()
+    box.n = 0
+    t.addEventListener("ping", Js.back1(|e| { box.n = box.n.as_int() + 1 }))
+    assert t.dispatchEvent(Web.Event.new("ping")) && t.dispatchEvent(Web.Event.new("ping")) && box.n.as_int() == 2 && t.dispatchEvent(Web.Event.new("other"))
+    let w = Web.window()
+    assert w.crypto().randomUUID().len() == 36 && w.performance().now() > 0.0 && w.atob(w.btoa("zurvan")) == "zurvan"
+    let e = Web.DOMException.new("gone", "NotFoundError")
+    assert e.name() == "NotFoundError" && e.message() == "gone" && e.code() == 8
+    let d = Web.FormData.new()
+    d.append("a", Js.of("1"))
+    assert d.has("a") && d.get("a").as_text() == "1"
+}

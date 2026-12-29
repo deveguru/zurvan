@@ -637,6 +637,17 @@
 },
 {
 "kind": "own",
+"group": "data-ai",
+"name": "Unigram",
+"known": "",
+"use": "Unigram and BPE tokens of many models",
+"use_fa": "توکن Unigram و BPE",
+"state": "ready",
+"size": 4,
+"file": "corpus"
+},
+{
+"kind": "own",
 "group": "data",
 "name": "Set",
 "known": "",
@@ -732,6 +743,28 @@
 "use_fa": "خواندن بارکد",
 "state": "ready",
 "size": 3,
+"file": "draw"
+},
+{
+"kind": "own",
+"group": "media",
+"name": "Svg",
+"known": "",
+"use": "Smaller SVG files",
+"use_fa": "کوچک‌کردن SVG",
+"state": "ready",
+"size": 1,
+"file": "draw"
+},
+{
+"kind": "own",
+"group": "media",
+"name": "Exif",
+"known": "",
+"use": "What a photo says about itself",
+"use_fa": "اطلاعات عکس",
+"state": "ready",
+"size": 1,
 "file": "draw"
 },
 {
@@ -1407,6 +1440,17 @@
 },
 {
 "kind": "own",
+"group": "sys",
+"name": "Mqtt",
+"known": "",
+"use": "Messages for devices",
+"use_fa": "پیام دستگاه‌ها",
+"state": "ready",
+"size": 5,
+"file": "net"
+},
+{
+"kind": "own",
 "group": "office",
 "name": "Sym",
 "known": "",
@@ -1479,7 +1523,7 @@
 "use": "Persian text",
 "use_fa": "فارسی",
 "state": "ready",
-"size": 10,
+"size": 11,
 "file": "persian"
 },
 {
@@ -1803,6 +1847,17 @@
 },
 {
 "kind": "own",
+"group": "sys",
+"name": "Access",
+"known": "",
+"use": "Who may do what",
+"use_fa": "سطح دسترسی",
+"state": "ready",
+"size": 8,
+"file": "sys"
+},
+{
+"kind": "own",
 "group": "text",
 "name": "Csv",
 "known": "",
@@ -1909,6 +1964,17 @@
 "use_fa": "زمان‌بندی",
 "state": "ready",
 "size": 2,
+"file": "time"
+},
+{
+"kind": "own",
+"group": "time",
+"name": "Zone",
+"known": "",
+"use": "Time zones",
+"use_fa": "منطقهٔ زمانی",
+"state": "ready",
+"size": 3,
 "file": "time"
 },
 {
@@ -2195,6 +2261,28 @@
 "use_fa": "رنگ در ترمینال",
 "state": "ready",
 "size": 3,
+"file": "words"
+},
+{
+"kind": "own",
+"group": "text",
+"name": "Highlight",
+"known": "",
+"use": "Colours for code",
+"use_fa": "رنگ کد",
+"state": "ready",
+"size": 1,
+"file": "words"
+},
+{
+"kind": "own",
+"group": "text",
+"name": "Spell",
+"known": "",
+"use": "Spelling",
+"use_fa": "غلط‌یابی",
+"state": "ready",
+"size": 4,
 "file": "words"
 },
 {
@@ -2589,7 +2677,7 @@
 "known": "fetch",
 "use": "Requests (7 kinds, 80 functions)",
 "use_fa": "درخواست‌ها (7 نوع، 80 تابع)",
-"state": "part",
+"state": "ready",
 "size": 80,
 "file": ""
 },
@@ -2743,7 +2831,7 @@
 "known": "xhr",
 "use": "Old requests (6 kinds, 51 functions)",
 "use_fa": "درخواست‌های قدیمی (6 نوع، 51 تابع)",
-"state": "part",
+"state": "ready",
 "size": 51,
 "file": ""
 },
@@ -2864,7 +2952,7 @@
 "known": "FileAPI",
 "use": "The browser: FileAPI (7 kinds, 43 functions)",
 "use_fa": "رابط مرورگر: FileAPI (7 نوع، 43 تابع)",
-"state": "part",
+"state": "ready",
 "size": 43,
 "file": ""
 },
@@ -3040,7 +3128,7 @@
 "known": "webidl",
 "use": "The browser: webidl (3 kinds, 35 functions)",
 "use_fa": "رابط مرورگر: webidl (3 نوع، 35 تابع)",
-"state": "part",
+"state": "ready",
 "size": 35,
 "file": ""
 },
@@ -7106,12 +7194,12 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "Unigram",
 "known": "sentencepiece",
 "use": "Unigram and BPE tokens of many models",
 "use_fa": "توکن Unigram و BPE",
-"state": "plan",
-"note": "",
+"state": "part",
+"note": "reads tokenizer.json",
 "size": 0,
 "file": ""
 },
@@ -9554,11 +9642,11 @@
 {
 "kind": "known",
 "group": "media",
-"name": "",
+"name": "Exif",
 "known": "exif",
 "use": "What a photo says about itself",
 "use_fa": "اطلاعات عکس",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9566,11 +9654,11 @@
 {
 "kind": "known",
 "group": "media",
-"name": "",
+"name": "Svg.small",
 "known": "svgo",
 "use": "Smaller SVG files",
 "use_fa": "کوچک‌کردن SVG",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -9770,11 +9858,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Highlight",
 "known": "pygments / prism",
 "use": "Colours for code",
 "use_fa": "رنگ کد",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9806,11 +9894,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Spell",
 "known": "spellchecker",
 "use": "Spelling",
 "use_fa": "غلط‌یابی",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -9962,11 +10050,11 @@
 {
 "kind": "known",
 "group": "time",
-"name": "",
+"name": "Zone",
 "known": "pytz / zoneinfo",
 "use": "Time zones",
 "use_fa": "منطقهٔ زمانی",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -10202,11 +10290,11 @@
 {
 "kind": "known",
 "group": "sys",
-"name": "",
+"name": "Mqtt",
 "known": "mqtt",
 "use": "Messages for devices",
 "use_fa": "پیام دستگاه‌ها",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -10298,11 +10386,11 @@
 {
 "kind": "known",
 "group": "sys",
-"name": "",
+"name": "Access",
 "known": "casbin",
 "use": "Who may do what",
 "use_fa": "سطح دسترسی",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -11954,11 +12042,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Persian.stem",
 "known": "persian stemmer",
 "use": "Roots of Persian words",
 "use_fa": "ریشهٔ واژهٔ فارسی",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""
@@ -12014,11 +12102,11 @@
 {
 "kind": "known",
 "group": "text",
-"name": "",
+"name": "Text.graphemes",
 "known": "grapheme splitter",
 "use": "Letters as people see them",
 "use_fa": "نویسه‌های دیداری",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""

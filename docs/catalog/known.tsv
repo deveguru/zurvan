@@ -120,7 +120,7 @@ sys	hypothesis	Tests by rules	آزمون قاعده‌محور	`test` با ور�
 sys	paramiko	SSH	SSH		plan
 sys	prometheus	Metrics	سنجه	`Metrics`	ready
 data-ai	tokenizers	Fast tokenizers of Hugging Face	توکنایزرهای Hugging Face	`Bpe`	ready
-data-ai	sentencepiece	Unigram and BPE tokens of many models	توکن Unigram و BPE		plan
+data-ai	sentencepiece	Unigram and BPE tokens of many models	توکن Unigram و BPE	`Unigram` (reads tokenizer.json)	part
 data-ai	datasketch	MinHash for near copies	MinHash برای متن تکراری	`MinHash`	ready
 data-ai	text-dedup	Removing copies from training data	حذف تکراری از داده	`MinHash.keep`, `Corpus.key`	ready
 data-ai	datatrove	Pipelines for large text data	خط پردازش دادهٔ متنی بزرگ	`Corpus`	part
@@ -324,8 +324,8 @@ game	ink / yarn	Stories with choices	داستان با انتخاب		plan
 game	lottie	Animations from designers	انیمیشن طراحان	`Js.load`	part
 media	sharp / imagemagick	Resizing and changing pictures	تغییر اندازهٔ تصویر	`Image`	part
 media	vips	Large pictures fast	تصویر بزرگ سریع		plan
-media	exif	What a photo says about itself	اطلاعات عکس		plan
-media	svgo	Smaller SVG files	کوچک‌کردن SVG		plan
+media	exif	What a photo says about itself	اطلاعات عکس	`Exif`	ready
+media	svgo	Smaller SVG files	کوچک‌کردن SVG	`Svg.small`	part
 media	potrace	Pictures to lines	تبدیل تصویر به خط		plan
 media	tesseract	Reading text in pictures	خواندن متن تصویر	`OpenAi.see`	part
 media	pdfjs	Showing PDF in a page	نمایش PDF	`Js.load`	part
@@ -342,10 +342,10 @@ media	screen capture	Recording the screen	ضبط صفحه	`Web.MediaDevices`	par
 media	barcode (zxing)	Reading codes	خواندن بارکد	`Barcode` (writes EAN-13)	part
 media	blurhash	A small blur for a picture	پیش‌نمایش محو		plan
 media	fonttools	Working with fonts	کار با فونت	`FontFile`	part
-text	pygments / prism	Colours for code	رنگ کد		plan
+text	pygments / prism	Colours for code	رنگ کد	`Highlight`	ready
 text	tree-sitter	Trees of code	درخت کد		plan
 text	prettier / black	Tidy code	مرتب‌سازی کد	`zurvan fmt`	ready
-text	spellchecker	Spelling	غلط‌یابی		plan
+text	spellchecker	Spelling	غلط‌یابی	`Spell`	ready
 text	mustache / handlebars	Templates without logic	قالب بی‌منطق	`Template`	ready
 text	nunjucks / ejs	Templates with logic	قالب با منطق	`El`	part
 text	pinyin / romanize	Writing in Latin letters	نوشتن با حروف لاتین	`Text.latin`	part
@@ -358,7 +358,7 @@ text	rich / ink	Tables and bars in the terminal	جدول در ترمینال	`Ta
 text	readline / prompt	Asking in the terminal	پرسش در ترمینال	`Console.read_line`	ready
 text	jsdiff	Changes of two texts	تفاوت دو متن	`Text.diff`	ready
 time	luxon / dayjs	Dates and times zones	تاریخ و منطقهٔ زمانی	`DateTime`	part
-time	pytz / zoneinfo	Time zones	منطقهٔ زمانی		plan
+time	pytz / zoneinfo	Time zones	منطقهٔ زمانی	`Zone`	part
 time	hijri / umalqura	The Islamic calendar	تقویم قمری	`Hijri` (arithmetic rule)	part
 time	holidays	Holidays of countries	تعطیلات	`Holidays.iran`	part
 time	schedule / node-cron	Work at its time	کار زمان‌بندی‌شده	`Cron`, `zurvan service plan`	ready
@@ -378,7 +378,7 @@ sys	dnspython	Asking name servers	پرس‌وجوی DNS	`Net`	part
 sys	scapy	Network packets	بستهٔ شبکه		plan
 sys	ftp / sftp	Moving files to servers	انتقال فایل		plan
 sys	imap / pop3	Reading mail	خواندن ایمیل		plan
-sys	mqtt	Messages for devices	پیام دستگاه‌ها		plan
+sys	mqtt	Messages for devices	پیام دستگاه‌ها	`Mqtt`	part
 sys	modbus / opc-ua	Machines in factories	ماشین‌های صنعتی		plan
 sys	gpio / serial	Pins and cables	پایه‌ها و کابل	`Web.Serial`	part
 sys	keyring	Keeping secrets	نگهداری رمز	`Settings`	part
@@ -386,7 +386,7 @@ sys	nacl / libsodium	Modern encryption	رمزنگاری نوین	`EdKey`	part
 sys	jose / jwcrypto	Signed and encrypted tokens	توکن امضا و رمزشده	`Jwt`	part
 sys	argon2	Password hashes	هش رمز	`Password`	ready
 sys	totp (pyotp)	Codes of authenticator apps	کد دومرحله‌ای	`Totp`	ready
-sys	casbin	Who may do what	سطح دسترسی		plan
+sys	casbin	Who may do what	سطح دسترسی	`Access`	ready
 sys	clamav	Looking for viruses in files	ویروس‌یابی		plan
 sys	zstd / brotli	Better packing	فشرده‌سازی پیشرفته		plan
 sys	tar	Tar files	فایل tar	`Tar`	ready
@@ -524,12 +524,12 @@ media	speech to subtitles	Subtitles from speech	زیرنویس از گفتار	`
 media	audio fingerprint	Knowing a song	شناسایی آهنگ		plan
 media	svg path tools	Working with SVG paths	کار با مسیر SVG	`Draw`	part
 media	canvas 2d	Drawing in the page	رسم در صفحه	`Stage`, `Web.CanvasRenderingContext2D`	part
-text	persian stemmer	Roots of Persian words	ریشهٔ واژهٔ فارسی		plan
+text	persian stemmer	Roots of Persian words	ریشهٔ واژهٔ فارسی	`Persian.stem`	part
 text	persian spelling	Persian spelling	غلط‌یابی فارسی		plan
 text	arabic reshaper	Arabic letters for old screens	اتصال حروف عربی		plan
 text	bidi (unicode)	Right to left and left to right	راست‌به‌چپ و چپ‌به‌راست	`Site`	part
 text	unicode normalization	One form of every letter	یکسان‌سازی یونیکد	`Corpus.clean`	part
-text	grapheme splitter	Letters as people see them	نویسه‌های دیداری		plan
+text	grapheme splitter	Letters as people see them	نویسه‌های دیداری	`Text.graphemes`	part
 text	html to markdown	Pages to Markdown	HTML به Markdown	`Pandoc.text`	ready
 text	readability	The article of a page	مقالهٔ اصلی صفحه	`Page.read`	part
 text	summarizer	Short versions of texts	خلاصه‌سازی	`Ai`	part

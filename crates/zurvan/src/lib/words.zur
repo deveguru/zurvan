@@ -124,3 +124,54 @@ fn Text.latin(text: str) -> str {
     }
     out
 }
+
+/// Colours for code in a page, as Prism and Pygments make them: spans with the classes `k` (word of the language), `s` (text),
+/// `c` (remark), `n` (number) and `t` (tag), everything else made safe. Languages: zurvan, python, js, ts, json, html, xml, css,
+/// sql, bash, rust, go, php, c.
+fn Highlight.html(code: str, language: str) -> str {
+    let words = match language.lower() {
+        "zurvan" | "zur" => "fn let var const struct enum tool agent route service test assert provide match if else for while in return fails fail needs catch mut self pub true false None Some"
+        "python" | "py" => "def class return if elif else for while in not and or is import from as with try except finally raise lambda yield pass break continue None True False async await global"
+        "js" | "javascript" | "ts" | "typescript" => "function const let var return if else for while do in of new class extends import export from default try catch finally throw typeof instanceof async await yield null undefined true false this switch case break continue interface type"
+        "rust" | "rs" => "fn let mut const struct enum impl trait pub use mod match if else for while loop in return break continue self Self true false None Some Ok Err async await move where as dyn ref"
+        "go" => "func var const type struct interface package import return if else for range switch case default go defer chan map nil true false break continue"
+        "php" => "function return if else elseif foreach for while echo class public private protected static new null true false use namespace try catch throw"
+        "c" | "cpp" | "c++" => "int char float double void return if else for while do struct typedef const static unsigned long short switch case break continue sizeof include define"
+        "sql" => "SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE ALTER DROP INDEX JOIN LEFT RIGHT INNER OUTER ON AND OR NOT NULL IS IN AS ORDER BY GROUP HAVING LIMIT OFFSET PRIMARY KEY DISTINCT UNION"
+        "bash" | "sh" | "shell" => "if then else elif fi for while do done case esac in function return export local echo cd exit"
+        "css" => "important"
+        _ => ""
+    }
+    let lang = language.lower()
+    let remark = match lang { "python" | "py" | "bash" | "sh" | "shell" => r"#[^\n]*", "sql" => r"--[^\n]*|/\*[\s\S]*?\*/", "html" | "xml" => r"<!--[\s\S]*?-->", "json" => r"[^\s\S]", "css" => r"/\*[\s\S]*?\*/", "php" => r"//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/", _ => r"//[^\n]*|/\*[\s\S]*?\*/" }
+    let tag = if lang == "html" || lang == "xml" { r"|</?[A-Za-z][\w:-]*|/?>" } else { "" }
+    let all = "(?P<c>{remark})|(?P<s>\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'|`[^`]*`)|(?P<n>\\b\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b){tag}|(?P<w>\\b[A-Za-z_][A-Za-z0-9_]*\\b)"
+    let keys = Set.of(words.split(" "))
+    var out = ""
+    var at = 0
+    for m in Regex.all(all, code) {
+        let t = m.text
+        let kind = if Regex.test("^(?:{remark})$", t) { "c" } else if t.starts_with("\"") || t.starts_with("'") || t.starts_with("`") { "s" } else if t.starts_with("<") || t.ends_with(">") { "t" } else if Regex.test(r"^\d", t) { "n" } else if keys.has(t) || lang == "sql" && keys.has(t.upper()) { "k" } else { "" }
+        out += code.slice(at, m.at).escape()
+        out += if kind.is_empty() { t.escape() } else { "<span class=\"{kind}\">{t.escape()}</span>" }
+        at = m.at + t.len()
+    }
+    out + code.slice(at, code.len()).escape()
+}
+
+/// Corrects spelling from the words of your own texts: the known word nearest to the one written, and among those the most used.
+struct Spell { counts: Map<str, i64> }
+fn Spell.learn(text: str) -> Spell { var m: Map<str, i64> = [:]; for w in Regex.all(r"[\p{L}\p{M}\u{200C}']+", text.lower()).map(|x| x.text) { m[w] = (m.get(w) ?? 0) + 1 }; Spell { counts: m } }
+fn Spell.knows(self, word: str) -> bool { self.counts.has(word.lower()) }
+/// Up to `count` known words at most two changes away, nearest and most used first.
+fn Spell.suggest(self, word: str, count: i64) -> List<str> {
+    let w = word.lower()
+    if self.counts.has(w) { return [w] }
+    let near = self.counts.keys().filter(|k| abs(k.len() - w.len()) <= 2).map(|k| Ranked { rank: f64(Text.distance(k, w)) * 1000000.0 - f64(self.counts[k]), value: k }).filter(|r| r.rank < 2500000.0)
+    near.sort_by(|r| r.rank).slice(0, min(count, near.len())).map(|r| r.value)
+}
+fn Spell.correct(self, word: str) -> str { self.suggest(word, 1).first() ?? word }
+
+/// The letters of a text as people see them: a letter with its marks, a family of emoji, a flag, and a Persian letter with its
+/// zero-width non-joiner are each one.
+fn Text.graphemes(text: str) -> List<str> { Regex.all("\\r\\n|{EMOJI_}|[\\u1100-\\u115F]+[\\u1160-\\u11A7]*[\\u11A8-\\u11FF]*|\\P\{M\}[\\p\{M\}\\u200C\\u200D\\uFE0E\\uFE0F]*|[\\p\{M\}\\u200C\\u200D]+", text).map(|m| m.text) }

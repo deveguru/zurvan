@@ -52,3 +52,28 @@ test "the database of the tests" {
     let other = TestDb.new()
     assert (other.run("SELECT * FROM t", []) catch e { "no table" }) == "no table"
 }
+test "MQTT speaks the bytes of version 3.1.1" {
+    let comes: Channel<Bytes> = channel(10)
+    for h in ["20020000", "9003000100", "300a0003612f62" + Bytes.of("hello").hex()] { let _ = comes.send(Hex.read(h) ?? Bytes.of("")) }
+    // closed, so that a missing byte ends the test with a message instead of waiting for ever
+    comes.close()
+    let gone: Channel<str> = channel(10)
+    provide Tcp { open: |_, _, _| 3, secure: |_, _| {}, send: |_, d| { let _ = gone.send(d.hex()) }, receive: |_, _| comes.receive() ?? Bytes.of(""), close: |_| {} } {
+        var m = Mqtt.connect("broker", 1883, false, "z", "", "")?
+        m.subscribe("a/#")?
+        let got = m.receive()?
+        m.publish("t", Bytes.of("hi"), false)?
+        m.close()
+        assert got.topic == "a/b" && got.data.text() == Some("hello")
+        assert gone.receive() == Some("100d00044d5154540402003c00017a") && gone.receive() == Some("820800010003612f2300") && gone.receive() == Some("3005000174" + Bytes.of("hi").hex()) && gone.receive() == Some("e000")
+    }
+}
+test "MQTT says why a broker refused" {
+    let comes: Channel<Bytes> = channel(2)
+    let _ = comes.send(Hex.read("20020004") ?? Bytes.of(""))
+    comes.close()
+    provide Tcp { open: |_, _, _| 3, secure: |_, _| {}, send: |_, _| {}, receive: |_, _| comes.receive() ?? Bytes.of(""), close: |_| {} } {
+        let m = Mqtt.connect("broker", 1883, false, "z", "u", "p") catch e { assert e.message == "MQTT: wrong user or password"; return }
+        assert false
+    }
+}

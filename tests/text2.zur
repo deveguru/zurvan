@@ -1,0 +1,50 @@
+// Colours for code, spelling, letters as people see them, Persian roots, access rules, time zones, smaller SVG.
+test "colours for code" {
+    let p = Highlight.html("def add(a, b):  # sum\n    return a + 10 if a else \"<x>\"", "python")
+    assert p == "<span class=\"k\">def</span> add(a, b):  <span class=\"c\"># sum</span>\n    <span class=\"k\">return</span> a + <span class=\"n\">10</span> <span class=\"k\">if</span> a <span class=\"k\">else</span> <span class=\"s\">&quot;&lt;x&gt;&quot;</span>"
+    assert Highlight.html("select * from t where id = 1 -- x", "sql").starts_with("<span class=\"k\">select</span>") && Highlight.html("\{\"a\": [1, true]\}", "json") == "\{<span class=\"s\">&quot;a&quot;</span>: [<span class=\"n\">1</span>, true]\}"
+    assert Highlight.html("<p class=\"a\">hi</p>", "html").contains("<span class=\"t\">&lt;p</span>") && Highlight.html("let x = \"\{\" // c", "zurvan").contains("<span class=\"c\">// c</span>")
+}
+test "spelling from your own words" {
+    let s = Spell.learn("the cat sat on the mat. the cat is black. سلام دنیا، سلام زروان. زبان زروان")
+    assert s.correct("teh") == "the" && s.correct("caat") == "cat" && s.correct("blak") == "black" && s.correct("zzzzzz") == "zzzzzz" && s.correct("زروا") == "زروان" && s.suggest("mat", 3) == ["mat"]
+    assert s.suggest("sat", 3) == ["sat"] && s.suggest("cot", 2)[0] == "cat" && s.knows("Black")
+}
+test "letters as people see them" {
+    assert Text.graphemes("e\u{301}a") == ["e\u{301}", "a"] && Text.graphemes("🇮🇷👨‍👩‍👧") == ["🇮🇷", "👨‍👩‍👧"] && Text.graphemes("a\r\nb") == ["a", "\r\n", "b"]
+    assert Text.graphemes("می‌شود").len() == 5 && Text.graphemes("سَلام").len() == 4 && "".join(Text.graphemes("پیام 🐉 تازه")) == "پیام 🐉 تازه"
+}
+test "roots of Persian words" {
+    let r = ["کتاب‌ها", "کتابهایمان", "کتاب‌هایی", "بزرگترین", "بزرگ‌تر", "خانه‌ای", "درخت‌های", "دانشجو", "بهتر", "دوستانمان"].map(|w| Persian.stem(w))
+    assert r == ["کتاب", "کتاب", "کتاب", "بزرگ", "بزرگ", "خانه", "درخت", "دانشجو", "بهتر", "دوستان"]
+}
+test "who may do what" {
+    var a = Access.new()
+    a.role("editor", ["reader"])
+    a.role("admin", ["editor"])
+    a.allow("reader", "read:*")
+    a.allow("editor", "write:posts/*")
+    a.allow("admin", "*:*")
+    a.forbid("editor", "write:posts/locked")
+    a.give("sara", "editor")
+    a.give("ali", "admin")
+    assert a.may("sara", "read", "anything") && a.may("sara", "write", "posts/12") && !a.may("sara", "write", "pages/1") && !a.may("sara", "write", "posts/locked")
+    assert a.may("ali", "delete", "users/3") && !a.may("ali", "write", "posts/locked") && !a.may("nobody", "read", "x") && a.roles("ali") == ["admin", "editor", "reader"]
+    a.take("sara", "editor")
+    assert !a.may("sara", "read", "x")
+}
+fn ms(y: i64, m: i64, d: i64, h: i64, mi: i64) -> i64 { DateTime { date: Date { year: y, month: m, day: d }, hour: h, minute: mi, second: 0 }.ms() }
+test "time zones and summer time" {
+    let o = |z: str, t: i64| Zone.offset(z, t) catch _ { 9999 }
+    assert o("America/New_York", ms(2026, 1, 15, 12, 0)) == -300 && o("America/New_York", ms(2026, 7, 1, 12, 0)) == -240 && o("America/New_York", ms(2026, 3, 8, 6, 59)) == -300 && o("America/New_York", ms(2026, 3, 8, 7, 0)) == -240
+    assert o("America/New_York", ms(2026, 11, 1, 5, 59)) == -240 && o("America/New_York", ms(2026, 11, 1, 6, 0)) == -300
+    assert o("Europe/Berlin", ms(2026, 3, 29, 0, 59)) == 60 && o("Europe/Berlin", ms(2026, 3, 29, 1, 0)) == 120 && o("Europe/Berlin", ms(2026, 10, 25, 0, 59)) == 120 && o("Europe/Berlin", ms(2026, 10, 25, 1, 0)) == 60 && o("Europe/London", ms(2026, 6, 1, 0, 0)) == 60
+    assert o("Australia/Sydney", ms(2026, 1, 1, 0, 0)) == 660 && o("Australia/Sydney", ms(2026, 6, 1, 0, 0)) == 600 && o("Asia/Kolkata", ms(2026, 6, 1, 0, 0)) == 330
+    assert o("Asia/Tehran", ms(2020, 6, 1, 0, 0)) == 270 && o("Asia/Tehran", ms(2020, 1, 1, 0, 0)) == 210 && o("Asia/Tehran", ms(2026, 6, 1, 0, 0)) == 210 && o("Asia/Tehran", ms(2020, 3, 20, 20, 29)) == 210 && o("Asia/Tehran", ms(2020, 3, 20, 20, 30)) == 270
+    assert o("Mars/Base", 0) == 9999 && Zone.local("Asia/Tehran", ms(2026, 12, 30, 20, 30))?.text() == "2026-12-31T00:00:00Z" && Zone.names().all(|z| o(z, ms(2026, 6, 1, 0, 0)) != 9999)
+}
+test "a smaller SVG" {
+    let s = "<?xml version=\"1.0\"?>\n<!-- made by hand -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"10.500\">\n  <metadata>x</metadata>\n  <rect x=\"0.50\" y=\"1.0\" inkscape:label=\"a\" width=\"2\"/>\n</svg>"
+    assert Svg.small(s) == "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10.5\"><rect x=\".5\" y=\"1\" width=\"2\"/></svg>"
+    assert Svg.small("<svg><path d=\"M10.50,0.250 L-0.5 3.0\"/><text x=\"1.0\">v1.10 at 0.50</text><a href=\"https://a.b/1.0\"/></svg>") == "<svg><path d=\"M10.5,.25 L-.5 3\"/><text x=\"1\">v1.10 at 0.50</text><a href=\"https://a.b/1.0\"/></svg>"
+}

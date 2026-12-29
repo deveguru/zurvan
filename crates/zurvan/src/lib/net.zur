@@ -124,3 +124,54 @@ fn Mail.send(server: MailServer, letter: Letter, name: str) fails needs { Tcp } 
     let _ = Mail.tell_(mut l, "QUIT", "2") catch _ { "" }
     l.close()
 }
+
+/// MQTT 3.1.1, the language of devices and sensors: connect to a broker, send, subscribe and receive (quality 0).
+struct Mqtt { line: Stream, next: i64 }
+struct MqttMessage { topic: str, data: Bytes }
+fn Mqtt.size_(n: i64) -> List<u8> { var out: List<u8> = []; var x = n; while true { var b = x % 128; x = x / 128; if x > 0 { b += 128 }; out.push(u8(b)); if x == 0 { break } }; out }
+fn Mqtt.text_(s: str) -> List<u8> { let b = Bytes.of(s).list(); Float.big_(b.len(), 2).concat(b) }
+fn Mqtt.packet_(kind: i64, body: List<u8>) -> Bytes { Bytes.from_list([u8(kind)].concat(Mqtt.size_(body.len())).concat(body)) }
+fn Mqtt.connect(host: str, port: i64, secure: bool, client: str, user: str, password: str) -> Mqtt fails needs { Tcp } {
+    var s = Stream.open(host, port, secure)?
+    let flags = 2 + (if user.is_empty() { 0 } else { 128 }) + (if password.is_empty() { 0 } else { 64 })
+    var body = Mqtt.text_("MQTT").concat([u8(4), u8(flags), u8(0), u8(60)]).concat(Mqtt.text_(client))
+    if !user.is_empty() { body.append(Mqtt.text_(user)) }
+    if !password.is_empty() { body.append(Mqtt.text_(password)) }
+    s.send_bytes(Mqtt.packet_(16, body))?
+    var m = Mqtt { line: s, next: 1 }
+    let p = m.read_()?
+    if p.kind != 32 || p.body.len() != 2 { fail "MQTT: the broker did not answer as it should" }
+    let code = i64(p.body[1])
+    if code != 0 { fail "MQTT: {match code { 1 => "the broker does not speak this version", 2 => "the client name was refused", 3 => "the broker is not available", 4 => "wrong user or password", 5 => "not allowed", _ => "refused ({code})" }}" }
+    m
+}
+struct MqttPacket_ { kind: i64, body: List<u8> }
+fn Mqtt.read_(mut self) -> MqttPacket_ fails needs { Tcp } {
+    let kind = i64(self.line.take(1)?.list()[0])
+    var size = 0
+    var times = 1
+    for _ in 0..4 { let b = i64(self.line.take(1)?.list()[0]); size += (b % 128) * times; times *= 128; if b < 128 { break } }
+    MqttPacket_ { kind, body: if size == 0 { [] } else { self.line.take(size)?.list() } }
+}
+fn Mqtt.publish(self, topic: str, data: Bytes, retain: bool) fails needs { Tcp } { self.line.send_bytes(Mqtt.packet_(48 + (if retain { 1 } else { 0 }), Mqtt.text_(topic).concat(data.list())))? }
+/// `topic` may hold `+` for one level and `#` for all below.
+fn Mqtt.subscribe(mut self, topic: str) fails needs { Tcp } {
+    let id = self.next
+    self.next = self.next % 65535 + 1
+    self.line.send_bytes(Mqtt.packet_(130, Float.big_(id, 2).concat(Mqtt.text_(topic)).concat([u8(0)])))?
+    while true { let p = self.read_()?; if p.kind == 144 { if p.body.len() >= 3 && i64(p.body[2]) == 128 { fail "MQTT: the broker refused `{topic}`" }; return } }
+}
+/// The next message of a subscribed topic; it waits for it.
+fn Mqtt.receive(mut self) -> MqttMessage fails needs { Tcp } {
+    while true {
+        let p = self.read_()?
+        if p.kind / 16 == 3 {
+            let n = Float.read_(p.body, 0, 2)
+            let qos = p.kind / 2 % 4
+            let from = 2 + n + (if qos > 0 { 2 } else { 0 })
+            return MqttMessage { topic: Bytes.from_list(p.body.slice(2, 2 + n)).text() ?? "", data: Bytes.from_list(p.body.slice(from, p.body.len())) }
+        }
+    }
+    MqttMessage { topic: "", data: Bytes.of("") }
+}
+fn Mqtt.close(self) needs { Tcp } { let _ = self.line.send_bytes(Bytes.from_list([u8(224), u8(0)])); self.line.close() }

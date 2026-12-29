@@ -313,3 +313,84 @@ fn Barcode.svg(digits: str, width: f64) -> str fails {
     let h = u * 82.0
     "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width.fixed(3)} {h.fixed(3)}\" width=\"{width.fixed(3)}\" height=\"{h.fixed(3)}\"><rect width=\"100%\" height=\"100%\" fill=\"#fff\"/><g fill=\"#000\">{rects}</g><text x=\"{(u * 4.0).fixed(3)}\" y=\"{(u * 80.0).fixed(3)}\" font-family=\"monospace\" font-size=\"{(u * 9.0).fixed(3)}\">{full.slice(0, 1)}</text><text x=\"{(u * 30.0).fixed(3)}\" y=\"{(u * 80.0).fixed(3)}\" font-family=\"monospace\" font-size=\"{(u * 9.0).fixed(3)}\" letter-spacing=\"{(u * 2.0).fixed(3)}\">{full.slice(1, 7)}</text><text x=\"{(u * 77.0).fixed(3)}\" y=\"{(u * 80.0).fixed(3)}\" font-family=\"monospace\" font-size=\"{(u * 9.0).fixed(3)}\" letter-spacing=\"{(u * 2.0).fixed(3)}\">{full.slice(7, 13)}</text></svg>"
 }
+
+/// A smaller SVG that looks the same: no remarks, no editor data, no spaces between tags, shorter numbers.
+fn Svg.small(svg: str) -> str {
+    var s = Regex.replace(r"(?s)<\?xml.*?\?>|<!--.*?-->|<!DOCTYPE[^>]*>|<metadata.*?</metadata>|<sodipodi:namedview[^>]*/>|<sodipodi:namedview.*?</sodipodi:namedview>", svg, "")
+    s = Regex.replace(r#"\s+(?:inkscape|sodipodi):[\w-]+="[^"]*""#, s, "")
+    s = Regex.replace(r#"\s+xmlns:(?:inkscape|sodipodi|dc|cc|rdf)="[^"]*""#, s, "")
+    s = Regex.replace(r">\s+<", s, "><")
+    // numbers are only made shorter in values that hold measurements, never in addresses or text
+    let numeric = ["x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "d", "points", "transform", "viewBox", "stroke-width", "opacity", "fill-opacity", "stroke-opacity", "font-size", "offset", "dx", "dy"]
+    var out = ""
+    var at = 0
+    for m in Regex.all(r#"\s([\w:-]+)="([^"]*)""#, s) {
+        if numeric.contains(m.groups[0]) { out += s.slice(at, m.at) + " {m.groups[0]}=\"{Svg.numbers_(m.groups[1])}\""; at = m.at + m.text.len() }
+    }
+    Regex.replace(r"[ \t]{2,}", (out + s.slice(at, s.len())).trim(), " ")
+}
+fn Svg.numbers_(v: str) -> str {
+    var out = ""
+    var at = 0
+    for m in Regex.all(r"-?\d*\.\d+|-?\d+\.\d*", v) {
+        var t = m.text
+        while t.contains(".") && t.ends_with("0") { t = t.slice(0, t.len() - 1) }
+        if t.ends_with(".") { t = t.slice(0, t.len() - 1) }
+        if t.starts_with("0.") { t = t.slice(1, t.len()) } else if t.starts_with("-0.") { t = "-" + t.slice(2, t.len()) }
+        if t.is_empty() || t == "-" { t = "0" }
+        out += v.slice(at, m.at) + t
+        at = m.at + m.text.len()
+    }
+    out + v.slice(at, v.len())
+}
+
+/// What a photo says about itself (EXIF in JPEG): camera, which way it stands, when it was taken, where, and its size.
+struct Exif { make: str, model: str, orientation: i64, taken: str, latitude: f64?, longitude: f64?, width: i64, height: i64 }
+struct ExifRead_ { b: List<u8>, base: i64, little: bool }
+fn ExifRead_.num(self, at: i64, size: i64) -> i64 fails { if at < 0 || self.base + at + size > self.b.len() { fail "EXIF: damaged" }; if self.little { Float.read_little_(self.b, self.base + at, size) } else { Float.read_(self.b, self.base + at, size) } }
+struct ExifTag_ { tag: i64, kind: i64, count: i64, at: i64 }
+fn ExifRead_.tags(self, ifd: i64) -> List<ExifTag_> fails {
+    let n = self.num(ifd, 2)?
+    if n > 500 { fail "EXIF: damaged" }
+    (0).until(n).map(|i| { let e = ifd + 2 + i * 12; let kind = self.num(e + 2, 2) catch _ { 0 }; let count = self.num(e + 4, 4) catch _ { 0 }; let size = match kind { 3 => 2, 4 | 9 => 4, 5 | 10 => 8, _ => 1 } * count; ExifTag_ { tag: self.num(e, 2) catch _ { 0 }, kind, count, at: if size <= 4 { e + 8 } else { self.num(e + 8, 4) catch _ { -1 } } } })
+}
+fn ExifRead_.text(self, t: ExifTag_) -> str { if t.at < 0 || self.base + t.at + t.count > self.b.len() { return "" }; let raw = self.b.slice(self.base + t.at, self.base + t.at + t.count); Bytes.from_list(raw.slice(0, raw.index_of(u8(0)) ?? raw.len())).text() ?? "" }
+fn ExifRead_.value(self, t: ExifTag_) -> i64 { (if t.kind == 3 { self.num(t.at, 2) } else { self.num(t.at, 4) }) catch _ { 0 } }
+fn ExifRead_.degrees(self, t: ExifTag_) -> f64 fails { var v = 0.0; for i in 0..3 { let top = self.num(t.at + i * 8, 4)?; let bottom = self.num(t.at + i * 8 + 4, 4)?; if bottom != 0 { v += f64(top) / f64(bottom) / [1.0, 60.0, 3600.0][i] } }; v }
+fn Exif.read(data: Bytes) -> Exif fails {
+    let b = data.list()
+    if b.len() < 4 || b[0] != u8(255) || b[1] != u8(216) { fail "EXIF: this is no JPEG" }
+    var out = Exif { make: "", model: "", orientation: 1, taken: "", latitude: None, longitude: None, width: 0, height: 0 }
+    var at = 2
+    while at + 4 <= b.len() {
+        if b[at] != u8(255) { fail "EXIF: the JPEG is damaged at {at}" }
+        let marker = i64(b[at + 1])
+        if marker == 217 || marker == 218 { break }
+        let len = Float.read_(b, at + 2, 2)
+        if len < 2 || at + 2 + len > b.len() { fail "EXIF: the JPEG is damaged at {at}" }
+        if marker >= 192 && marker <= 207 && marker != 196 && marker != 200 && marker != 204 && len >= 7 { out.height = Float.read_(b, at + 5, 2); out.width = Float.read_(b, at + 7, 2) }
+        if marker == 225 && len >= 16 && Bytes.from_list(b.slice(at + 4, at + 10)) == Bytes.of("Exif").concat(Bytes.from_list([u8(0), u8(0)])) {
+            let base = at + 10
+            let r = ExifRead_ { b, base, little: b[base] == u8(73) }
+            let ifd0 = r.num(4, 4)?
+            for t in r.tags(ifd0)? {
+                match t.tag {
+                    271 => out.make = r.text(t).trim(), 272 => out.model = r.text(t).trim(), 274 => out.orientation = r.value(t), 306 => { if out.taken.is_empty() { out.taken = r.text(t) } }
+                    34665 => { for e in r.tags(r.value(t))? { if e.tag == 36867 { out.taken = r.text(e) } } }
+                    34853 => {
+                        var ns = ""
+                        var ew = ""
+                        var lat: f64? = None
+                        var lon: f64? = None
+                        for g in r.tags(r.value(t))? { match g.tag { 1 => ns = r.text(g), 2 => lat = Some(r.degrees(g)?), 3 => ew = r.text(g), 4 => lon = Some(r.degrees(g)?), _ => {} } }
+                        if let Some(x) = lat { out.latitude = Some(if ns == "S" { -x } else { x }) }
+                        if let Some(x) = lon { out.longitude = Some(if ew == "W" { -x } else { x }) }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        at += 2 + len
+    }
+    out
+}

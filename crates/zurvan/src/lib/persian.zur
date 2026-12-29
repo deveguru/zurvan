@@ -69,3 +69,14 @@ fn Persian.number(text: str) -> i64? {
     let n = total + now
     Some(if minus { -n } else { n })
 }
+/// The root of a Persian noun or adjective, for searching: plurals, comparatives and endings that belong to a person fall away.
+/// «کتاب‌هایمان» and «کتابها» are both «کتاب»; «بزرگترین» is «بزرگ». Verbs are left as they are.
+fn Persian.stem(word: str) -> str {
+    var w = Persian.normalize(word).trim()
+    for end in ["‌هایمان", "‌هایتان", "‌هایشان", "هایمان", "هایتان", "هایشان", "‌هایی", "‌های", "‌ها", "هایی", "های", "ها", "‌ترین", "ترین", "‌تر", "‌ای", "‌ام", "‌ات", "‌اش", "‌مان", "‌تان", "‌شان", "مان", "تان", "شان"] {
+        if w.ends_with(end) && w.len() - end.len() >= 2 { w = w.slice(0, w.len() - end.len()); break }
+    }
+    if w.ends_with("تر") && w.len() >= 5 { w = w.slice(0, w.len() - 2) }
+    while w.ends_with("‌") { w = w.slice(0, w.len() - 1) }
+    w
+}

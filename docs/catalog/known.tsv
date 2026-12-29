@@ -152,7 +152,7 @@ ai	pytorch	Tensors and training	تنسور و آموزش	`Net`	part
 ai	tensorflow / keras	Tensors and layers	تنسور و لایه	`Net`	part
 ai	jax	Arrays that differentiate themselves	آرایه با مشتق خودکار		plan
 ai	onnxruntime	Running exported models	اجرای مدل ONNX		plan
-ai	llama.cpp / ggml	Language models on the CPU	مدل زبانی روی پردازنده	`Llama`	part
+ai	llama.cpp / ggml	Language models on the CPU	مدل زبانی روی پردازنده	`Llama`	ready
 ai	vllm	Serving language models	سرو مدل زبانی	`Ai` (از راه لمورا)	part
 ai	ollama	Local models by name	مدل محلی	`OpenAi` (any address)	part
 ai	cuda / cupy	Programs on NVIDIA cards	برنامه روی کارت NVIDIA		plan
@@ -174,7 +174,7 @@ ai	ultralytics (YOLO)	Finding things in pictures	تشخیص شیء در تصوی
 ai	mediapipe	Faces, hands and bodies	چهره، دست و بدن		plan
 ai	diffusers	Making pictures with models	ساخت تصویر با مدل	`OpenAi.image`	part
 ai	coqui-tts / piper	Speech from text, locally	گفتار از متن محلی	`OpenAi.speak`	part
-ai	faster-whisper	Speech to text, locally	گفتار به متن محلی	`Whisper`, `OpenAi.hear`	part
+ai	faster-whisper	Speech to text, locally	گفتار به متن محلی	`Whisper`, `OpenAi.hear`	ready
 ai	gymnasium	Worlds for learning by reward	محیط یادگیری تقویتی		plan
 ai	stable-baselines3	Learning by reward	یادگیری تقویتی		plan
 ai	shap / lime	Why a model decided so	توضیح تصمیم مدل		plan
@@ -410,8 +410,8 @@ engine	gimp	Painting and photos	ویرایش عکس		plan
 engine	openscad / freecad	Solid parts for printing	قطعهٔ سه‌بعدی برای چاپ	`Blender`	part
 engine	godot engine	Games built and exported	ساخت و خروجی بازی	`Godot`	ready
 engine	tesseract engine	Reading text in pictures, locally	خواندن متن تصویر محلی		plan
-engine	whisper.cpp	Speech to text on the computer	گفتار به متن روی رایانه	`Whisper`	part
-engine	llama.cpp engine	Language models on the computer	مدل زبانی روی رایانه	`Llama`	part
+engine	whisper.cpp	Speech to text on the computer	گفتار به متن روی رایانه	`Whisper`	ready
+engine	llama.cpp engine	Language models on the computer	مدل زبانی روی رایانه	`Llama`	ready
 engine	stable diffusion (comfyui)	Pictures from models on the computer	تصویر با مدل روی رایانه		plan
 engine	pandoc	Documents from one format to another	تبدیل قالب سند	`Pandoc`	ready
 engine	graphviz	Drawing graphs	رسم گراف	`Graph`	part
@@ -520,7 +520,7 @@ media	image codecs (avif, webp)	Modern pictures	تصویر نوین	`Image`	part
 media	color thief	Colours of a picture	رنگ‌های تصویر	`Image`	part
 media	face detection	Faces in pictures	چهره در تصویر		plan
 media	background removal	Taking away the background	حذف پس‌زمینه		plan
-media	speech to subtitles	Subtitles from speech	زیرنویس از گفتار	`OpenAi.hear`	part
+media	speech to subtitles	Subtitles from speech	زیرنویس از گفتار	`Whisper.srt`, `OpenAi.hear`	ready
 media	audio fingerprint	Knowing a song	شناسایی آهنگ		plan
 media	svg path tools	Working with SVG paths	کار با مسیر SVG	`Draw`	part
 media	canvas 2d	Drawing in the page	رسم در صفحه	`Stage`, `Web.CanvasRenderingContext2D`	part

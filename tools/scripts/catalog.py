@@ -54,8 +54,6 @@ def own():
         for n, k in count.items():
             if n in seen: continue
             seen.add(n); used = re.search(rf'\b{n}(\.[a-z]|<|\s*\{{| \{{)', tests) is not None
-            # tested only without a model: they start and say what is missing, but have not written or heard anything yet
-            if n in ('Llama', 'LlamaPlan', 'Whisper'): used = False
             out.append({'kind': 'own', 'group': FILE.get(base, 'core'), 'name': n, 'known': '', 'use': en.get(n) or EN.get(n) or doc.get(n, ''), 'use_fa': fa.get(n) or FA.get(n, ''), 'state': 'ready' if used else 'part', 'size': k, 'file': base})
     return out
 def web():

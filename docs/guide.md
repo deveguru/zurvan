@@ -204,6 +204,8 @@ fn main() { App.run(0, view, change) }
 
 `zurvan engine add blender` takes an engine from its makers, checks its sum and keeps it in `~/.zurvan/engines`; `zurvan engine update` brings the newest and switches over only after it started. Also there: ffmpeg, Godot, llama.cpp, whisper.cpp, pandoc and three.js; `zurvan engine add NAME --from PATH` takes one that is already installed.
 
+Models on this computer, on the processor unless `gpu_layers` says otherwise: `Llama.write(model, "The capital of France is", LlamaPlan.of(8))` goes on from a text, `Llama.chat(model, "Answer in one sentence.", question, plan)` answers with the chat template inside the GGUF file, the same `seed` gives the same text; `Whisper.hear(model, "talk.wav", "fa")` writes what is said in a 16 kHz WAV file and `Whisper.srt` gives subtitles with their times.
+
 ```zur
 fn main() fails needs { Process, Env, Fs } {
     Blender.convert("chair.fbx", "chair.glb")?

@@ -198,12 +198,31 @@ struct LlamaPlan { tokens: i64, heat: f64, seed: i64, gpu_layers: i64, threads: 
 fn LlamaPlan.of(tokens: i64) -> LlamaPlan { LlamaPlan { tokens, heat: 0.0, seed: 1, gpu_layers: 0, threads: 4 } }
 fn Llama.write(model: str, prompt: str, plan: LlamaPlan) -> str fails needs { Process, Fs } {
     if !Fs.exists(model) { fail "llama: there is no model at {model}" }
-    Engine.call_("engine:llama/llama-completion", ["-m", model, "-p", prompt, "-n", "{plan.tokens}", "--temp", "{plan.heat}", "-s", "{plan.seed}", "-ngl", "{plan.gpu_layers}", "-t", "{plan.threads}", "--no-display-prompt", "--simple-io"])?.output.trim()
+    Llama.clean_(Engine.call_("engine:llama/llama-completion", ["-m", model, "-p", prompt, "-no-cnv"].concat(Llama.flags_(plan)))?.output)
 }
+/// Without what the program says about the end: `[end of text]` after the last word, `> EOF by user` when its input ends.
+fn Llama.clean_(out: str) -> str { let t = "\n".join(out.lines().filter(|l| l.trim() != "> EOF by user")).trim(); (if t.ends_with("[end of text]") { t.slice(0, t.len() - 13) } else { t }).trim() }
+/// One answer of a chat model on this computer: its own chat template from the GGUF file, with `system` as its instruction
+/// ("" for none) and `question` as the message of the user.
+fn Llama.chat(model: str, system: str, question: str, plan: LlamaPlan) -> str fails needs { Process, Fs } {
+    if !Fs.exists(model) { fail "llama: there is no model at {model}" }
+    let sys = if system.is_empty() { [] } else { ["-sys", system] }
+    Llama.clean_(Engine.call_("engine:llama/llama-completion", ["-m", model, "-p", question, "-cnv", "-st"].concat(sys).concat(Llama.flags_(plan)))?.output)
+}
+fn Llama.flags_(plan: LlamaPlan) -> List<str> { ["-n", "{plan.tokens}", "--temp", "{plan.heat}", "-s", "{plan.seed}", "-ngl", "{plan.gpu_layers}", "-t", "{plan.threads}", "--no-display-prompt", "--simple-io", "--no-warmup"] }
 /// Speech to text on this computer with whisper.cpp: a model (`ggml-*.bin`) and a 16 kHz WAV file; `language` such as "fa", "en" or "auto".
 fn Whisper.hear(model: str, wav: str, language: str) -> str fails needs { Process, Fs } {
     for f in [model, wav] { if !Fs.exists(f) { fail "whisper: there is no file {f}" } }
     Engine.call_("engine:whisper/whisper-cli", ["-m", model, "-f", wav, "-l", language, "-nt", "-np", "-ng"])?.output.trim()
+}
+/// Subtitles of a speech in SRT, with the time of every sentence: the same model and WAV file as `Whisper.hear`.
+fn Whisper.srt(model: str, wav: str, language: str) -> str fails needs { Process, Fs, Env } {
+    for f in [model, wav] { if !Fs.exists(f) { fail "whisper: there is no file {f}" } }
+    let at = "{Engine.temp_()}/zurvan-whisper-{Uuid.random()}"
+    let _ = Engine.call_("engine:whisper/whisper-cli", ["-m", model, "-f", wav, "-l", language, "-np", "-ng", "-osrt", "-of", at]) catch e { let _ = Fs.remove("{at}.srt"); fail e }
+    let t = Fs.read("{at}.srt")?.replace("\r\n", "\n")
+    let _ = Fs.remove("{at}.srt")
+    t.trim()
 }
 /// Office files with LibreOffice, without a window: Word, Excel, PowerPoint and their open twins into PDF or into each other.
 /// `Office.convert("report.docx", "pdf", "out")` writes out/report.pdf.

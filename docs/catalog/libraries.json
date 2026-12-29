@@ -906,7 +906,7 @@
 "known": "",
 "use": "What a model on this computer (a GGUF file) writes after `prompt`, with llama.cpp on the processor; the same `seed` gives the same text.",
 "use_fa": "",
-"state": "part",
+"state": "ready",
 "size": 1,
 "file": "engines"
 },
@@ -917,8 +917,8 @@
 "known": "",
 "use": "Language models on the CPU",
 "use_fa": "مدل زبانی روی پردازنده",
-"state": "part",
-"size": 1,
+"state": "ready",
+"size": 2,
 "file": "engines"
 },
 {
@@ -928,8 +928,8 @@
 "known": "",
 "use": "Speech to text, locally",
 "use_fa": "گفتار به متن محلی",
-"state": "part",
-"size": 1,
+"state": "ready",
+"size": 2,
 "file": "engines"
 },
 {
@@ -7604,7 +7604,7 @@
 "known": "llama.cpp / ggml",
 "use": "Language models on the CPU",
 "use_fa": "مدل زبانی روی پردازنده",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -7868,7 +7868,7 @@
 "known": "faster-whisper",
 "use": "Speech to text, locally",
 "use_fa": "گفتار به متن محلی",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10700,7 +10700,7 @@
 "known": "whisper.cpp",
 "use": "Speech to text on the computer",
 "use_fa": "گفتار به متن روی رایانه",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -10712,7 +10712,7 @@
 "known": "llama.cpp engine",
 "use": "Language models on the computer",
 "use_fa": "مدل زبانی روی رایانه",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -12016,11 +12016,11 @@
 {
 "kind": "known",
 "group": "media",
-"name": "OpenAi.hear",
+"name": "Whisper.srt, OpenAi.hear",
 "known": "speech to subtitles",
 "use": "Subtitles from speech",
 "use_fa": "زیرنویس از گفتار",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""

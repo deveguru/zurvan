@@ -2,9 +2,9 @@
 
 این فهرست را `tools/scripts/catalog.py` از خود کد می‌سازد؛ دستی عوض نکنید. «آماده» یعنی آزمونش در `tests/` سبز است، نه اینکه همهٔ امکانات کتابخانهٔ معروف را دارد. «بخشی» یعنی کار می‌کند ولی کامل یا آزموده نیست، و «در نقشه» یعنی هنوز نیست.
 
-- **کتابخانه‌های خود زُروان:** ۲۰۴ (۱۹۶ آماده، ۸ بخشی) با ۷۹۹ تابع، در `crates/zurvan/src/lib/`.
+- **کتابخانه‌های خود زُروان:** ۲۰۴ (۱۹۹ آماده، ۵ بخشی) با ۸۰۱ تابع، در `crates/zurvan/src/lib/`.
 - **همهٔ مرورگر، با نوع:** ۳۱۴ بخش از تعریف‌های رسمی W3C و WHATWG (@webref/idl 3.88.3)، ۱۵۲۰۷ تابع، به‌صورت `Web.*`. برنامه فقط آنچه را نام می‌برد می‌گیرد.
-- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۷ (۱۸۴ آماده، ۲۳۴ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
+- **کتابخانه‌های معروف و جواب زُروان:** ۵۴۷ (۱۸۹ آماده، ۲۲۹ بخشی، ۱۲۹ در نقشه). فهرست در `docs/catalog/known.tsv` است.
 
 ## کتابخانه‌های خود زُروان
 
@@ -95,12 +95,12 @@
 | `Blender` | سطح، حجم، OBJ و STL | ۶ | آماده |
 | `Engine` | The program of an engine: | ۱ | بخشی |
 | `Godot` | موتور کامل بازی | ۳ | آماده |
-| `Llama` | مدل زبانی روی پردازنده | ۱ | بخشی |
-| `LlamaPlan` | What a model on this computer (a GGUF file) writes after `prompt`, with llama.cpp on the processor; the same `seed` gives the same text. | ۱ | بخشی |
+| `Llama` | مدل زبانی روی پردازنده | ۲ | آماده |
+| `LlamaPlan` | What a model on this computer (a GGUF file) writes after `prompt`, with llama.cpp on the processor; the same `seed` gives the same text. | ۱ | آماده |
 | `Office` | فایل‌های اداری باز | ۱ | بخشی |
 | `Pandoc` | کتاب الکترونیکی | ۳ | آماده |
 | `RenderPlan` | How a picture is made: | ۱ | آماده |
-| `Whisper` | گفتار به متن محلی | ۱ | بخشی |
+| `Whisper` | گفتار به متن محلی | ۲ | آماده |
 | `App` | رابط کاربری | ۱ | آماده |
 | `Body` | برخورد و حرکت | ۲ | آماده |
 | `Ease` | حس حرکت | ۵ | آماده |
@@ -558,7 +558,7 @@
 | tensorflow / keras | تنسور و لایه | `Net` | بخشی |
 | jax | آرایه با مشتق خودکار |  | در نقشه |
 | onnxruntime | اجرای مدل ONNX |  | در نقشه |
-| llama.cpp / ggml | مدل زبانی روی پردازنده | `Llama` | بخشی |
+| llama.cpp / ggml | مدل زبانی روی پردازنده | `Llama` | آماده |
 | vllm | سرو مدل زبانی | `Ai` | بخشی |
 | ollama | مدل محلی | `OpenAi` | بخشی |
 | cuda / cupy | برنامه روی کارت NVIDIA |  | در نقشه |
@@ -580,7 +580,7 @@
 | mediapipe | چهره، دست و بدن |  | در نقشه |
 | diffusers | ساخت تصویر با مدل | `OpenAi.image` | بخشی |
 | coqui-tts / piper | گفتار از متن محلی | `OpenAi.speak` | بخشی |
-| faster-whisper | گفتار به متن محلی | `Whisper`, `OpenAi.hear` | بخشی |
+| faster-whisper | گفتار به متن محلی | `Whisper`, `OpenAi.hear` | آماده |
 | gymnasium | محیط یادگیری تقویتی |  | در نقشه |
 | stable-baselines3 | یادگیری تقویتی |  | در نقشه |
 | shap / lime | توضیح تصمیم مدل |  | در نقشه |
@@ -959,7 +959,7 @@
 | color thief | رنگ‌های تصویر | `Image` | بخشی |
 | face detection | چهره در تصویر |  | در نقشه |
 | background removal | حذف پس‌زمینه |  | در نقشه |
-| speech to subtitles | زیرنویس از گفتار | `OpenAi.hear` | بخشی |
+| speech to subtitles | زیرنویس از گفتار | `Whisper.srt`, `OpenAi.hear` | آماده |
 | audio fingerprint | شناسایی آهنگ |  | در نقشه |
 | svg path tools | کار با مسیر SVG | `Draw` | بخشی |
 | canvas 2d | رسم در صفحه | `Stage`, `Web.CanvasRenderingContext2D` | بخشی |
@@ -1101,8 +1101,8 @@
 | openscad / freecad | قطعهٔ سه‌بعدی برای چاپ | `Blender` | بخشی |
 | godot engine | ساخت و خروجی بازی | `Godot` | آماده |
 | tesseract engine | خواندن متن تصویر محلی |  | در نقشه |
-| whisper.cpp | گفتار به متن روی رایانه | `Whisper` | بخشی |
-| llama.cpp engine | مدل زبانی روی رایانه | `Llama` | بخشی |
+| whisper.cpp | گفتار به متن روی رایانه | `Whisper` | آماده |
+| llama.cpp engine | مدل زبانی روی رایانه | `Llama` | آماده |
 | stable diffusion (comfyui) | تصویر با مدل روی رایانه |  | در نقشه |
 | pandoc | تبدیل قالب سند | `Pandoc` | آماده |
 | graphviz | رسم گراف | `Graph` | بخشی |

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 /// Every pass can be switched off by name, `ZURVAN_WITHOUT=inline,values`, so that a wrong answer shows which one is to blame.
 /// A register that no value has.
 pub const NONE: u32 = u32::MAX;
-pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch", "short", "less", "lists"];
+pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch", "short", "less", "lists", "polls", "pairs"];
 pub fn without(n: &str) -> bool { static W: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| std::env::var("ZURVAN_WITHOUT").unwrap_or_default().split(',').map(String::from).collect()); W.iter().any(|x| x == n || x == "all") }
 
 type Blocks = Vec<Vec<I>>;
@@ -100,7 +100,7 @@ fn function(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], w: &
         if !without("thread") { turn(f); for _ in 0..3 { if !thread(f) { break } put = true } }
         if without("values") { break }
         // when nothing is left to put in place, one last time with the loops in their final form
-        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if !without("short") { short(f) } if !without("uniq") { own(f) } if !without("lists") { fill(f, w); lists(f, w) } break }
+        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if !without("short") { short(f) } if !without("uniq") { own(f) } if !without("lists") { fill(f, w); lists(f, w) } if !without("polls") { polls(f) } break }
     }
 }
 /// Built-in things that are better as several small steps.
@@ -189,6 +189,22 @@ fn fill(f: &mut IFn, w: &World) {
         for i in &f.blocks[h] { match i { I::Poll => {} I::Bits(BO::Step, IK::I64, d, i, o) if konst.get(o) == Some(&1) && step.is_none() => step = Some((*d, *i)), I::Push(l, v, _) if push.is_none() => push = Some((*l, *v)), I::Cmp(Op::Lt, NK::I(IK::I64), d, a, n) if *d == c && step.is_some_and(|s| s.0 == *a) => on = Some(*n), I::Br(..) => {} _ => good = false } }
         let (Some((l, v)), Some((d, i)), Some(n)) = (push, step, on) else { continue }; if !good || y as usize != t || t == h || [l, v, n].iter().any(|x| *x == d || *x == i) || !matches!(f.blocks[t][..], [I::Mov(a, b), I::Jmp(_)] if a == i && b == d) { continue }
         for p in s.preds[h].iter().filter(|p| **p as usize != t) { let c = &mut f.blocks[*p as usize]; if !matches!(c.last(), Some(I::Jmp(_))) { continue } let at = c.len() - 1; c.insert(at, I::Rt(i, w.fill, vec![l, v, i, n], 0)) }
+    }
+}
+/// An inner loop that goes through a list, one place after the other and without calling anything, ends soon by itself. The
+/// loops around it still look whether somebody wants the task to stop.
+fn polls(f: &mut IFn) {
+    let s = Shape::new(&f.blocks); let konst = numbers(f); let mut lens: HashMap<V, bool> = HashMap::new(); for i in f.blocks.iter().flatten() { if let Some(d) = i.def() { let l = matches!(i, I::Len(..)) || konst.get(&d).is_some_and(|k| *k <= 1 << 24); lens.entry(d).and_modify(|x| *x &= l).or_insert(l); } }
+    for l in &s.loops {
+        let inside: Vec<usize> = (0..f.blocks.len()).filter(|b| l.body[*b]).collect(); if s.loops.iter().any(|m| m.head != l.head && l.body[m.head as usize]) || inside.iter().flat_map(|b| &f.blocks[*b]).any(|i| matches!(i, I::Call(..) | I::CallV(..) | I::Rt(..))) { continue }
+        let sets = |v: V| -> Vec<&I> { inside.iter().flat_map(|b| &f.blocks[*b]).filter(|i| i.def() == Some(v)).collect() };
+        // one more in every turn, and never anything else
+        let next_of = |v: V, i: V| matches!(sets(v)[..], [I::Bits(BO::Step, IK::I64, _, a, o)] if *a == i && konst.get(o) == Some(&1)); let counter = |i: V| { let d = sets(i); !d.is_empty() && d.iter().all(|m| matches!(m, I::Mov(_, x) if next_of(*x, i))) };
+        let good = inside.iter().filter(|b| l.latch.iter().all(|t| s.dom(**b as u32, *t))).any(|b| { let c = &f.blocks[*b]; c.iter().any(|i| match i {
+            I::Chk(i, n, _) => counter(*i) && sets(*n).is_empty(),
+            I::Cmp(Op::Lt, NK::I(IK::I64), d, a, n) => sets(*n).is_empty() && lens.get(n) == Some(&true) && matches!(c.last(), Some(I::Br(c, y, z)) if c == d && l.body[*y as usize] && !l.body[*z as usize]) && (counter(*a) || matches!(sets(*a)[..], [I::Bits(BO::Step, _, _, i, _)] if counter(*i))),
+            _ => false }) });
+        if good { for b in inside { f.blocks[b].retain(|i| !matches!(i, I::Poll)) } }
     }
 }
 /// Registers that hold one number all the time.

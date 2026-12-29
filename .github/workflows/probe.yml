@@ -7,4 +7,4 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: cd probe && gcc -O2 nb.c nb.S -o nb && rustc -O ../bench/nbody.rs -o r && { grep -m1 "model name" /proc/cpuinfo; ./nb; for i in 1 2 3 4 5; do /usr/bin/time -f "rust %e" ./r; done; } > o.txt 2>&1; echo "::notice title=PROBE::$(head -c 3800 o.txt | sed ':a;N;$!ba;s/\n/%0A/g')"
+      - run: cd probe && gcc -O2 nb.c nb.S nc.S -o nb && rustc -O nba.rs && rustc -O nbb.rs && { grep -m1 "model name" /proc/cpuinfo; ./nb; ./nba; ./nbb; } > o.txt 2>&1; echo "::notice title=PROBE::$(head -c 3800 o.txt | sed ':a;N;$!ba;s/\n/%0A/g')"

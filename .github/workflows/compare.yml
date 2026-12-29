@@ -1,6 +1,6 @@
 name: compare
 # Zurvan next to Rust, Blood and Node, on one machine of GitHub. By hand, or when something in it changes.
-on: { workflow_dispatch: {}, push: { branches: [step4, main], paths: ['bench/**', '.github/workflows/compare.yml'] } }
+on: { workflow_dispatch: {}, push: { branches: [step4, main], paths: ['bench/**', 'crates/**', '.github/workflows/compare.yml'] } }
 permissions: { contents: read }
 jobs:
   compare:

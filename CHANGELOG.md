@@ -3,6 +3,7 @@
 ## Next
 
 - **The control panel, second part:** the files of a site (look, edit, upload, download, move, a bin before anything is gone), its database to look at with questions that can only read, its domains with https, and its settings, whose values are never shown again. All of it is done by a child process that has the rights of this one site and sees nothing but its folder, so neither a path nor a link leads out of it.
+- **Backups by themselves:** `zurvan service daily` makes one of every site each night and keeps the last 14; the control panel turns it on. `zurvan service backup --all` does it now.
 - `P { a: 1, ..f() }` takes any value after `..`, not only a name.
 
 ## 0.6.0 — 29 December 2026

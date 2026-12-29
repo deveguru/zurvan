@@ -40,6 +40,9 @@ r=ask('GET',S+'/settings',w)[2]; ok('and is not shown again','MY_KEY' in r and '
 for k,x in (('ZURVAN_HOST','0.0.0.0'),('PORT','80'),('LD_PRELOAD','/x'),('A','1\nPORT=80')): post('/settings',do='set',key=k,value=x)
 e=open(f'/etc/zurvan/{SITE}.env').read(); ok('the server keeps its own',e.count('\n')==1 and 'PORT' not in e and os.stat(f'/etc/zurvan/{SITE}.env').st_mode&0o77==0); post('/settings',do='unset',key='MY_KEY'); ok('a setting goes',open(f'/etc/zurvan/{SITE}.env').read()=='')
 ok('no domain without the terms','letsencrypt' in post('/domain',do='online',names='a.example.com')[2] and not os.path.exists('/etc/zurvan-gate/gate.json')); ok('no strange domain','is no domain' in post('/domain',do='online',names='a;b',agree='yes')[2])
+do=lambda **f: ask('POST','/server/do',w,csrf=T,**f); timer=lambda: run('systemctl','is-active','zurvan-backup.timer').stdout.strip()
+ok('the panel turned the daily backups on',timer()=='active'); do(do='daily',which='off'); ok('off',timer()!='active'); do(do='daily',which='on'); ok('and on',timer()=='active'); K=f'/var/backups/zurvan/{SITE}'; had=len(os.listdir(K)) if os.path.exists(K) else 0
+r=run('systemctl','start','zurvan-backup.service'); ok('the nightly work really makes one',r.returncode==0 and len(os.listdir(K))==min(had+1,14),run('journalctl','-u','zurvan-backup','-n','9','-o','cat').stdout)
 # whoever took over the panel still has only the list
 def raw(q,body=b''):
     s=socket.socket(socket.AF_UNIX); s.settimeout(70); s.connect('/run/zurvan/helper.sock'); # hanging up is a refusal too

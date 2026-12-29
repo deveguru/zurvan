@@ -4,7 +4,7 @@ struct Asked { do: str, name: str, which: str, who: str, path: str, to: str, val
 fn asked(do: str, name: str, who: str) -> Asked { Asked { do, name, which: "", who, path: "", to: "", value: "", table: "", sql: "", skip: 0, agree: false, bytes: 0 } }
 struct Domain { names: str, until: i64, note: str }
 struct Place { name: str, state: str, memory: i64, since: str, port: i64, backups: i64, domains: List<Domain> }
-struct Machine { host: str, load: str, days: i64, cores: i64, memory: i64, free: i64, disk_free: i64, sites: List<Place> }
+struct Machine { host: str, load: str, days: i64, cores: i64, memory: i64, free: i64, disk_free: i64, daily: bool?, sites: List<Place> }
 struct Paper { name: str, dir: bool, size: i64, at: i64 }
 struct Shelf { name: str, rows: i64 }
 struct Found { files: List<Paper>?, at: i64?, tables: List<Shelf>?, columns: List<str>?, rows: List<List<str>>?, more: bool? }
@@ -79,14 +79,14 @@ fn server_page(v: Visitor, who: str, note: str) -> Response fails needs { Tcp } 
     let rows = m.sites.map(|s| El.of("tr").add(El.of("td").add(El.of("b").say(s.name)).add(El.of("br")).add(El.of("small").set("dir", "ltr").say("127.0.0.1:{s.port}")).all(s.domains.map(|d| El.of("div").set("dir", "ltr").add(El.link("https://{d.names.split(" ")[0]}/", d.names))))).add(El.of("td").say(s.state)).add(El.of("td").set("dir", "ltr").say("{s.memory} MB")).add(El.of("td").all([
         press(v, if s.state == "active" { "restart" } else { "start" }, s.name, "", if s.state == "active" { t("Restart", "راه‌اندازی دوباره") } else { t("Start", "روشن") }), if s.name == "control-panel" { El.text("") } else { press(v, "stop", s.name, "", t("Stop", "خاموش")) }, press(v, "backup", s.name, "", t("Back up", "پشتیبان")), El.link("/server/{s.name}", t("More", "بیشتر"))
     ])))
-    Ok(admin(v, m.host, [note_(note), El.of("table").all([card(t("Load", "بار"), "{m.load} / {m.cores}"), card(t("Memory free", "حافظهٔ آزاد"), "{gb(m.free)} / {gb(m.memory)}"), card(t("Disk free", "دیسک آزاد"), gb(m.disk_free)), card(t("Days running", "روزهای روشن"), "{m.days}")]), El.of("h2").say(t("Sites", "سایت‌ها")), El.of("table").all(rows)]))
+    Ok(admin(v, m.host, [note_(note), El.of("table").all([card(t("Load", "بار"), "{m.load} / {m.cores}"), card(t("Memory free", "حافظهٔ آزاد"), "{gb(m.free)} / {gb(m.memory)}"), card(t("Disk free", "دیسک آزاد"), gb(m.disk_free)), card(t("Days running", "روزهای روشن"), "{m.days}")]), El.of("p").say(if m.daily ?? false { t("Every site is backed up once a day. ", "هر روز از همهٔ سایت‌ها پشتیبان گرفته می‌شود. ") } else { t("No backups are made by themselves. ", "پشتیبان خودکار خاموش است. ") }).add(if m.daily ?? false { press(v, "daily", "", "off", t("Turn off", "خاموش کن")) } else { press(v, "daily", "", "on", t("Turn on", "روشن کن")) }), El.of("h2").say(t("Sites", "سایت‌ها")), El.of("table").all(rows)]))
 }
 route GET "/server" (req: Request) -> Response fails needs { Db, Clock, Tcp } { guarded(req, |v, who| server_page(v, who, ""))? }
 route POST "/server/do" (req: Request) -> Response fails needs { Db, Clock, Tcp } {
     guarded(req, |v, who| {
         let f = sent(req)?
         let what = f.get("do") ?? ""
-        if !["start", "stop", "restart", "backup", "restore"].contains(what) { return Ok(trouble(400, t("There is no such work.", "چنین کاری نیست."))) }
+        if !["start", "stop", "restart", "backup", "restore", "daily"].contains(what) { return Ok(trouble(400, t("There is no such work.", "چنین کاری نیست."))) }
         let a = helper(Asked { which: f.get("which") ?? "", ..asked(what, f.get("name") ?? "", who) })?
         server_page(v, who, a.text)
     })?

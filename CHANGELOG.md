@@ -15,6 +15,7 @@
 - `Tcp.open("unix:/run/x.sock", ...)` opens a door on the same computer.
 - **`zurvan hardware`** looks at the computer and says what Zurvan makes of it, with the reason for every decision. Services get their limits from it.
 - **Every program gets the smallest runtime that is enough for it.** The compiler carries four and chooses by itself. A program for Linux that computes and prints is 90 KB and needs 280 KB of memory (before: 14.7 MB and 16 MB). It talks to Linux directly and needs no library at all, not even libc. With files, tasks and JSON it is 1.3 MB; the network and databases bring the full one.
+- Loops over lists of numbers work on eight at once where the processor can (AVX, found out at the start): twice as fast for matrices, with the same results to the last digit.
 - `(0).until(n).map(f)` makes no list of numbers in between; memory for small programs no longer comes in pieces of 2 MB.
 - **Packages straight from GitHub:** `zurvan add github:owner/repo@tag`, fixed to one commit. `GitHub` in the library searches and reads open source projects.
 - **`zurvan mcp`:** the compiler as a tool server for coding agents: look things up, check, test.

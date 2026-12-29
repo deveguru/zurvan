@@ -17,7 +17,7 @@ pub struct Prog { pub types: Vec<RT>, pub sites: Vec<&'static str>, pub ops: Vec
 const HELPS: usize = 8; const MORE: usize = 64;
 /// The first fields are read by machine code and stand where the full runtime has them; `zurvan build` compares the places.
 #[repr(C)] pub struct Ctx {
-    trap: u64, limit: AtomicU64, table: *const *const u8, out: [u64; 8], strs: *const u64, poke: AtomicU8, native: u64, sp: u64, parked: u64, go: [u64; 7], entry: *const u8, result: u64,
+    trap: u64, limit: AtomicU64, table: *const *const u8, out: [u64; 8], strs: *const u64, poke: AtomicU8, avx: u8, native: u64, sp: u64, parked: u64, go: [u64; 7], entry: *const u8, result: u64,
     help: [*const (); HELPS], real: [*const (); HELPS], more: [u64; MORE], pub h: Heap, prog: *const Prog, msg: String, site: u32,
     pub prov: Vec<Vec<u64>>, pub prov_stack: Vec<usize>, pub limits: Vec<u32>, buf: Vec<u8>, pub args: Vec<&'static str>, rng: u64, deep: Cell<bool>, scratch: String, floor: u64, terminal: bool, map: &'static [u8],
 }
@@ -52,13 +52,13 @@ extern "sysv64" fn h_trap(c: &mut Ctx, why: u64, x: u64, y: u64, k: u64, s: u64)
 }
 
 // ---- what `zurvan build` reads in this file: a mark, the places inside `Ctx`, and the names that are here
-const PLACES: usize = 18; const NAMES: usize = 1400;
+const PLACES: usize = 19; const NAMES: usize = 1400;
 /// `data`: where the data of the program is; `zurvan build` writes it into the file.
 #[repr(C)] struct Label { mark: [u8; 16], data: u64, places: [i32; PLACES], names: [u8; NAMES] }
 const fn label() -> Label {
     let mut n = [0u8; NAMES]; let mut at = 0; let mut t = 0;
     while t < 2 { let l = if t == 0 { base::PURE } else { MORE_ }; let mut i = 0; while i < l.len() { let s = l[i].0.as_bytes(); let mut k = 0; while k < s.len() { n[at] = s[k]; at += 1; k += 1 } n[at] = b'\n'; at += 1; i += 1 } t += 1 }
-    macro_rules! o { ($($f:ident)*) => { [$(offset_of!(Ctx, $f) as i32),*, (offset_of!(Ctx, h) + offset_of!(Heap, now)) as i32, offset_of!(Page, free) as i32, offset_of!(Page, used) as i32, offset_of!(Ctx, help) as i32, offset_of!(Ctx, more) as i32] } }
+    macro_rules! o { ($($f:ident)*) => { [$(offset_of!(Ctx, $f) as i32),*, (offset_of!(Ctx, h) + offset_of!(Heap, now)) as i32, offset_of!(Page, free) as i32, offset_of!(Page, used) as i32, offset_of!(Ctx, help) as i32, offset_of!(Ctx, more) as i32, offset_of!(Ctx, avx) as i32] } }
     Label { mark: *b"ZURVAN-MICRO-001", data: 0, places: o!(trap limit table out strs poke native sp parked go entry result real), names: n }
 }
 #[used] static LABEL: Label = label();
@@ -78,7 +78,7 @@ extern "C" fn start(sp: *const usize) -> ! {
     let map_len = r.n(); let map = r.bytes(map_len); let strs = Fixed::new(r.all(|r| r.s()).into_iter()); let prog = Prog { types: r.all(|r| r.ty()), sites: r.all(|r| r.s()), ops: r.all(|r| r.s()), error_ty: r.n() as u32 };
     let argc = unsafe { *sp }; let args = (1..argc).map(|i| unsafe { core::ffi::CStr::from_ptr(*sp.add(1 + i) as *const _).to_str().unwrap_or("") }).collect(); let mut seed = [0u64; 3]; sys::random(&mut seed);
     let help = [h_rt as *const (), h_new as *const (), h_end as *const (), h_uniq as *const (), h_push as *const (), h_trap as *const (), h_rem as *const (), h_poke as *const ()]; let mut ways = [core::ptr::null(); HELPS]; for (i, w) in ways.iter_mut().enumerate() { *w = unsafe { *head.add(4 + i) } as *const () }
-    let mut c = Ctx { trap: 0, limit: AtomicU64::new(0), table: unsafe { head.add(12) } as *const *const u8, out: [0; 8], strs: strs.all.as_ptr(), poke: AtomicU8::new(0), native: 0, sp: 0, parked: 0, go: [0; 7], entry: core::ptr::null(), result: 0, help: ways, real: help, more: [0; MORE], h: Heap::new((seed[0], seed[1])), prog: &prog, msg: String::new(), site: 0, prov: Vec::new(), prov_stack: Vec::new(), limits: Vec::new(), buf: Vec::new(), args, rng: seed[2] | 1, deep: Cell::new(false), scratch: String::new(), floor: sys::stack_floor(), terminal: sys::is_terminal(), map };
+    let mut c = Ctx { trap: 0, limit: AtomicU64::new(0), table: unsafe { head.add(12) } as *const *const u8, out: [0; 8], strs: strs.all.as_ptr(), poke: AtomicU8::new(0), avx: sys::avx(), native: 0, sp: 0, parked: 0, go: [0; 7], entry: core::ptr::null(), result: 0, help: ways, real: help, more: [0; MORE], h: Heap::new((seed[0], seed[1])), prog: &prog, msg: String::new(), site: 0, prov: Vec::new(), prov_stack: Vec::new(), limits: Vec::new(), buf: Vec::new(), args, rng: seed[2] | 1, deep: Cell::new(false), scratch: String::new(), floor: sys::stack_floor(), terminal: sys::is_terminal(), map };
     c.limit.store(c.floor, Relaxed); let none = [0u64; 7]; let go: extern "sysv64" fn(*mut Ctx, *const u8, *const u64) -> u64 = unsafe { core::mem::transmute(enter as usize) }; let v = go(&mut c, main, none.as_ptr()); c.flush();
     let mut code = 0; if c.trap != 0 { let m = format!("stopped at {}: {}\n", c.place(), c.msg); sys::write(2, m.as_bytes()); code = 101 } else if heap(v) && tag(v) == 1 { let mut s = String::from("error: "); let (e, t) = (fields(v)[0], prog.error_ty); c.show(&mut s, e, t, true); s.push('\n'); sys::write(2, s.as_bytes()); code = 1 }
     let _ = text; sys::exit(code)

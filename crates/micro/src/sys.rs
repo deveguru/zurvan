@@ -9,6 +9,8 @@ pub fn is_terminal() -> bool { let mut t = [0u8; 64]; call(16, [1, 0x5401, t.as_
 pub fn now_ms() -> u64 { let mut t = [0i64; 2]; call(228, [0, t.as_mut_ptr() as usize, 0, 0, 0, 0]); (t[0] * 1000 + t[1] / 1_000_000) as u64 }
 pub fn random(b: &mut [u64]) { call(318, [b.as_mut_ptr() as usize, b.len() * 8, 0, 0, 0, 0]); }
 fn map(size: usize, flags: usize) -> *mut u8 { let r = call(9, [0, size, 3, 0x22 | flags, usize::MAX, 0]); if r < 0 && r > -4096 { null_mut() } else { r as *mut u8 } }
+/// The processor has the wide registers, and Linux keeps them when it changes between programs.
+pub fn avx() -> u8 { use core::arch::x86_64::*; let c = __cpuid(1).ecx; if c >> 27 & 3 != 3 { return 0 } let a: u32; unsafe { asm!("xgetbv", in("ecx") 0, out("eax") a, out("edx") _, options(nomem, nostack)) } (a & 6 == 6) as u8 }
 static FLOOR: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 pub fn stack_floor() -> u64 { FLOOR.load(core::sync::atomic::Ordering::Relaxed) }
 // the stack that Linux gives is 8 MB; the program runs on its own

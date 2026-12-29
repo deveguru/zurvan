@@ -320,3 +320,12 @@ test "small numbers in lists" (l: List<i16>, m: List<u8>, b: List<bool>, x: i16)
 fn sum_wide(l: List<i16>) -> i64 { var t = 0; for x in l { t += i64(x) }; t }
 fn spin(n: i64) -> i64 { var x = n; for _ in 0..3 { while x > 0 { x = wrap_add(x, 0) } }; x }
 test "an endless loop inside a loop ends when its time is over" { assert within(30, || spin(1)) == None && within(5000, || spin(0)) == Some(0) }
+fn mix_(a: List<f64>, b: List<f64>, x: f64, from: i64) -> List<f64> { var c = a; for i in from..a.len() { c[i] = (a[i] * x + b[i]).sqrt() - a[i] / (b[i] + x) }; c }
+fn mix_slow_(a: List<f64>, b: List<f64>, x: f64, from: i64) -> List<f64> { var c = a; for i in from..a.len() { let one = [a[i], b[i]]; c[i] = (one[0] * x + one[1]).sqrt() - one[0] / (one[1] + x) }; c }
+test "long loops over numbers, whatever their length" (n: i64 in 0..70, from: i64 in 0..9, x: f64) {
+    let a = (0).until(n).map(|i| f64(i * 7 % 31) / 3.0)
+    let b = (0).until(n).map(|i| f64(i * 5 % 17) + 0.5)
+    let p = mix_(a, b, x, from)
+    let q = mix_slow_(a, b, x, from)
+    for i in 0..n { assert p[i] == q[i] || p[i].is_nan() && q[i].is_nan() }
+}

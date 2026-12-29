@@ -80,6 +80,10 @@ impl Asm {
     fn jc(&mut self, c: u8, l: u32) { self.b.extend([0x0F, 0x80 | c]); self.fix.push((self.b.len(), l)); self.i32(0) }
     fn help(&mut self, h: usize) { self.op(0, false, &[0xFF], 2, M::B(CTX, C_HELP + 8 * h as i32), false) }
     fn sse(&mut self, pre: u8, code: u8, d: u8, m: M) { self.op(pre, false, &[0x0F, code], d, m, false) }
+    /// The same work on four numbers at once, with a second source `v` (15 stands for none).
+    fn vex(&mut self, map: u8, code: u8, d: u8, v: u8, m: M) {
+        let at = self.b.len(); self.op(0, false, &[code], d, m, false); let rex = if self.b[at] & 0xF0 == 0x40 { self.b.remove(at) } else { 0 }; let one = |k: u8| (!(rex >> k) & 1) << (5 + k); self.b.splice(at..at, [0xC4, one(2) | one(1) | one(0) | map, (!v & 15) << 3 | 5]);
+    }
     fn fmov(&mut self, d: u8, s: u8) { if d != s { self.sse(0, 0x28, d, M::R(s)) } }
     fn to_x(&mut self, d: u8, s: u8) { self.op(0x66, true, &[0x0F, 0x6E], d, M::R(s), false) }
     fn from_x(&mut self, d: u8, s: u8) { self.op(0x66, true, &[0x0F, 0x7E], s, M::R(d), false) }
@@ -461,6 +465,14 @@ impl<'a> Gen<'a> {
         let plan = |lanes: u8| -> Option<Vec<u8>> { let mut free: Vec<u8> = (0..(14 - wide.len() as u8) / lanes).rev().collect(); let mut at = vec![0u8; p.steps.len()]; for (i, s) in p.steps.iter().enumerate() { if !matches!(s, PS::Store(..)) { at[i] = free.pop()? } for t in 0..i { if last[t] == i && !matches!(p.steps[t], PS::Store(..)) { free.push(at[t]) } } } Some(at) };
         let Some((lanes, at)) = (if wide.len() > 10 { None } else { plan(2).map(|a| (2u8, a)).or_else(|| plan(1).map(|a| (1, a))) }) else { self.a.here(no); self.a.load(AX, word(n)); self.back(&live); return self.fin(p.d, AX) };
         for (a, r) in &wide { self.a.sse(0xF2, 0x10, *r, word(*a as usize)); self.a.sse(0x66, 0x14, *r, M::R(*r)) } let tmp = 15 - wide.len() as u8;
+        // four numbers in a register where the processor can, as long as a whole turn fits; the rest goes the narrow way
+        let narrow = self.a.label(); let four = self.a.label(); let turn = 4 * lanes as i32; let regs = |v: &PV, l: u8| match v { PV::T(t) => at[*t as usize] * lanes + l, PV::A(a) => wide.iter().find(|w| w.0 == *a).unwrap().1 };
+        self.a.op(0, false, &[0xF6], 0, M::B(CTX, C_AVX), false); self.a.b.push(1); self.a.jc(E, narrow); self.a.mov(CX, 11); self.a.alu_i(5, true, M::R(CX), turn); self.a.jc(O, narrow); self.a.alu(7, true, AX, M::R(CX)); self.a.jc(GE, narrow);
+        for (_, r) in &wide { self.a.vex(3, 0x18, *r, *r, M::R(*r)); self.a.b.push(1) } while self.a.b.len() % 16 != 0 { self.a.b.push(0x90) } self.a.here(four);
+        for (i, s) in p.steps.iter().enumerate() { for l in 0..lanes { let d = at[i] * lanes + l; let m = M::I(steps[i].0, AX, 3, 32 * l as i32);
+            match s { PS::Load(..) => self.a.vex(1, 0x10, d, 0, m), PS::Store(_, _, v) => self.a.vex(1, 0x11, regs(v, l), 0, m), PS::Sqrt(v) => self.a.vex(1, 0x51, d, 0, M::R(regs(v, l))), PS::Op(op, x, y) => self.a.vex(1, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, d, regs(x, l), M::R(regs(y, l))) }
+        } }
+        self.a.alu_i(0, true, M::R(AX), turn); self.a.alu(7, true, AX, M::R(CX)); self.a.jc(LT, four); self.a.b.extend([0xC5, 0xF8, 0x77]); self.a.alu(7, true, AX, M::R(11)); self.a.jc(GE, no); self.a.here(narrow);
         while self.a.b.len() % 16 != 0 { self.a.b.push(0x90) } self.a.here(top);
         for (i, s) in p.steps.iter().enumerate() { for l in 0..lanes {
             let reg = |v: &PV| match v { PV::T(t) => at[*t as usize] * lanes + l, PV::A(a) => wide.iter().find(|w| w.0 == *a).unwrap().1 }; let d = at[i] * lanes + l; let m = M::I(steps[i].0, AX, 3, 16 * l as i32);

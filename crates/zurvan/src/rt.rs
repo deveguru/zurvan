@@ -11,6 +11,8 @@ use zurvan_core::Page;
     pub trap: u64, pub limit: AtomicU64, pub table: *const *const u8, pub out: [u64; 8], pub strs: *const u64,
     /// Not 0: somebody wants this task to stop or to make room. Loops look at it.
     pub poke: AtomicU8,
+    /// 1: this processor has registers for four numbers (AVX); loops look at it.
+    pub avx: u8,
     /// Light tasks: the big stack of the thread (0: this is no light task), the place on the own stack, why it left (`wait.rs`), the next call and its result.
     pub native: u64, pub sp: u64, pub parked: u64, pub go: [u64; 7], pub entry: *const u8, pub result: u64,
     /// What machine code calls, and room for the parameters that do not fit in registers.
@@ -30,14 +32,16 @@ pub const HELPS: usize = 8;
 /// Where machine code finds things.
 pub const C_TRAP: i32 = offset_of!(Ctx, trap) as i32; pub const C_LIMIT: i32 = offset_of!(Ctx, limit) as i32; pub const C_TABLE: i32 = offset_of!(Ctx, table) as i32; pub const C_OUT: i32 = offset_of!(Ctx, out) as i32; pub const C_STRS: i32 = offset_of!(Ctx, strs) as i32; pub const C_POKE: i32 = offset_of!(Ctx, poke) as i32; pub const C_NATIVE: i32 = offset_of!(Ctx, native) as i32; pub const C_SP: i32 = offset_of!(Ctx, sp) as i32; pub const C_PARKED: i32 = offset_of!(Ctx, parked) as i32; pub const C_GO: i32 = offset_of!(Ctx, go) as i32; pub const C_ENTRY: i32 = offset_of!(Ctx, entry) as i32; pub const C_RESULT: i32 = offset_of!(Ctx, result) as i32; pub const C_REAL: i32 = offset_of!(Ctx, real) as i32;
 pub const C_NOW: i32 = (offset_of!(Ctx, h) + offset_of!(Heap, now)) as i32; pub const P_FREE: i32 = offset_of!(Page, free) as i32; pub const P_USED: i32 = offset_of!(Page, used) as i32;
+pub const C_AVX: i32 = offset_of!(Ctx, avx) as i32;
 pub const MORE: usize = 64; pub const C_HELP: i32 = offset_of!(Ctx, help) as i32; pub const C_MORE: i32 = offset_of!(Ctx, more) as i32;
 #[cfg(not(target_arch = "wasm32"))] use crate::x64::HELP; #[cfg(target_arch = "wasm32")] const HELP: [*const (); HELPS] = [std::ptr::null(); HELPS];
 pub const TOO_DEEP: &str = "too many nested calls (does a function call itself without end?)";
 fn random() -> u64 { host::number() }
+fn avx() -> u8 { #[cfg(target_arch = "x86_64")] { static HAS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::arch::is_x86_feature_detected!("avx") && !std::env::var("ZURVAN_WITHOUT").is_ok_and(|v| v.split(',').any(|x| x == "avx"))); *HAS as u8 } #[cfg(not(target_arch = "x86_64"))] { 0 } }
 
 impl Ctx {
     pub fn new(prog: &IProg, strs: *const u64, call: fn(&mut Ctx, u32, &[u64]) -> u64, engine: *const ()) -> Box<Ctx> {
-        let mut c = Box::new(Ctx { trap: 0, limit: 0.into(), poke: 0.into(), native: 0, sp: 0, parked: 0, go: [0; 7], entry: std::ptr::null(), result: 0, floor: 0, native_floor: 0, stack: std::ptr::null(), waker: None, bell: None, op: None, db: None, limits: vec![], deep: false.into(), stop: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, help: HELP, real: HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
+        let mut c = Box::new(Ctx { trap: 0, limit: 0.into(), poke: 0.into(), avx: avx(), native: 0, sp: 0, parked: 0, go: [0; 7], entry: std::ptr::null(), result: 0, floor: 0, native_floor: 0, stack: std::ptr::null(), waker: None, bell: None, op: None, db: None, limits: vec![], deep: false.into(), stop: Default::default(), plain: false, lenient: false, scratch: String::new(), table: std::ptr::null(), out: [0; 8], strs, help: HELP, real: HELP, more: [0; MORE], h: Heap::new((random(), random())), prog, msg: String::new(), site: 0, call, engine, prov: vec![], prov_stack: vec![], capture: None, buf: vec![], args: vec![], rng: random() | 1 });
         c.limit = 0.into(); c
     }
     /// Frees everything of the last run, whatever state it stopped in.

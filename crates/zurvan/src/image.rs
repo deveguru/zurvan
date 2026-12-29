@@ -7,7 +7,7 @@ const MARK: &[u8; 16] = b"ZURVAN-PROGRAM-2"; const TAIL: u64 = 40;
 #[derive(Serialize, Deserialize)] struct Head { made_by: String, at: Vec<u32>, ways: Vec<u32>, prog: IProg }
 
 /// Machine code knows places inside the runtime, so both must come from the same version.
-fn fingerprint() -> String { use sha2::Digest; let mut h = sha2::Sha256::new(); for x in rt::TABLE.iter() { h.update(x.0); h.update([0]) } h.update(format!("{:?}", [rt::C_TRAP, rt::C_LIMIT, rt::C_TABLE, rt::C_OUT, rt::C_STRS, rt::C_POKE, rt::C_NATIVE, rt::C_SP, rt::C_PARKED, rt::C_GO, rt::C_ENTRY, rt::C_RESULT, rt::C_REAL, rt::C_NOW, rt::C_HELP, rt::C_MORE, rt::P_FREE, rt::P_USED])); format!("{} {}", env!("CARGO_PKG_VERSION"), crate::native::hex(&h.finalize()[..8])) }
+fn fingerprint() -> String { use sha2::Digest; let mut h = sha2::Sha256::new(); for x in rt::TABLE.iter() { h.update(x.0); h.update([0]) } h.update(format!("{:?}", [rt::C_TRAP, rt::C_LIMIT, rt::C_TABLE, rt::C_OUT, rt::C_STRS, rt::C_POKE, rt::C_NATIVE, rt::C_SP, rt::C_PARKED, rt::C_GO, rt::C_ENTRY, rt::C_RESULT, rt::C_REAL, rt::C_NOW, rt::C_HELP, rt::C_MORE, rt::C_AVX, rt::P_FREE, rt::P_USED])); format!("{} {}", env!("CARGO_PKG_VERSION"), crate::native::hex(&h.finalize()[..8])) }
 // The compiler carries the smaller runtimes at its own end: packed files (small for Linux, small for Windows, the smallest for
 // Linux, and the same with less built in), their sizes, and a mark.
 const BUNDLE: &[u8; 16] = b"ZURVAN-RUNTIMES1"; const PARTS: usize = 4;
@@ -34,7 +34,7 @@ pub fn write(mut base: Vec<u8>, mut p: IProg) -> Result<Vec<u8>, String> {
 const CODE_AT: u64 = 0x1000_0000; const DATA_AT: u64 = 0x2000_0000;
 /// What the smallest runtime says about itself: whether it fits to this compiler, and what it has built in.
 #[cfg(feature = "full")] fn label(m: &[u8]) -> Option<Vec<&str>> {
-    let at = m.windows(16).position(|w| w == b"ZURVAN-MICRO-001")?; let want = [rt::C_TRAP, rt::C_LIMIT, rt::C_TABLE, rt::C_OUT, rt::C_STRS, rt::C_POKE, rt::C_NATIVE, rt::C_SP, rt::C_PARKED, rt::C_GO, rt::C_ENTRY, rt::C_RESULT, rt::C_REAL, rt::C_NOW, rt::P_FREE, rt::P_USED, rt::C_HELP, rt::C_MORE];
+    let at = m.windows(16).position(|w| w == b"ZURVAN-MICRO-001")?; let want = [rt::C_TRAP, rt::C_LIMIT, rt::C_TABLE, rt::C_OUT, rt::C_STRS, rt::C_POKE, rt::C_NATIVE, rt::C_SP, rt::C_PARKED, rt::C_GO, rt::C_ENTRY, rt::C_RESULT, rt::C_REAL, rt::C_NOW, rt::P_FREE, rt::P_USED, rt::C_HELP, rt::C_MORE, rt::C_AVX];
     for (i, w) in want.iter().enumerate() { if m.get(at + 24 + 4 * i..at + 28 + 4 * i)? != w.to_le_bytes() { return None } } let n = &m[at + 24 + 4 * want.len()..]; Some(std::str::from_utf8(&n[..n.iter().position(|b| *b == 0)?]).ok()?.lines().collect())
 }
 /// The whole program file, or `None` when the program needs more than the smallest runtime has.

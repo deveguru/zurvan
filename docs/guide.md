@@ -198,6 +198,8 @@ fn change(n: i64, e: Event) -> i64 {
 fn main() { App.run(0, view, change) }
 ```
 
+Libraries of npm: `zurvan add npm:marked` keeps the package and what it needs in `node_modules`, each checked against its sum, and `zurvan build --target web` takes into the page only the files it loads; then `Js.library("marked").marked.parse(text)` (CommonJS packages too, as one ES module). `zurvan add npm:` brings everything in `zurvan.json` back on another computer.
+
 `Browser` keeps values, fetches addresses, sets timers and plays tones. `Stage.run(start, step, draw)` is a flat game, `Three.run(start, meshes, step, scene)` one in space. Open the folder through a web server, not as a file.
 
 ## Open engines

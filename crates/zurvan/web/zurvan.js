@@ -21,7 +21,7 @@ function bridge(libraries, tell) {
   const base64 = v => { const b = v instanceof ArrayBuffer ? new Uint8Array(v) : ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : Uint8Array.from(v); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(s) };
   const does = {
     window: () => all, object: () => ({}), bytes: (id, n, s) => Uint8Array.from(atob(s), c => c.charCodeAt(0)), load: (id, n) => import(/^[./]/.test(n) && all.document ? new URL(n, document.baseURI).href : n),
-    library: (id, n) => { const l = libraries.get(n); if (!l) throw new Error(`the library ${n} is not part of this project: zurvan add npm:${n}`); return l },
+    library: (id, n) => { const l = libraries.get(n); if (!l) throw new Error(`the library ${n} is not part of this project: zurvan add npm:${n}`); if (l.__zurvan_failed) throw new Error(`the library ${n} does not start here: ${l.__zurvan_failed}`); return l },
     get: (id, n, s) => { const o = of(id, s), k = read(n); return need(o, k)[k] },
     set: (id, n, s) => { const [o, v] = read(s), k = read(n); need(o, k)[k] = v },
     call: (id, n, s) => { const [o, ...a] = read(s), f = need(o, n)[n]; if (typeof f !== "function") throw new TypeError(`\`${n}\` is ${f === undefined ? "not there" : "no function"}`); return Reflect.apply(f, o, a) },
@@ -100,6 +100,13 @@ function inside(old, now) {
   while (at) { const next = at.nextSibling; at.remove(); at = next }
 }
 
+/// The npm packages of the program (`zurvan add npm:NAME`), from the paths that app.json gives beside `base`; a CommonJS package
+/// gives what its module.exports is.
+export async function libs(head, base) {
+  const all = JSON.parse(text.decode(head)).libraries ?? {};
+  // one that cannot start here (a library for the browser in Node) says so when the program asks for it, not before
+  return new Map(await Promise.all(Object.entries(all).map(async ([n, u]) => { try { const m = await import(new URL(u, base).href); return [n, m.__zurvan_cjs ? m.default : m] } catch (e) { return [n, { __zurvan_failed: String(e?.message ?? e) }] } })));
+}
 const get = async u => { const r = await fetch(new URL(u, import.meta.url)); if (!r.ok) throw new Error(`${u}: ${r.status}`); return new Uint8Array(await r.arrayBuffer()) };
 /// `given`: the three files, when the page has them already.
 export async function start(root, given) {
@@ -128,7 +135,7 @@ export async function start(root, given) {
       case 14: { const [f, s2, v, shape] = a(); sound ??= new AudioContext(); const o = sound.createOscillator(), g = sound.createGain(), t = sound.currentTime; o.type = ["sine", "square", "sawtooth", "triangle"].includes(shape) ? shape : "sine"; o.frequency.value = Number(f); g.gain.setValueAtTime(Math.min(1, Number(v)), t); g.gain.exponentialRampToValueAtTime(.0001, t + Number(s2)); o.connect(g).connect(sound.destination); o.start(t); o.stop(t + Number(s2)); return }
     }
   };
-  const names = JSON.parse(text.decode(head)).libraries ?? [], libraries = new Map(await Promise.all(names.map(async n => [n, await import(n)])));
+  const libraries = await libs(head, import.meta.url);
   p = await load({ app, runtime, head }, ask, libraries, (id, v) => later(event("told", id, v))); p.wait(() => line.map(e => e.value).join());
   for (const kind of ["click", "input", "change", "submit", "keydown"]) root.addEventListener(kind, e => {
     const name = kind === "keydown" ? "key" : kind, t = e.target.closest?.(`[data-on-${name}]`); if (!t) return; if (kind === "submit") e.preventDefault();

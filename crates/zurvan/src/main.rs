@@ -73,7 +73,7 @@ fn main() {
         }
         "build" => {
             let out = flag("-o", true); let target = flag("--target", true).unwrap_or(if cfg!(windows) { "windows".into() } else { "linux".into() }); let tests = flag("--tests", false).is_some(); let src = a.first().map_or(".".to_string(), |s| s.clone()); let p = load(&src);
-            if target == "web" { let d = PathBuf::from(out.unwrap_or("web".into())); let t = Path::new(&src).canonicalize().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or("app".into()); if p.main.is_none() && !tests { die("there is no `fn main()`".into()) } let (n, z) = zurvan::page::write(p, &d, &t, tests).unwrap_or_else(|e| die(e)); println!("{} ({:.0} KB, packed {:.0} KB)", d.join("index.html").display(), n as f64 / 1e3, z as f64 / 1e3); return }
+            if target == "web" { let d = PathBuf::from(out.unwrap_or("web".into())); let t = Path::new(&src).canonicalize().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or("app".into()); if p.main.is_none() && !tests { die("there is no `fn main()`".into()) } let libs = zurvan::npm::page(Path::new(&src), &d).unwrap_or_else(|e| die(e)); let (n, z) = zurvan::page::write(p, &d, &t, tests, &libs).unwrap_or_else(|e| die(e)); println!("{} ({:.0} KB, packed {:.0} KB)", d.join("index.html").display(), n as f64 / 1e3, z as f64 / 1e3); return }
             if p.main.is_none() { die("there is no `fn main()`".into()) }
             let b = pack(p, &target);
             let mut o = PathBuf::from(out.unwrap_or_else(|| Path::new(&src).file_stem().map_or("app".into(), |s| s.to_string_lossy().into_owned()))); if target == "windows" && o.extension().is_none() { o.set_extension("exe"); }
@@ -87,7 +87,7 @@ fn main() {
         "mcp" => zurvan::mcp::serve(flag("--allow-run", false).is_some()),
         "add" | "remove" | "packages" | "pack" => {
             use zurvan::project as pr; let allow: Vec<String> = flag("--allow", true).map_or(vec![], |v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()); let at = flag("--in", true).unwrap_or(".".into()); let at = Path::new(&at); let out = flag("-o", true); let name = a.first().cloned();
-            let r = match (cmd.as_str(), name) { ("add", Some(n)) => pr::add(at, &n, &allow), ("remove", Some(n)) => pr::remove(at, &n), ("add" | "remove", None) => Err(format!("which package? `zurvan {cmd} ali/shop`")), ("pack", n) => pr::make(n.as_deref().map_or(at, Path::new), out.as_deref()), _ => pr::show(at) }; println!("{}", r.unwrap_or_else(|e| die(e)))
+            let r = match (cmd.as_str(), name) { ("add", Some(n)) if n.starts_with("npm:") => zurvan::npm::add(at, &n[4..]), ("remove", Some(n)) if n.starts_with("npm:") => zurvan::npm::remove(at, &n[4..]), ("add", Some(n)) => pr::add(at, &n, &allow), ("remove", Some(n)) => pr::remove(at, &n), ("add" | "remove", None) => Err(format!("which package? `zurvan {cmd} ali/shop`")), ("pack", n) => pr::make(n.as_deref().map_or(at, Path::new), out.as_deref()), _ => pr::show(at) }; println!("{}", r.unwrap_or_else(|e| die(e)))
         }
         "show" => { // what the compiler makes of a function
             let bin = flag("-o", true); let mut p = load(a.first().map_or(".", |s| s)); let w = a.get(1).cloned(); zurvan::opt::optimize(&mut p); let k = zurvan::opt::used(&p); let c = zurvan::x64::compile(&p, &k).unwrap_or_else(|e| die(e)); let mut out = String::new();

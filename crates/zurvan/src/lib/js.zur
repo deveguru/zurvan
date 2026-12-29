@@ -13,8 +13,11 @@ fn Js.none() -> Js { Js { id_: 0, json_: "null" } }
 fn Js.window() -> Js { Js.hold_(Js.ask_("window", 0, "", "")) }
 /// An empty object of the browser. It can change, so it is also a place for what callbacks have to remember.
 fn Js.object() -> Js { Js.hold_(Js.ask_("object", 0, "", "")) }
-/// A JavaScript library that the page was built with. `zurvan add npm:three` is coming; until then load it by its address with `Js.load`.
+/// A library of npm that the page was built with: `zurvan add npm:lodash` puts it in the project, `zurvan build --target web`
+/// takes the files it loads into the page, and `Js.library("lodash")` gives it, also in Node. A CommonJS package gives its module.exports.
 fn Js.library(name: str) -> Js { Js.hold_(Js.ask_("library", 0, name, "")) }
+/// The same, with a mistake to catch when the library is not part of the project or does not start here.
+fn Js.try_library(name: str) -> Js fails { Js.answer_(Js.ask_("library", 0, name, ""))? }
 /// A library or a file by its address, while the program runs; the answer is a promise.
 fn Js.load(address: str) -> Js { Js.hold_(Js.ask_("load", 0, address, "")) }
 fn Js.bytes(data: Bytes) -> Js { Js.hold_(Js.ask_("bytes", 0, "", data.base64())) }

@@ -7,8 +7,10 @@ pub const TABLE: &[(&str, F)] = &[("App.start_", no), ("Stage.play_", no), ("Bro
 /// The runtime without and with `Regex`.
 const RUNTIME: [&[u8]; 2] = [include_bytes!("../web/runtime.wasm.gz"), include_bytes!("../web/runtime-patterns.wasm.gz")]; const GLUE: &str = include_str!("../web/zurvan.js");
 /// Writes the files of a page into a folder and says how large they are, as they are and packed.
-pub fn write(mut p: IProg, dir: &Path, title: &str, tests: bool) -> Result<(usize, usize), String> {
-    use std::io::{Read, Write}; if !tests { p.tests.clear() } let (code, head, names) = crate::front::pack(p)?; let mut rt = vec![]; flate2::read::GzDecoder::new(RUNTIME[names.iter().any(|n| n.starts_with("Regex.")) as usize]).read_to_end(&mut rt).map_err(|e| e.to_string())?;
+/// `libs`: the npm packages of the project and the paths of their files in the page, which `Js.library` gives.
+pub fn write(mut p: IProg, dir: &Path, title: &str, tests: bool, libs: &[(String, String)]) -> Result<(usize, usize), String> {
+    use std::io::{Read, Write}; if !tests { p.tests.clear() } let (code, mut head, names) = crate::front::pack(p)?;
+    if !libs.is_empty() { let mut h: serde_json::Value = serde_json::from_str(&head).map_err(|e| e.to_string())?; h["libraries"] = libs.iter().map(|(n, f)| (n.clone(), serde_json::Value::String(f.clone()))).collect::<serde_json::Map<_, _>>().into(); head = h.to_string() } let mut rt = vec![]; flate2::read::GzDecoder::new(RUNTIME[names.iter().any(|n| n.starts_with("Regex.")) as usize]).read_to_end(&mut rt).map_err(|e| e.to_string())?;
     let e = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;"); let three = head.contains("zurvan-three");
     // three.js comes from `zurvan engine add three` when it is there; otherwise the page expects three.module.js beside it
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?; let mut module = "./three.module.js";

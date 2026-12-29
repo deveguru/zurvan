@@ -10,15 +10,16 @@ def note(t,m): print(f"::notice title={t}::"+m.replace('%','%25').replace('\r','
 def make(p,l,o):
     if l=='Rust': return ['rustc','-O','-o',o,src(p,'rs')]
     if l=='Zurvan': return [Z,'build',src(p,'zur'),'-o',o]
-    return [B,'build',src(p,'blood'),'--release','-o',o]
+    d=f'{T}blood_{p}'; os.makedirs(d,exist_ok=True); shutil.copy(src(p,'blood'),d); open(d+'/package.blood','w').write('Package { name: "%s", entry: "%s.main" }\n'%(p,p)); return [B,'build',p+'.main','-o',o]
 for p in P:
     for l in L[:3]:
         o=f'{T}{p}_{l}'; ts=[]
         for i in range(3):   # a changed file every time, so that nothing comes from a cache
-            env=dict(os.environ,BLOOD_OBJ_CACHE='0'); t=time.perf_counter(); r=run(make(p,l,o),cwd=T,env=env); ts.append(time.perf_counter()-t)
-            if r.returncode: bad[p,l]=(r.stdout+r.stderr)[:1500]; note(f'REFUSED {p} {l}',bad[p,l]); break
+            env=dict(os.environ,BLOOD_OBJ_CACHE='0'); c=make(p,l,o); t=time.perf_counter(); r=run(c,cwd=f'{T}blood_{p}' if l=='Blood' else T,env=env); ts.append(time.perf_counter()-t)
+            if r.returncode: bad[p,l]=(r.stdout+r.stderr)[:420]; break
         else: C[p,l]=[o]; build[p,l]=ts[0]*1000; size[p,l]=os.path.getsize(o)
     C[p,'Node']=['node',src(p,'js')]
+if bad: note('REFUSED','\n\n'.join(f'== {p} {l}: {m}' for (p,l),m in bad.items()))
 jobs=[k for k in C for _ in range(N)]; random.shuffle(jobs); R={}; O={}
 for k in jobs: t=time.perf_counter(); r=run(C[k]); R.setdefault(k,[]).append((time.perf_counter()-t)*1000); O.setdefault(k[0],{}).setdefault(r.stdout.strip() if r.returncode==0 else 'ERROR '+r.stderr[:300],set()).add(k[1])
 for p,o in O.items():

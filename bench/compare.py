@@ -29,10 +29,11 @@ jobs=[k for k in C for _ in range(N)]; random.shuffle(jobs); R={}; O={}
 for k in jobs: t=time.perf_counter(); r=run(C[k]); R.setdefault(k,[]).append((time.perf_counter()-t)*1000); O.setdefault(k[0],{}).setdefault(r.stdout.strip() if r.returncode==0 else 'ERROR '+r.stderr[:300],set()).add(k[1])
 for p,o in O.items():
     if len(o)>1: note('DIFFERENT ANSWERS '+p,str(o)); sys.exit(1)
-def memory(c):   # MB at the highest point
-    r=run([sys.executable,'-c','import resource,subprocess,sys; subprocess.run(sys.argv[1:],stdout=subprocess.DEVNULL); print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)',*c]); return round(int(r.stdout)/1024,1)
+def memory(c):   # MB at the highest point, asked from a small program, because Python itself would be counted otherwise
+    r=run(['/usr/bin/time','-f','%M','-o',T+'m',*c]); return round(int(open(T+'m').read().split()[-1])/1024,1)
 out={'machine':open('/proc/cpuinfo').read().split('model name\t: ')[1].split('\n')[0],'system':platform.platform(),'runs':N,'versions':{'Rust':run(['rustc','--version']).stdout.strip(),'Blood':run([B,'--version']).stdout.strip() or run([B,'version']).stdout.strip(),'Zurvan':run([Z,'version']).stdout.strip(),'Node':run(['node','--version']).stdout.strip()},'first_build':{k:round(v) for k,v in first.items()},'refused':[f'{p} {l}' for p,l in bad]}
 out['total']={f'{p} {l}':round(min(v),2) for (p,l),v in R.items()}; out['middle']={f'{p} {l}':round(sorted(v)[len(v)//2],2) for (p,l),v in R.items()}
 out['work']={f'{p} {l}':round(max(min(v)-min(R['empty',l]),.1),2) for (p,l),v in R.items() if p!='empty' and ('empty',l) in R}
 out['build']={f'{p} {l}':round(v) for (p,l),v in build.items()}; out['size']={f'{p} {l}':v for (p,l),v in size.items()}; out['memory']={f'{p} {l}':memory(c) for (p,l),c in C.items()}
-for k,v in out.items(): note('RESULT '+k,json.dumps(v))
+head={k:v for k,v in out.items() if k not in ('total','middle','work','build','size','memory')}; note('RESULT head',json.dumps(head))
+for k in ('total','work','build','size','memory'): note('RESULT '+k,json.dumps(out[k]))

@@ -9,7 +9,7 @@ jobs:
     env: { BLOOD: '0.0.26', BLOOD_SHA: '48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6' }
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -yq musl-tools clang lld && clang --version | head -1
+      - run: sudo apt-get update -q && sudo apt-get install -yq musl-tools clang lld time && clang --version | head -1
       - run: rustup toolchain install 1.101.0 --profile minimal && rustup default 1.101.0 && rustup target add x86_64-unknown-linux-musl
       - uses: actions/cache@v4
         with: { path: target, key: "compare-${{ hashFiles('crates/**', 'docs/*.md', 'Cargo.lock') }}" }

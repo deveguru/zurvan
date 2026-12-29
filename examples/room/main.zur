@@ -1,0 +1,41 @@
+// A room for glasses (VR and AR), and for everybody without them: zurvan build examples/room --target web -o out
+// Point at a ball and press the trigger, or click: it changes its colour. The stick or the arrow keys move you.
+struct Ball { at: Vec3, lit: bool }
+struct Room { balls: List<Ball>, feet: Vec3, time: f64, held: bool, glasses: Xr }
+fn start() -> Room { Room { balls: (0).until(7).map(|i| Ball { at: Vec3.of(f64(i) - 3.0, 1.2 + f64(i % 3) * 0.4, -3.0), lit: false }), feet: Vec3.of(0.0, 0.0, 0.0), time: 0.0, held: false, glasses: Xr { on: false, mode: "", head: Vec3.of(0.0, 0.0, 0.0), look: Vec3.of(0.0, 0.0, 0.0), hands: [] } } }
+/// Does a line from `from` along `way` (length 1) come near this place?
+fn hits(from: Vec3, way: Vec3, at: Vec3) -> bool { let to = at.minus(from); let along = to.dot(way); along > 0.0 && to.minus(way.times(along)).length() < 0.25 }
+fn step(r: Room, i: Input, x: Xr) -> Room {
+    var r = r
+    let key = |a: str, b: str| (if i.holds(b) { 1.0 } else { 0.0 }) - if i.holds(a) { 1.0 } else { 0.0 }
+    var across = key("ArrowLeft", "ArrowRight")
+    var along = key("ArrowUp", "ArrowDown")
+    var pressed = i.clicked
+    for h in x.hands { across += h.across; along += h.along; if h.trigger > 0.5 { pressed = true } }
+    r.feet = r.feet.plus(Vec3.of(across * i.step * 2.0, 0.0, along * i.step * 2.0))
+    if pressed && !r.held { for h in x.hands { if h.trigger > 0.5 { for k in 0..r.balls.len() { if hits(h.at, h.way, r.balls[k].at) { r.balls[k].lit = !r.balls[k].lit } } } }; if !x.on { let k = min(r.balls.len() - 1, i64(i.x / max(1.0, i.width) * f64(r.balls.len()))); r.balls[k].lit = !r.balls[k].lit } }
+    r.held = pressed
+    r.time += i.step
+    r.glasses = x
+    r
+}
+fn scene(r: Room) -> Scene3 {
+    var things: List<Thing3> = []
+    for k in 0..r.balls.len() { let b = r.balls[k]; let t = Thing3.of("ball{k}", "ball", b.at.plus(Vec3.of(0.0, (r.time + f64(k)).sin() * 0.05, 0.0)), Vec3.of(0.2, 0.2, 0.2), if b.lit { "#ffb13c" } else { "#6a4fc0" }); things.push(Thing3 { glow: if b.lit { 0.8 } else { 0.0 }, rough: 0.3, metal: 0.4, ..t }) }
+    for h in r.glasses.hands { things.push(Thing3.of("hand-{h.side}", "box", h.at, Vec3.of(0.05, 0.05, 0.12), "#eee")); things.push(Thing3.of("ray-{h.side}", "ball", h.at.plus(h.way.times(1.5)), Vec3.of(0.02, 0.02, 0.02), "#fff")) }
+    // in a real room there is a floor already
+    if r.glasses.mode != "ar" { things.push(Thing3.of("floor", "box", Vec3.of(0.0, -0.05, 0.0), Vec3.of(14.0, 0.1, 14.0), "#2a1c46")) }
+    let eyes = if r.glasses.on { r.feet } else { r.feet.plus(Vec3.of(0.0, 1.6, 1.5)) }
+    Scene3 { eye: Eye { at: eyes, to: eyes.plus(Vec3.of(0.0, -0.05, -3.0)), wide: 60.0 }, lights: [Light3 { kind: "sun", at: Vec3.of(3.0, 6.0, 4.0), color: "#ffffff", power: 2.5 }, Light3 { kind: "sky", at: Vec3.of(0.0, 0.0, 0.0), color: "#8877bb", power: 1.0 }], things, back: "#120626" }
+}
+fn main() { Three.run_xr(start(), [:], ["vr", "ar"], step, scene) }
+fn quiet() -> Input { Input { step: 0.02, time: 0.0, keys: [], pressed: [], x: 0.0, y: 0.0, down: false, clicked: false, width: 700.0, height: 400.0 } }
+test "a hand lights the ball it points at, once for each press" {
+    let hand = Hand { side: "right", at: Vec3.of(0.0, 1.2, 0.0), way: Vec3.of(0.0, 0.0, -1.0), trigger: 1.0, grip: 0.0, across: 0.0, along: 0.0 }
+    let x = Xr { on: true, mode: "vr", head: Vec3.of(0.0, 1.6, 0.0), look: Vec3.of(0.0, 0.0, -1.0), hands: [hand] }
+    let a = step(step(start(), quiet(), x), quiet(), x)
+    assert a.balls.filter(|b| b.lit).len() == 1 && a.balls[3].lit && scene(a).things.any(|t| t.id == "hand-right")
+    let b = step(step(a, quiet(), Xr { hands: [], ..x }), quiet(), x)
+    assert b.balls.filter(|b| b.lit).is_empty()
+}
+test "the same by clicking" { let q = quiet(); let i = Input { clicked: true, x: 350.0, ..q }; assert step(start(), i, start().glasses).balls[3].lit }

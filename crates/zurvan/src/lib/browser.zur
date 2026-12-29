@@ -37,12 +37,23 @@ fn Stage.run<S>(start: S, step: fn(S, Input) -> S, draw: fn(S) -> List<Draw>) { 
 struct Eye { at: Vec3, to: Vec3, wide: f64 }
 /// `kind`: "sun" (from `at` toward the middle), "lamp" (in all directions) or "sky" (from everywhere).
 struct Light3 { kind: str, at: Vec3, color: str, power: f64 }
-/// `kind`: "box", "ball", "tube", "cone", "ring", "plane", "mesh" (`source` is its name) or "model" (`source` is the address of a .glb file).
+/// `kind`: "box", "ball", "tube", "cone", "ring", "plane", "mesh" (`source` is its name), "model" (`source` is the address of a .glb file, `play` the name of a movement in it) or "sound"
+/// (`source` is the address of a file, heard from where it stands, as loud as `clear`; `size.x` is how near one is to hear all of it).
 /// `size` is width, height and depth; for a ball the radius is `size.x`. Things are known by `id`, so they move instead of being made again.
-struct Thing3 { id: str, kind: str, source: str, at: Vec3, turn: Turn, size: Vec3, color: str, rough: f64, metal: f64, glow: f64, clear: f64 }
-fn Thing3.of(id: str, kind: str, at: Vec3, size: Vec3, color: str) -> Thing3 { Thing3 { id, kind, source: "", at, turn: Turn.none(), size, color, rough: 0.8, metal: 0.0, glow: 0.0, clear: 1.0 } }
+struct Thing3 { id: str, kind: str, source: str, at: Vec3, turn: Turn, size: Vec3, color: str, rough: f64, metal: f64, glow: f64, clear: f64, play: str }
+fn Thing3.of(id: str, kind: str, at: Vec3, size: Vec3, color: str) -> Thing3 { Thing3 { id, kind, source: "", at, turn: Turn.none(), size, color, rough: 0.8, metal: 0.0, glow: 0.0, clear: 1.0, play: "" } }
 struct Scene3 { eye: Eye, lights: List<Light3>, things: List<Thing3>, back: str }
 /// A game in space, shown with three.js (put `three.module.js` next to the page). `meshes` are your own surfaces by name.
 fn Three.run<S>(start: S, meshes: Map<str, Mesh>, step: fn(S, Input) -> S, scene: fn(S) -> Scene3) { Stage.play_(start, |s| Json.encode(scene(s)), step, "zurvan-three{Json.encode(meshes)}") }
+/// A hand with its controller: where it is, where it points, and how far its buttons and its stick are pressed (0 to 1, the stick -1 to 1).
+struct Hand { side: str, at: Vec3, way: Vec3, trigger: f64, grip: f64, across: f64, along: f64 }
+/// `on` while somebody wears glasses; `mode` is "vr" or "ar". The head and the hands are places in your scene.
+struct Xr { on: bool, mode: str, head: Vec3, look: Vec3, hands: List<Hand> }
+struct InputXr_ { step: f64, time: f64, keys: List<str>, pressed: List<str>, x: f64, y: f64, down: bool, clicked: bool, width: f64, height: f64, xr: Xr }
+/// The same with glasses (WebXR, over https). `modes`: "vr" for a world of its own, "ar" for things in the room. A button to enter
+/// appears where the browser can do it; everybody else sees the ordinary picture. In glasses `eye.at` is where the feet stand, one unit is a metre.
+fn Three.run_xr<S>(start: S, meshes: Map<str, Mesh>, modes: List<str>, step: fn(S, Input, Xr) -> S, scene: fn(S) -> Scene3) {
+    Stage.play_(start, |s| Json.encode(scene(s)), |s: S, i: InputXr_| step(s, Input { step: i.step, time: i.time, keys: i.keys, pressed: i.pressed, x: i.x, y: i.y, down: i.down, clicked: i.clicked, width: i.width, height: i.height }, i.xr), "zurvan-three+{",".join(modes)}{Json.encode(meshes)}")
+}
 /// The same scene as one page without any Zurvan in the browser, for pictures that only turn around.
 fn Three.page(scene: Scene3, title: str) -> Html { Html { text: "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title.escape()}</title><script type=\"importmap\">\{\"imports\":\{\"three\":\"./three.module.js\"\}\}</script><div id=\"app\"></div><script type=\"module\">import \{ still \} from \"./zurvan.js\"; still(document.getElementById(\"app\"), {Json.encode(scene).replace("<", "\\u003c")})</script>" } }

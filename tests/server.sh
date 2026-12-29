@@ -5,6 +5,9 @@ install -m 755 "$Z" /usr/local/bin/zurvan; Z=/usr/local/bin/zurvan; $Z new shop 
 ok "a site as a service" '$Z service add shop --port 8100 | grep -q "runs on http://127.0.0.1:8100"'
 ok "it answers" 'curl -sf http://127.0.0.1:8100/shop >/dev/null'; ok "it has no rights" '[ "$(grep CapEff /proc/$(systemctl show -p MainPID --value zurvan-app-shop)/status | cut -f2)" = 0000000000000000 ]'
 ok "nobody reads its data" '! sudo -u nobody ls /var/lib/private/zurvan/shop 2>/dev/null'; ok "a backup" '$Z service backup shop | grep -q "\.db"'; ok "back to it" '$Z service restore shop | grep -q "is back at"'
+P=/var/lib/private/zurvan/shop; systemctl stop zurvan-app-shop; mv $P/site.db $P/real.db; echo secret > /root/secret.db; chmod 600 /root/secret.db; ln -s /root/secret.db $P/site.db
+ok "a link out of the folder is not copied" '! $Z service backup shop 2>/dev/null'; ok "nor written through" '! $Z service restore shop 2>/dev/null; [ "$(cat /root/secret.db)" = secret ]'; rm $P/site.db; mv $P/real.db $P/site.db; systemctl start zurvan-app-shop; sleep 1
+ok "no half copies stay" '! ls -A $P /var/backups/zurvan/shop | grep -qE "part|zurvan-"'; ok "the owner stays" '[ "$(stat -c %u $P/site.db)" = "$(stat -c %u $P)" ]'
 mkdir bad; echo 'fn main() { panic("broken") }' > bad/main.zur; ok "a broken version is taken back" '$Z service add bad --name shop 2>&1 | grep -q "the one before runs again"'; ok "and the old one works" 'curl -sf http://127.0.0.1:8100/shop >/dev/null'
 for x in '../x' 'a;b' ssh cron; do ok "$x is no service of ours" '! $Z service stop "$x" 2>/dev/null'; done; ok "ssh and cron were left alone" 'systemctl is-active cron >/dev/null'
 ok "the terms come first" '$Z service online shop shop.example.com 2>&1 | grep -q -- --agree'; ok "no strange domains" '! $Z service online shop "a b" --agree 2>/dev/null'

@@ -19,6 +19,7 @@ pub mod check; pub mod expand; pub mod fmt; pub mod front; pub mod lex; pub mod 
 #[cfg(all(feature = "full", not(target_arch = "wasm32")))] pub mod start;
 #[cfg(not(target_arch = "wasm32"))] pub mod hardware;
 #[cfg(all(feature = "full", not(target_arch = "wasm32")))] pub mod service;
+#[cfg(all(feature = "full", not(target_arch = "wasm32")))] pub mod jail;
 #[cfg(all(feature = "full", not(target_arch = "wasm32")))] pub mod gate;
 #[cfg(all(feature = "full", not(target_arch = "wasm32")))] pub mod chain;
 #[cfg(not(target_arch = "wasm32"))] pub mod run;

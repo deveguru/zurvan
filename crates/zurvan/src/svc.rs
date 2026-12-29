@@ -62,11 +62,11 @@ async fn live_chat(req: String, to: i64) -> Result<String, String> {
     let mut m = json!({"role": "assistant", "content": if all.is_empty() && !calls.is_empty() { J::Null } else { all.into() }}); if !calls.is_empty() { m["tool_calls"] = calls.into() } let mut o = json!({"choices": [{"message": m}]}); if !usage.is_null() { o["usage"] = usage } Ok(o.to_string())
 }
 
-enum Conn { Lite(rusqlite::Connection), /// the flag: inside a transaction
-    My(Box<mysql::Conn>, bool) }
+enum Conn { Lite(rusqlite::Connection), /// the flag: inside a transaction; the time: when it was last used
+    My(Box<mysql::Conn>, bool, std::time::Instant) }
 /// Connections that nobody uses now, by address.
 static REST: LazyLock<Mutex<HashMap<String, Vec<Conn>>>> = LazyLock::new(Default::default);
-impl Conn { fn busy(&self) -> bool { match self { Conn::Lite(c) => !c.is_autocommit(), Conn::My(_, open) => *open } } }
+impl Conn { fn busy(&self) -> bool { match self { Conn::Lite(c) => !c.is_autocommit(), Conn::My(_, open, _) => *open } } }
 /// A connection in the hand of a task. When the task ends in the middle of a transaction, the connection is closed, which undoes it.
 struct Held { at: String, conn: Option<Conn>, pass: Option<Pass> }
 impl Drop for Held { fn drop(&mut self) { if let Some(c) = self.conn.take().filter(|c| !c.busy()) { let mut g = REST.lock().unwrap(); let l = g.entry(std::mem::take(&mut self.at)).or_default(); if l.len() < 16 { l.push(c) } } } }
@@ -113,13 +113,21 @@ fn unicode(c: &mut mysql::Conn) -> Result<(), mysql::Error> {
 }
 fn open(at: &str) -> Result<Conn, String> {
     // the address holds the password, so it never appears in a message
-    if at.starts_with("mysql://") { let o = mysql::OptsBuilder::from_opts(mysql::Opts::from_url(at).map_err(|_| "ZURVAN_DB is not a valid mysql:// address")?).tcp_connect_timeout(Some(Duration::from_secs(10))).init(vec!["SET NAMES utf8mb4", "SET SESSION default_storage_engine = InnoDB"]); return mysql::Conn::new(o).and_then(|mut c| { unicode(&mut c)?; Ok(Conn::My(Box::new(c), false)) }).map_err(|e| format!("database: {}", match e { mysql::Error::MySqlError(e) => e.message, _ => "cannot connect".into() })) }
+    if at.starts_with("mysql://") { let o = mysql::OptsBuilder::from_opts(mysql::Opts::from_url(at).map_err(|_| "ZURVAN_DB is not a valid mysql:// address")?).tcp_connect_timeout(Some(Duration::from_secs(10))).init(vec!["SET NAMES utf8mb4", "SET SESSION default_storage_engine = InnoDB"]); return mysql::Conn::new(o).and_then(|mut c| { unicode(&mut c)?; Ok(Conn::My(Box::new(c), false, std::time::Instant::now())) }).map_err(|e| format!("database: {}", match e { mysql::Error::MySqlError(e) => e.message, _ => "cannot connect".into() })) }
     let c = rusqlite::Connection::open(at).map_err(|e| format!("{at}: {e}"))?; c.busy_timeout(Duration::from_secs(30)).map_err(|e| e.to_string())?; let _ = c.pragma_update(None, "journal_mode", "WAL"); let _ = c.pragma_update(None, "foreign_keys", true); Ok(Conn::Lite(c))
 }
-enum A { Null, Int(i64), Num(f64), Text(String) }
+#[derive(Clone)] enum A { Null, Int(i64), Num(f64), Text(String) }
 fn db_args(v: u64) -> Vec<A> { items(v).iter().map(|x| match tag(*x) { 0 => A::Null, 2 => A::Num(f64::from_bits(fields(*x)[0])), 3 => A::Text(text(fields(*x)[0]).into()), _ => A::Int(fields(*x)[0] as i64) }).collect() }
+const LOST: &str = "the connection to the database was lost";
 /// Rows as JSON, changed rows, last new id.
 fn db(h: &mut Held, sql: &str, args: Vec<A>) -> Result<(String, u64, u64), String> {
+    // database servers hang up on whoever was silent for a while, shared hosts after a few seconds: such a connection is asked first
+    if let Some(Conn::My(c, false, last)) = &mut h.conn { if last.elapsed() > Duration::from_secs(1) && c.ping().is_err() { h.conn = None } }
+    let open = h.conn.as_ref().is_some_and(|c| c.busy()); let looks = !open && h.at.starts_with("mysql://") && sql.trim_start().get(..6).is_some_and(|w| w.eq_ignore_ascii_case("select"));
+    // lost all the same: only a question that changes nothing may be sent twice
+    match db_once(h, sql, args.clone()) { Err(m) if m == LOST && looks => db_once(h, sql, args), r => r }
+}
+fn db_once(h: &mut Held, sql: &str, args: Vec<A>) -> Result<(String, u64, u64), String> {
     use serde_json::Value as J; if h.conn.is_none() { h.conn = Some(open(&h.at)?) }
         let r = match h.conn.as_mut().unwrap() {
             Conn::Lite(c) => {
@@ -128,19 +136,20 @@ fn db(h: &mut Held, sql: &str, args: Vec<A>) -> Result<(String, u64, u64), Strin
                 while let Some(r) = rows.next().map_err(|e| e.to_string())? { let mut o = serde_json::Map::new(); for (i, n) in names.iter().enumerate() { o.insert(n.clone(), match r.get_ref(i).map_err(|e| e.to_string())? { R::Null => J::Null, R::Integer(x) => x.into(), R::Real(x) => x.into(), R::Text(t) => String::from_utf8_lossy(t).into(), R::Blob(b) => crate::native::b64(b).into() }); } out.push(J::Object(o)) } }
                 (J::Array(out).to_string(), c.changes(), c.last_insert_rowid() as u64)
             }
-            Conn::My(c, open) => {
+            Conn::My(c, open, last) => {
+                *last = std::time::Instant::now();
                 use mysql::{Value as V, prelude::Queryable}; let args: Vec<V> = args.into_iter().map(|a| match a { A::Null => V::NULL, A::Int(i) => V::Int(i), A::Num(n) => V::Double(n), A::Text(t) => V::Bytes(t.into_bytes()) }).collect(); let word = sql.trim_start().split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("").to_uppercase(); let mut out = vec![];
                 fn row(r: mysql::Row, out: &mut Vec<J>) { let cs = r.columns(); let mut o = serde_json::Map::new(); for (k, v) in cs.iter().zip(r.unwrap()) { let bin = k.character_set() == 63 && k.column_type().is_character_type(); o.insert(k.name_str().into_owned(), match v { V::NULL => J::Null, V::Int(x) => x.into(), V::UInt(x) => x.into(), V::Float(x) => (x as f64).into(), V::Double(x) => x.into(), V::Bytes(b) => if bin { crate::native::b64(&b).into() } else { String::from_utf8_lossy(&b).into() }, V::Date(y, m, d, h, i, s, _) => format!("{y:04}-{m:02}-{d:02} {h:02}:{i:02}:{s:02}").into(), V::Time(n, d, h, i, s, _) => format!("{}{:02}:{i:02}:{s:02}", if n { "-" } else { "" }, d * 24 + h as u32).into() }); } out.push(J::Object(o)) }
-                let e = |e: mysql::Error| match e { mysql::Error::MySqlError(e) => if e.code == 1213 || e.code == 1205 { format!("%again{}", e.message) } else { e.message }, mysql::Error::IoError(_) => "%lost".into(), e => e.to_string() };
+                let e = |e: mysql::Error| match e { mysql::Error::MySqlError(e) => if e.code == 1213 || e.code == 1205 { format!("%again{}", e.message) } else if [1053, 1927, 4031].contains(&e.code) { "%lost".into() } else { e.message }, mysql::Error::IoError(_) | mysql::Error::CodecError(_) => "%lost".into(), e => e.to_string() };
                 // transaction words cannot be prepared
-                if ["BEGIN", "COMMIT", "ROLLBACK", "START"].contains(&word.as_str()) && args.is_empty() { let r = c.query_drop(sql).map_err(e); *open = word == "BEGIN" || word == "START"; if r.is_err() { h.conn = None; } r?; return Ok(("[]".into(), 0, 0)) }
+                if ["BEGIN", "COMMIT", "ROLLBACK", "START"].contains(&word.as_str()) && args.is_empty() { let r = c.query_drop(sql).map_err(e); *open = word == "BEGIN" || word == "START"; if r.is_err() { h.conn = None; } r.map_err(|m| if m == "%lost" { LOST.into() } else { m })?; return Ok(("[]".into(), 0, 0)) }
                 // two writers blocked each other: the server undid this statement and asks to repeat it.
                 // Inside a transaction everything before it is undone too, so there the program has to decide.
                 let mut tries = 0; let r = loop {
                     out.clear(); let r = c.exec_iter(sql, args.clone()).map_err(e).and_then(|mut q| { let n = (q.affected_rows(), q.last_insert_id().unwrap_or(0)); for r in q.by_ref() { row(r.map_err(e)?, &mut out) } Ok(n) });
                     match r { Err(m) if m.starts_with("%again") => { if *open || tries == 8 { *open = false; break Err(m[6..].to_string()) } tries += 1; std::thread::sleep(Duration::from_millis(5 << tries.min(6))) } r => break r }
                 };
-                match r { Ok((n, i)) => (J::Array(out).to_string(), n, i), Err(m) => { if m == "%lost" { h.conn = None; return Err("the connection to the database was lost".into()) } return Err(m) } }
+                match r { Ok((n, i)) => (J::Array(out).to_string(), n, i), Err(m) => { if m == "%lost" { h.conn = None; return Err(LOST.into()) } return Err(m) } }
             }
         }; Ok(r)
 }
@@ -152,6 +161,8 @@ struct Req { method: String, path: String, query: String, headers: Pairs, body: 
 fn body(b: Vec<u8>, h: &mut Pairs) -> String { h.retain(|h| !h.0.starts_with('%')); String::from_utf8(b).unwrap_or_else(|e| { h.push(("%bytes".into(), "1".into())); crate::native::b64(e.as_bytes()) }) }
 /// One request on its own memory: a mistake in it ends only this request.
 fn request(c: &mut Ctx, r: Req) -> (String, u64) {
+    // whoever only asks for the head gets the head of the page; the web server leaves the rest out
+    let r = if r.method == "HEAD" { Req { method: "GET".into(), ..r } } else { r };
     let q: Pairs = r.query.split('&').filter(|x| !x.is_empty()).map(|p| { let (k, v) = p.split_once('=').unwrap_or((p, "")); (decode(k, true), decode(v, true)) }).collect();
     let line = format!("{} {}", r.method, r.path); let (m, p) = (c.str(&r.method), c.str(&r.path)); let q = str_map(c, q); let h = str_map(c, r.headers); let b = c.str(&r.body); (line, c.rec(0, 0b11111, &[m, p, q, h, b]))
 }
@@ -179,7 +190,7 @@ fn serve(l: &'static Loaded, f: u32, port: i64) -> Result<(), String> {
     let max = 16 << 20;
     if cgi::is_cgi() {
         let mut r = PENDING.lock().unwrap().take().map_or_else(cgi::read, Ok)?; let body = body(r.body, &mut r.headers);
-        let (s, mut h, b) = answer(l, f, Req { method: r.method, path: r.path, query: r.query, headers: r.headers, body }); let on = goes_on(&mut h); cgi::write(s, &h, &b); if let Some((_, on)) = on { live::print(on, events(&h)) } return Ok(());
+        let short = r.method == "HEAD"; let (s, mut h, b) = answer(l, f, Req { method: r.method, path: r.path, query: r.query, headers: r.headers, body }); let on = goes_on(&mut h); cgi::write(s, &h, if short { &[] } else { &b }); if let Some((_, on)) = on { live::print(on, events(&h)) } return Ok(());
     }
     let port = u16::try_from(port).map_err(|_| format!("{port} is not a port"))?; let host = std::env::var("ZURVAN_HOST").unwrap_or("127.0.0.1".into());
     RT.block_on(async move {

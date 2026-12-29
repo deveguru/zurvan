@@ -19,6 +19,7 @@ try:
         try: call('GET','/'); break
         except OSError: time.sleep(.1)
     eq(call('POST','/products',{'name':'چای','price':120000}),(201,'{"id":1,"name":"چای","price":120000}'),'create')
+    eq((call('HEAD','/products/1'),call('HEAD','/products/2')[0]),((200,''),404),'only the head');
     eq(call('GET','/products/1')[0],200,'read'); eq(call('GET','/products/2'),(404,'{"error":"no product 2"}'),'missing'); eq(call('GET','/products/x')[0],400,'bad id')
     eq(call('POST','/products',{'name':'x'}),(400,'{"error":"price: missing"}'),'missing field'); eq(call('POST','/products',b'{oops')[0],400,'bad json'); eq(call('POST','/products',b'\xff\xfe')[0],415,'not text')
     eq(call('GET','/products?name=%27%3B%20DROP%20TABLE%20products%3B--'),(200,'[]'),'sql injection'); eq(json.loads(call('GET','/products?name=%DA%86')[1])[0]['name'],'چای','persian query')

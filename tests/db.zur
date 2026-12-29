@@ -24,6 +24,8 @@ fn all_checks() -> str fails needs { Db, Clock } {
     let wrong: List<Row> = Sql.all("SELECT nothing FROM things_", []) catch e { assert e.message.contains("nothing"); [] }
     assert wrong.is_empty()
 
+    // a server hangs up on whoever is silent; nobody who asks afterwards may notice it
+    if Db.kind() == "mysql" { for wait in [1400, 3000] { Sql.exec("SET SESSION wait_timeout = 1", [])?; Clock.sleep_ms(wait); let still: List<Row> = Sql.all("SELECT * FROM things_ ORDER BY id", [])?; assert still == two } }
     let key = Session.start(Visit { user: "guru" }, 60)?
     let v: Visit? = Session.get(key)?
     let none: Visit? = Session.get("other")?

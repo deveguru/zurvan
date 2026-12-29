@@ -211,7 +211,12 @@ fn Migrate.run(steps: List<Step>) -> List<str> fails needs { Db } {
     let had = old.map(|d| d.name)
     for h in had { if !steps.any(|s| s.name == h) { fail "the database knows step `{h}`, but this program does not: it is older than the database" } }
     var new: List<str> = []
-    for s in steps { if !had.contains(s.name) { Sql.transaction(|| { for q in s.sql { Sql.exec(q, [])? }; Sql.exec("INSERT INTO steps_(name) VALUES(?)", [Text(s.name)]) }) catch e { fail "step `{s.name}`: {e}" }; new.push(s.name) } }
+    for s in steps { if !had.contains(s.name) { Sql.transaction(|| { for q in s.sql { Sql.exec(q, [])? }; Sql.exec("INSERT INTO steps_(name) VALUES(?)", [Text(s.name)]) }) catch e {
+        // another copy of the program may have started at the same moment and done it
+        let now: Done_? = Sql.first("SELECT name FROM steps_ WHERE name = ?", [Text(s.name)])?
+        if now == None { fail "step `{s.name}`: {e}" }
+        continue
+    }; new.push(s.name) } }
     new
 }
 

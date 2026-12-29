@@ -8,6 +8,9 @@
 - Works at their time: `zurvan service plan shop daily 03:30 /works/clean` (also `every 15m`, `weekly fri 03:30`, `monthly 1 03:30`), `works`, `now`, `unplan`, and a page for them in the panel. The site knows by `req.scheduled()` that the server asked and not a visitor.
 - `ZURVAN_LISTEN=unix:/run/name/name.sock`: a program listens on a socket in the file system, for its own user and group only.
 - Faster: lists of a known length and small loops are written out, two decimal numbers in one register, two divisions or square roots at once, maps that look at eight places together, texts from pieces straight into their place, counting in a map with one look, lists that grow without going to memory for every element.
+- MySQL: a connection that the server closed because nobody used it is opened again without anybody noticing. Before, a program that stays in memory on a shared host answered with errors after a quiet while.
+- `HEAD` is answered like `GET`, without the body; it was "not found" before.
+- `Migrate.run` in two copies of a program that start at the same moment: the second one goes on instead of stopping.
 - The language stays open source; Zurvan OS and products built with Zurvan are projects of their own.
 
 ## 0.6.0 — 29 December 2026

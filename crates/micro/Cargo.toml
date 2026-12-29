@@ -1,0 +1,14 @@
+[package]
+name = "zurvan-micro"
+version = "0.5.2"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+authors = ["Guru DragonBlood"]
+description = "The smallest runtime: talks to Linux itself, without any library, for programs that only compute and print"
+
+[features]
+# without sorting, searching in text and a few more: for the very smallest programs
+lite = []
+
+[dependencies]
+zurvan-core = { path = "../core" }

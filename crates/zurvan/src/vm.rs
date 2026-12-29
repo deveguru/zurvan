@@ -1,18 +1,11 @@
 //! The reference engine: simple and slow. The fast engine must always give the same answer as this one.
+pub use crate::rt::base::{conv, out_of_range, overflow};
 use crate::{ast::Op, ir::*, rt::{self, Ctx, IK}};
 
 pub fn arith(op: Op, k: NK, a: u64, b: u64) -> Result<u64, String> {
     match k {
         NK::F => { let (x, y) = (f64::from_bits(a), f64::from_bits(b)); Ok(match op { Op::Add => x + y, Op::Sub => x - y, Op::Mul => x * y, Op::Div => x / y, _ => x % y }.to_bits()) }
         NK::I(k) => { let (x, y) = (k.wide(a as i64), k.wide(b as i64)); if y == 0 && matches!(op, Op::Div | Op::Rem) { return Err("division by zero".into()) } let r = match op { Op::Add => x + y, Op::Sub => x - y, /* two large u64 pass the end of i128 and turn negative, which does not fit either */ Op::Mul => x.wrapping_mul(y), Op::Div => x / y, _ => x % y }; if k.fits(r) { Ok(r as u64) } else { Err(overflow(k)) } }
-    }
-}
-pub fn overflow(k: IK) -> String { format!("the result does not fit in {}", k.name()) }
-pub fn conv(f: NK, t: NK, v: u64) -> Result<u64, String> {
-    match (f, t) {
-        (NK::F, NK::F) => Ok(v), (NK::I(k), NK::F) => Ok((k.wide(v as i64) as f64).to_bits()),
-        (NK::I(k), NK::I(t)) => { let x = k.wide(v as i64); if t.fits(x) { Ok(x as u64) } else { Err(format!("{x} does not fit in {}", t.name())) } }
-        (NK::F, NK::I(t)) => { let x = f64::from_bits(v); let y = x.trunc(); if y.is_finite() && y.abs() < 1e30 && t.fits(y as i128) { Ok(y as i128 as u64) } else { Err(format!("{x:?} does not fit in {}", t.name())) } }
     }
 }
 pub fn cmp(op: Op, k: NK, a: u64, b: u64) -> bool {
@@ -52,4 +45,3 @@ pub fn call(c: &mut Ctx, f: u32, args: &[u64]) -> u64 {
         unreachable!("block without an end")
     }
 }
-pub fn out_of_range(c: &mut Ctx, i: u64, n: usize) -> u64 { c.fail(format!("position {} is outside the list, it has {n} element(s)", i as i64)) }

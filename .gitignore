@@ -10,3 +10,6 @@
 hosts.json
 **/secrets/
 __pycache__/
+/small
+/tool*
+!/tools

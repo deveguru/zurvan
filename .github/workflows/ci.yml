@@ -15,7 +15,7 @@ jobs:
       - run: cargo build --release --locked --target ${{ matrix.target }}
       - run: cargo build --profile tiny --locked -p zurvan-tiny --target ${{ matrix.target }}
       - shell: bash
-        run: T=target/${{ matrix.target }}; X=${{ matrix.exe }}; S=$T/tiny/zurvan-tiny${X#zurvan}; ls -la $S; cp $T/release/$X tool-$X && ./tool-$X bundle $T/release/$X $S $S && rm tool-$X
+        run: T=target/${{ matrix.target }}; X=${{ matrix.exe }}; S=$T/tiny/zurvan-tiny${X#zurvan}; ls -la $S; rustup target add x86_64-unknown-linux-musl; bash tools/scripts/micro.sh small; cp $T/release/$X tool-$X && ./tool-$X bundle $T/release/$X $S $S small/micro small/lite && rm tool-$X
       - run: python bench/start.py target/${{ matrix.target }}/release/${{ matrix.exe }}
       - run: cargo test --release --locked --lib --target ${{ matrix.target }}
       - run: python tests/run.py ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }}

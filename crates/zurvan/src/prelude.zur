@@ -154,6 +154,12 @@ fn List.chunks<T>(self, size: i64) -> List<List<T>> {
     if size < 1 { panic("chunks: the size must be at least 1") }
     (0).until(div_ceil(self.len(), size)).map(|i| self.slice(i * size, (i + 1) * size))
 }
+fn i64.until_map_<U>(self, end: i64, f: fn(i64) -> U) -> List<U> {
+    var out: List<U> = []
+    if end > self && (self >= 0 || end < 0) { out.reserve(end - self) }
+    for i in self..end { out.push(f(i)) }
+    out
+}
 fn i64.until(self, end: i64) -> List<i64> {
     var out: List<i64> = []
     if end > self && (self >= 0 || end < 0) { out.reserve(end - self) }

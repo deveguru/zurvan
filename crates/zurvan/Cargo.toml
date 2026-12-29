@@ -12,6 +12,8 @@ homepage = "https://zurvan.guru"
 default = ["patterns", "full"]
 # `Regex`: the runtime for pages also exists without it, because it is most of its size
 patterns = ["dep:regex"]
+# only for `crates/micro`, which shares a file with this one
+lite = []
 # the compiler with its tools, the network, databases and ciphers; without it, only what a small finished program needs
 full = ["dep:tokio", "dep:axum", "dep:futures-util", "dep:rustls", "dep:tokio-rustls", "dep:rustls-platform-verifier", "dep:reqwest", "dep:rusqlite", "dep:mysql", "dep:argon2", "dep:ring"]
 

@@ -660,6 +660,10 @@ impl Ck {
         a.extend(self.args(&s, &ta, recv.is_some() as usize, args, sp)?);
         let roots: Vec<usize> = a.iter().filter_map(|x| if let TArg::Mut(p) = x { Some(p.local) } else { None }).collect();
         if roots.iter().enumerate().any(|(i, r)| roots[..i].contains(r)) { return err("mut", sp, "one value is passed as `mut` twice") }
+        // `(0).until(n).map(f)` needs no list of numbers in between
+        if s.name == "List.map" && matches!(a.first(), Some(TArg::Val(TE { k: TK::Call(u, ..), .. })) if self.p.fns[*u as usize].sig.name == "i64.until") && let Some(both) = self.p.fns.iter().position(|f| f.sig.name == "i64.until_map_") {
+            self.wake(both as u32); if let TArg::Val(TE { k: TK::Call(_, _, mut xs), .. }) = a.remove(0) { xs.extend(a); return Ok(te(TK::Call(both as u32, vec![ta[1].clone()], xs), ret, sp)) } unreachable!()
+        }
         Ok(te(TK::Call(id, ta, a), ret, sp))
     }
     fn variant(&mut self, en: Option<&str>, n: &str, args: &[Arg], want: Option<&Ty>, sp: Span) -> R {

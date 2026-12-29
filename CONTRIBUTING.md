@@ -43,6 +43,7 @@ python tools/scripts/page.py
 | x86-64 machine code | `x64.rs` |
 | WebAssembly | `wasm.rs` |
 | the reference engine | `vm.rs` |
+| the finished file, and which runtime it gets | `image.rs`; the runtimes are `crates/tiny` and `crates/micro` |
 
 ## Rules
 

@@ -2218,6 +2218,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zurvan-micro"
+version = "0.5.2"
+dependencies = [
+ "zurvan-core",
+]
+
+[[package]]
 name = "zurvan-page"
 version = "0.5.2"
 dependencies = [

@@ -1,0 +1,1 @@
+fn main() { let d = std::env::var("CARGO_MANIFEST_DIR").unwrap(); println!("cargo:rerun-if-changed=layout.ld"); for a in ["-static", "--build-id=none", "-z", "norelro", "--gc-sections", "-T"] { println!("cargo:rustc-link-arg-bins={a}") } println!("cargo:rustc-link-arg-bins={d}/layout.ld") }

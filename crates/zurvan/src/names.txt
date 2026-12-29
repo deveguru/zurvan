@@ -22,7 +22,6 @@ zero
 div_ceil
 shift_left
 shift_right
-f64.pow
 f64.is_nan
 str.len
 str.bytes
@@ -66,6 +65,7 @@ Map.get
 Map.remove
 Map.keys
 Map.values
+f64.pow
 Json.encode
 Json.pretty
 Json.decode

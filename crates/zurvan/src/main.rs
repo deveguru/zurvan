@@ -34,7 +34,7 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
 /// The program file for `target`: the matching runtime with the machine code at its end.
 fn pack(p: IProg, target: &str) -> Vec<u8> {
     let me = std::env::current_exe().unwrap(); let own = if cfg!(windows) { "windows" } else { "linux" }; if !["linux", "windows"].contains(&target) { die(format!("unknown target {target}; there are linux, windows and web")) }
-    let mine = std::fs::read(&me).unwrap_or_else(|e| die(e.to_string())); if let Some(b) = image::small(&mine, target == "windows", &p) { return image::write(b, p).unwrap_or_else(|e| die(e)) }
+    let mine = std::fs::read(&me).unwrap_or_else(|e| die(e.to_string())); if let Some(b) = image::lean(&mine, target == "windows", &p) { return b.unwrap_or_else(|e| die(e)) }
     let b = if target == own { mine } else { let base = me.with_file_name(if target == "linux" { "zurvan-linux-x64" } else { "zurvan-windows-x64.exe" }); std::fs::read(&base).unwrap_or_else(|_| die(format!("{} is missing; it comes with the full download", base.display()))) };
     image::write(image::alone(b), p).unwrap_or_else(|e| die(e))
 }
@@ -97,7 +97,7 @@ fn main() {
         }
         "update" => match zurvan::update::update(flag("--check", false).is_some()) { Ok(m) => println!("{m}"), Err(e) => die(e) },
         "bundle" => { // for making a release: puts the small runtimes for Linux and Windows behind the compiler itself
-            if a.len() != 3 { die("zurvan bundle FILE SMALL-LINUX SMALL-WINDOWS".into()) } let r = |p: &str| std::fs::read(p).unwrap_or_else(|e| die(format!("{p}: {e}"))); let b = image::bundle(r(&a[0]), &r(&a[1]), &r(&a[2])); std::fs::write(&a[0], &b).unwrap_or_else(|e| die(e.to_string())); println!("{} ({:.1} MB)", a[0], b.len() as f64 / 1e6)
+            if a.len() != 5 { die("zurvan bundle FILE SMALL-LINUX SMALL-WINDOWS MICRO-LINUX LITE-LINUX".into()) } let r = |p: &str| std::fs::read(p).unwrap_or_else(|e| die(format!("{p}: {e}"))); let b = image::bundle(r(&a[0]), [&r(&a[1]), &r(&a[2]), &r(&a[3]), &r(&a[4])]); std::fs::write(&a[0], &b).unwrap_or_else(|e| die(e.to_string())); println!("{} ({:.1} MB)", a[0], b.len() as f64 / 1e6)
         }
         "hardware" => { let s = zurvan::hardware::look(); let p = zurvan::hardware::plan(&s); if json { println!("{:#}", zurvan::hardware::json(&s, &p)) } else { println!("{}", zurvan::hardware::show(&s, &p)) } }
         "service" => {

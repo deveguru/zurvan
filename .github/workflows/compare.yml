@@ -17,4 +17,4 @@ jobs:
           echo "$BLOOD_SHA  blood.tgz" | sha256sum -c && mkdir -p ~/blood && tar -xzf blood.tgz -C ~/blood && find ~/blood -maxdepth 3 | head -20
       - run: |
           B=$(find ~/blood -type f -name blood -perm -u+x | head -1); $B build --help | head -40 || true
-          python3 bench/compare.py target/x86_64-unknown-linux-musl/release/zurvan "$B" 9
+          python3 bench/compare.py target/x86_64-unknown-linux-musl/release/zurvan "$B" 9 2> err.txt || { echo "::notice title=TROUBLE::$(tail -c 1500 err.txt | tr '\n' ' ')"; exit 1; }

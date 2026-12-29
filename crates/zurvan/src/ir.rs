@@ -33,6 +33,8 @@ pub enum I {
     Len(V, V), At(V, V, V, Site, u8), AtPut(V, V, V, u8), Push(V, V, u8),
     /// The pieces of `At` and `AtPut`, made by the optimizer: where the elements are, stop when outside, read, write.
     Ptr(V, V), Chk(V, V, Site), Ld(V, V, V, u8), St(V, V, V, u8),
+    /// `Uniq` for the element at a place of a list (value, list, place), which gets the new object when there is one.
+    Own(V, V, V, V, bool),
     /// Bits and arithmetic that wraps around: an ordinary machine instruction each.
     Bits(BO, IK, V, V, V),
     /// Square root, rounding down, rounding up.
@@ -64,6 +66,7 @@ macro_rules! operands { ($me:expr, $u:ident, $d:ident) => { match $me {
     I::Call(d, _, v) | I::Rt(d, _, v, _) | I::New(d, _, _, v) => { for a in v { $u(a) } $d(d) }
     I::CallV(d, f, v) => { $u(f); for a in v { $u(a) } $d(d) }
     I::Put(a, _, b) | I::Push(a, b, _) | I::Chk(a, b, _) => { $u(a); $u(b) }
+    I::Own(d, a, b, c, _) => { $u(a); $u(b); $u(c); $d(d) }
     I::AtPut(a, b, c, _) | I::St(a, b, c, _) => { $u(a); $u(b); $u(c) }
     I::Poll | I::Jmp(_) => {}
     I::Pack(p) => { let Pack { d, from, to, args, .. } = p.at(); $u(from); $u(to); for a in args { $u(a) } $d(d) }

@@ -181,6 +181,7 @@ impl<'a> Gen<'a> {
                 self.p(*x); self.mem(0x28, 2, O_PTR as u32); self.raw_get(l); self.b(&[0xA7]); let w = width(*e); if w > 1 { self.i32(w.trailing_zeros() as i32); self.b(&[0x74]) } self.b(&[0x6A]); self.store(*e, *v, 0); self.p(*x); self.raw_get(l); self.i64(1); self.b(&[0x7C]); self.mem(0x37, 3, O_LEN as u32);
                 self.b(&[0x05]); self.g(*x); self.g(*v); self.call(PUSH); self.b(&[0x0B])
             }
+            I::Own(d, x, p, i, sure) => { self.one(&I::Uniq(*d, *x, *sure)); self.one(&I::St(*p, *i, *d, ek::W8)) }
             I::Pack(p) => { self.g(p.from); self.set(p.d) }
             I::Out(i, v) => { self.global(G_CTX); self.store(ek::W8, *v, OUT + 8 * i) } I::In(d, i) => { self.global(G_CTX); self.mem(0x29, 3, OUT + 8 * i); self.set(*d) }
             I::Poll => {} I::Ret(v) => { self.g(*v); self.b(&[0x0F]) } I::Jmp(_) | I::Br(..) | I::Switch(..) => unreachable!("written by the caller"), I::At(..) | I::AtPut(..) => unreachable!("taken apart by the optimizer"),

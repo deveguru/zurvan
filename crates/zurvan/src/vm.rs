@@ -37,6 +37,7 @@ pub fn call(c: &mut Ctx, f: u32, args: &[u64]) -> u64 {
                 I::Bits(o, k, d, x, y) => g!(d) = bits(*o, *k, g!(x), g!(y)), I::Switch(x, lo, to, no) => { b = *(g!(x) as i64).checked_sub(*lo).and_then(|i| to.get(usize::try_from(i).ok()?)).unwrap_or(no) as usize; continue 'run }
                 I::At(d, x, i, s, _) => { let n = rt::len(g!(x)); let i = g!(i); if i >= n as u64 { c.site = *s; return out_of_range(c, i, n) } g!(d) = rt::at(g!(x), i as usize) }
                 I::Out(i, v) => c.out[*i as usize] = g!(v), I::In(d, i) => g!(d) = c.out[*i as usize],
+                I::Own(d, x, p, i, _) => { let v = c.h.uniq(g!(x)); g!(d) = v; rt::poke(g!(p), g!(i), 0, v) }
                 I::Pack(p) => g!(&p.d) = g!(&p.from),
                 I::Poll => if c.cancelled() { return c.fail("cancelled") }
                 I::Jmp(t) => { b = *t as usize; continue 'run } I::Br(x, y, n) => { b = if g!(x) != 0 { *y } else { *n } as usize; continue 'run } I::Ret(v) => return g!(v),

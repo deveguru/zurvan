@@ -130,16 +130,16 @@ fn meet(a: &Seg, b: &Seg) -> bool { let (mut i, mut j) = (0, 0); if a.len() * 8 
 fn join(a: &Seg, b: &Seg) -> Seg { let mut v: Seg = Vec::with_capacity(a.len() + b.len()); let (mut i, mut j) = (0, 0); while i < a.len() || j < b.len() { let x = if j >= b.len() || i < a.len() && a[i].0 <= b[j].0 { i += 1; a[i - 1] } else { j += 1; b[j - 1] }; match v.last_mut() { Some(l) if l.1 >= x.0 => l.1 = l.1.max(x.1), _ => v.push(x) } } v }
 
 /// Something that stands behind the function.
-enum Late { Trap(u32, u32, L, L, i64, Site), Slow { from: u32, back: u32, live: Vec<(L, u32)>, call: usize, a: Vec<(L, L)>, buf: Vec<L>, extra: Vec<(u8, i64)>, to: Option<L> } }
+enum Late { Trap(u32, u32, L, L, i64, Site), Slow { from: u32, back: u32, live: Vec<(L, u32)>, call: usize, a: Vec<(L, L)>, buf: Vec<L>, extra: Vec<(u8, i64)>, to: Option<L>, put: Option<(V, V)> } }
 /// A function with more than this on the stack looks for room itself, the others live from the spare part.
 const WIDE: i32 = 1 << 10;
-struct Gen<'a> { f: &'a IFn, a: &'a mut Asm, loc: Vec<L>, order: Vec<u32>, start: Vec<u32>, depth: Vec<u32>, seg: Vec<Seg>, up: Vec<u32>, home: HashMap<u32, u32>, slots: Vec<Seg>, late: Vec<Late>, saved: Vec<u8>, buf: u32, frame: i32, leaf: bool, fused: Vec<bool>, blk: Vec<u32>, out: u32, uses: Vec<u32>, keep: HashMap<u32, Vec<(L, u32)>>, to: Vec<u32> }
+struct Gen<'a> { f: &'a IFn, a: &'a mut Asm, loc: Vec<L>, order: Vec<u32>, start: Vec<u32>, depth: Vec<u32>, seg: Vec<Seg>, up: Vec<u32>, home: HashMap<u32, u32>, slots: Vec<Seg>, late: Vec<Late>, saved: Vec<u8>, buf: u32, frame: i32, leaf: bool, fused: Vec<bool>, spot: Vec<bool>, prev: Option<&'a I>, blk: Vec<u32>, out: u32, uses: Vec<u32>, keep: HashMap<u32, Vec<(L, u32)>>, to: Vec<u32> }
 fn real_call(i: &I) -> bool { matches!(i, I::Call(..) | I::CallV(..) | I::Rt(..) | I::Pack(_) | I::Arith(Op::Rem, NK::F, ..)) }
 /// Whether it needs DX for itself.
 fn takes_dx(i: &I) -> bool { matches!(i, I::Arith(Op::Div | Op::Rem, NK::I(_), ..) | I::Arith(Op::Mul, NK::I(IK::U64), ..)) }
 
 impl<'a> Gen<'a> {
-    fn new(f: &'a IFn, a: &'a mut Asm) -> Self { let s = Shape::new(&f.blocks); a.labels.clear(); a.fix.clear(); a.pool.clear(); a.pfix.clear(); a.tables.clear(); Gen { f, a, loc: vec![L::S(0); f.regs as usize], order: line(f, &s), start: vec![], depth: s.depth, seg: vec![], up: (0..f.regs).collect(), home: HashMap::new(), slots: vec![], late: vec![], saved: vec![], buf: 0, frame: 0, leaf: true, fused: vec![], blk: vec![], out: 0, uses: vec![0; f.regs as usize], keep: HashMap::new(), to: vec![0; f.blocks.len()] } }
+    fn new(f: &'a IFn, a: &'a mut Asm) -> Self { let s = Shape::new(&f.blocks); a.labels.clear(); a.fix.clear(); a.pool.clear(); a.pfix.clear(); a.tables.clear(); Gen { f, a, loc: vec![L::S(0); f.regs as usize], order: line(f, &s), start: vec![], depth: s.depth, seg: vec![], up: (0..f.regs).collect(), home: HashMap::new(), slots: vec![], late: vec![], saved: vec![], buf: 0, frame: 0, leaf: true, fused: vec![], spot: vec![], prev: None, blk: vec![], out: 0, uses: vec![0; f.regs as usize], keep: HashMap::new(), to: vec![0; f.blocks.len()] } }
     fn top(&self, mut v: V) -> V { while self.up[v as usize] != v { v = self.up[v as usize] } v }
 
     // ---- who gets which register
@@ -152,15 +152,18 @@ impl<'a> Gen<'a> {
         // positions: an instruction reads at 2k and writes at 2k + 1; the parameters are written at 1
         let mut pos = 1u32; self.start = vec![0; f.blocks.len()]; for b in &self.order { self.start[*b as usize] = pos; pos += f.blocks[*b as usize].len() as u32 }
         let mut seg: Vec<Seg> = vec![vec![]; n]; let (mut wi, mut wf) = (vec![0f64; n], vec![0f64; n]); let mut cross: Vec<(u32, f64)> = vec![]; let mut dx: Seg = vec![]; let mut hint: Vec<Vec<(f64, u32, bool)>> = vec![vec![]; n];
-        let mut plain = vec![0f64; n]; let mut mv: Vec<(f64, V, V)> = vec![];
+        let mut plain = vec![0f64; n]; let mut mv: Vec<(f64, V, V)> = vec![]; let mut near = vec![]; self.spot = vec![false; n];
+        // a number that is read from memory and used right after it is an operand of that instruction
+        for c in &f.blocks { for w in c.windows(2) { if let (I::Get(v, ..) | I::Ld(v, _, _, 0), I::Arith(op, NK::F, _, x, y, _)) = (&w[0], &w[1]) { if *op != Op::Rem && x != y && self.uses[*v as usize] == 1 && defs[*v as usize] == 1 && (y == v || x == v && matches!(op, Op::Add | Op::Mul)) { self.spot[*v as usize] = true } } } }
         for b in self.order.iter().rev() {
             let c = &f.blocks[*b as usize]; let (s, e) = (self.start[*b as usize], self.start[*b as usize] + c.len() as u32); let w = 8f64.powi(self.depth[*b as usize].min(6) as i32); let mut end: HashMap<V, u32> = HashMap::new();
             for t in c.last().unwrap().next() { for (k, x) in live[t as usize].iter().enumerate() { let mut x = *x; while x != 0 { end.insert(k as u32 * 64 + x.trailing_zeros(), 2 * e); x &= x - 1 } } }
             for (k, i) in c.iter().enumerate().rev() {
                 let q = s + k as u32; if real_call(i) { cross.push((q, w)) } if takes_dx(i) { dx.push((2 * q, 2 * q + 2)) }
                 if let Some(d) = i.def() { let e = end.remove(&d).unwrap_or(2 * q + 2); seg[d as usize].push((2 * q + 1, e)); }
-                i.uses(|u| { end.entry(u).or_insert(2 * q + 1); });
+                if let I::Own(_, _, p, x, _) = i { for u in [p, x] { end.entry(*u).or_insert(2 * q + 2); } } i.uses(|u| { end.entry(u).or_insert(2 * q + 1); });
                 let mut fl = |v: V| wf[v as usize] += w; let mut other = |v: V| wi[v as usize] += w;
+                match i { I::Arith(op, _, d, x, y, _) => { near.push((0.5 * w, *d, *x)); if matches!(op, Op::Add | Op::Mul) { near.push((0.4 * w, *d, *y)) } } I::Bits(o, _, d, x, y) => { near.push((0.5 * w, *d, *x)); if !matches!(o, BO::Sub | BO::Shl | BO::Shr) { near.push((0.4 * w, *d, *y)) } } I::Uniq(d, x, _) | I::Own(d, x, ..) => near.push((w, *d, *x)), _ => {} }
                 match i { I::Arith(_, NK::F, d, x, y, _) => { fl(*d); fl(*x); fl(*y) } I::Cmp(_, NK::F, d, x, y) => { fl(*x); fl(*y); other(*d) } I::Neg(NK::F, d, x, _) | I::Float(_, d, x) => { fl(*d); fl(*x) } I::Conv(a, t, d, x, _) => { if *a == NK::F { fl(*x) } else { other(*x) } if *t == NK::F { fl(*d) } else { other(*d) } }
                     I::Mov(d, x) => { plain[*d as usize] += w; plain[*x as usize] += w; mv.push((w, *d, *x)) } I::Get(d, x, _) => { plain[*d as usize] += w; other(*x) } I::Ld(d, p, x, _) => { plain[*d as usize] += w; other(*p); other(*x) } I::St(p, x, v, _) => { other(*p); other(*x); plain[*v as usize] += w } I::Put(x, _, v) => { other(*x); plain[*v as usize] += w } I::Push(x, v, _) => { other(*x); plain[*v as usize] += w }
                     I::Call(_, _, a) => for (k, x) in a.iter().enumerate() { plain[*x as usize] += w; if let Some(r) = PASS.get(k) { hint[*x as usize].push((w, *r as u32, true)) } }, I::Rt(_, _, a, _) | I::New(_, _, _, a) => a.iter().for_each(|x| plain[*x as usize] += w), i => i.look(&mut other, |_| {}) } if let I::Call(d, ..) | I::Rt(d, ..) | I::CallV(d, ..) | I::New(d, ..) = i { plain[*d as usize] += w }
@@ -175,9 +178,10 @@ impl<'a> Gen<'a> {
         for (_, d, s) in &mv { if skip(*s) || skip(*d) { continue } let (a, b) = (self.top(*d), self.top(*s)); if a == b { continue } let (ka, kb) = (wf[a as usize] - wi[a as usize], wf[b as usize] - wi[b as usize]); if ka * kb < 0. || meet(&seg[a as usize], &seg[b as usize]) { continue }
             self.up[a as usize] = b; let (a, b) = (a as usize, b as usize); let j = join(&seg[a], &seg[b]); seg[b] = j; seg[a] = vec![]; wf[b] += wf[a]; wi[b] += wi[a]; plain[b] += plain[a]; let h = std::mem::take(&mut hint[a]); hint[b].extend(h) }
         for (w, d, s) in &mv { if skip(*s) || skip(*d) { continue } let (a, b) = (self.top(*d), self.top(*s)); if a != b { hint[a as usize].push((*w, b, false)); hint[b as usize].push((*w, a, false)) } }
+        for (w, d, s) in near { if skip(s) || skip(d) { continue } let (a, b) = (self.top(d), self.top(s)); if a != b && !meet(&seg[a as usize], &seg[b as usize]) { hint[a as usize].push((w, b, false)); hint[b as usize].push((w, a, false)) } }
         cross.sort_unstable_by_key(|x| x.0); dx.sort_unstable();
         let mut busy: Vec<Seg> = vec![vec![]; 32]; busy[DX as usize] = dx; let mut todo: Vec<(f64, V, f64, f64)> = vec![];
-        for v in 0..f.regs { let i = v as usize; if self.up[i] != v { continue } if let Some(k) = one[i] { self.loc[i] = L::K(k); continue } if self.fused[i] || seg[i].is_empty() { self.loc[i] = L::R(AX); continue }
+        for v in 0..f.regs { let i = v as usize; if self.up[i] != v { continue } if let Some(k) = one[i] { self.loc[i] = L::K(k); continue } if self.fused[i] || self.spot[i] || seg[i].is_empty() { self.loc[i] = L::R(AX); continue }
             let c: f64 = seg[i].iter().map(|s| { let k = cross.partition_point(|c| 2 * c.0 < s.0); cross[k..].iter().take_while(|c| 2 * c.0 + 1 < s.1).map(|c| c.1).sum::<f64>() }).sum(); let w = wi[i] + wf[i] + plain[i]; let len: u32 = seg[i].iter().map(|s| s.1 - s.0).sum(); todo.push((w / (len as f64 + 4.), v, w, c)) }
         todo.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, v, w, c) in todo {
@@ -190,12 +194,12 @@ impl<'a> Gen<'a> {
         }
         for v in 0..f.regs { let t = self.top(v); self.loc[v as usize] = self.loc[t as usize] } self.seg = seg;
         // values that live in a register that calls change have a place on the stack for that time
-        for v in 0..f.regs { let i = v as usize; if self.up[i] == v && !self.home.contains_key(&v) && !self.fused[i] && !self.seg[i].is_empty() && match self.loc[i] { L::R(r) => LOSE.contains(&r), L::X(_) => true, _ => false } { let s = self.slot(&self.seg[i].clone()); self.home.insert(v, s); } }
+        for v in 0..f.regs { let i = v as usize; if self.up[i] == v && !self.home.contains_key(&v) && !self.fused[i] && !self.spot[i] && !self.seg[i].is_empty() && match self.loc[i] { L::R(r) => LOSE.contains(&r), L::X(_) => true, _ => false } { let s = self.slot(&self.seg[i].clone()); self.home.insert(v, s); } }
     }
     fn slot(&mut self, s: &Seg) -> u32 { for (i, b) in self.slots.iter_mut().enumerate().take(200) { if !meet(b, s) { *b = join(b, s); return i as u32 } } self.slots.push(s.clone()); self.slots.len() as u32 - 1 }
     /// For every instruction that calls something: the registers that the call would destroy although they are needed later.
     fn spare(&mut self) {
-        let mut at: Vec<u32> = vec![]; for b in &self.order { for (k, i) in self.f.blocks[*b as usize].iter().enumerate() { if real_call(i) || matches!(i, I::Drop(..) | I::Uniq(..) | I::New(..) | I::Push(..) | I::Poll) { at.push(self.start[*b as usize] + k as u32) } } } at.sort_unstable();
+        let mut at: Vec<u32> = vec![]; for b in &self.order { for (k, i) in self.f.blocks[*b as usize].iter().enumerate() { if real_call(i) || matches!(i, I::Drop(..) | I::Uniq(..) | I::Own(..) | I::New(..) | I::Push(..) | I::Poll) { at.push(self.start[*b as usize] + k as u32) } } } at.sort_unstable();
         let mut hs: Vec<_> = self.home.iter().map(|x| (*x.0, *x.1)).collect(); hs.sort_unstable();
         for (v, s) in hs { let l = self.loc[v as usize]; if matches!(l, L::S(_)) { continue } for (a, e) in &self.seg[v as usize] { let i = at.partition_point(|k| 2 * k < *a); for k in at[i..].iter().take_while(|k| 2 * **k + 1 < *e) { self.keep.entry(*k).or_default().push((l, s)) } } }
     }
@@ -250,15 +254,15 @@ impl<'a> Gen<'a> {
         let first = self.to[0]; let order: Vec<u32> = self.order.iter().copied().filter(|b| self.to[*b as usize] == *b).collect(); if order.first() != Some(&first) { let l = self.blk[first as usize]; self.a.jmp(l) }
         for (n, b) in order.iter().enumerate() {
             let c = &f.blocks[*b as usize]; self.a.here(self.blk[*b as usize]); let s = self.start[*b as usize]; let after = order.get(n + 1).copied().unwrap_or(NONE);
-            for (k, i) in c.iter().enumerate() { let next = c.get(k + 1); self.one(i, next, s + k as u32, after) }
+            for (k, i) in c.iter().enumerate() { let next = c.get(k + 1); self.prev = if k > 0 { c.get(k - 1) } else { None }; self.one(i, next, s + k as u32, after) }
         }
         // ---- what rarely happens
         let trap = self.a.label(); let mut traps = false;
         for l in std::mem::take(&mut self.late) { match l {
             Late::Trap(l, why, x, y, k, s) => { traps = true; self.a.here(l); if why == T_RANGE || why == T_CONV { self.puts(vec![(L::R(DX), x), (L::R(CX), y)].into_iter().filter(|m| m.0 != m.1).collect()) } self.a.imm(SI, why as i64); self.a.imm(8, k); if s != 0 { self.a.imm(9, s as i64) } self.a.jmp(trap) }
-            Late::Slow { from, back, live, call, a, buf, extra, to } => {
+            Late::Slow { from, back, live, call, a, buf, extra, to, put } => {
                 self.a.here(from); self.save(&live); for (i, x) in buf.iter().enumerate() { let m = M::B(SP, 8 * i as i32); match x { L::R(r) => self.a.store(*r, m), x => { self.put(L::R(AX), *x); self.a.store(AX, m) } } }
-                self.puts(a); for (r, k) in extra { self.a.imm(r, k) } if call == H_NEW { self.a.mov(CX, SP) } self.a.mov(DI, CTX); self.a.help(call); if call == H_POKE { self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); let o = self.out; self.a.jc(NE, o) } self.back(&live); if let Some(t) = to { self.put(t, L::R(AX)) } self.a.jmp(back)
+                self.puts(a); for (r, k) in extra { self.a.imm(r, k) } if call == H_NEW { self.a.mov(CX, SP) } self.a.mov(DI, CTX); self.a.help(call); if call == H_POKE { self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); let o = self.out; self.a.jc(NE, o) } self.back(&live); if let Some(t) = to { self.put(t, L::R(AX)) } if let Some((p, i)) = put { let L::R(t) = to.unwrap() else { self.put(L::X(X15), to.unwrap()); let m = self.place(p, i, ek::W8); self.a.sse(0xF2, 0x11, X15, m); self.a.jmp(back); continue }; let m = self.place(p, i, ek::W8); self.a.store(t, m) } self.a.jmp(back)
             }
         } }
         if traps { self.a.here(trap); self.a.mov(DI, CTX); self.a.help(H_TRAP) }
@@ -349,11 +353,12 @@ impl<'a> Gen<'a> {
             l => if w == 8 { self.put(L::X(X15), l); self.a.sse(0xF2, 0x11, X15, m) } else { self.a.q(0x8D, AX, m); self.put(L::R(CX), l); one(self, CX, M::B(AX, 0)) },
         }
     }
-    fn slow(&mut self, k: u32, call: usize, a: Vec<(L, L)>) -> (u32, u32) { let (from, back) = (self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); self.late.push(Late::Slow { from, back, live, call, a, buf: vec![], extra: vec![], to: None }); (from, back) }
+    fn slow(&mut self, k: u32, call: usize, a: Vec<(L, L)>) -> (u32, u32) { let (from, back) = (self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); self.late.push(Late::Slow { from, back, live, call, a, buf: vec![], extra: vec![], to: None, put: None }); (from, back) }
     fn pass(&mut self, a: &[V]) -> Vec<(L, L)> { for (i, v) in a.iter().enumerate().skip(PASS.len()) { let r = self.g(*v, AX); self.a.store(r, M::B(CTX, C_MORE + 8 * (i - PASS.len()) as i32)) } a.iter().zip(PASS).map(|(v, r)| (L::R(r), self.at(*v))).collect() }
 
     // ---- one instruction
     fn one(&mut self, i: &I, next: Option<&I>, k: u32, after: u32) {
+        if let I::Get(d, ..) | I::Ld(d, ..) = i { if self.spot[*d as usize] { return } }
         match i {
             I::Const(d, v) => { let l = self.at(*d); if !matches!(l, L::K(_)) { self.put(l, L::K(*v)) } } I::Mov(d, s) => { let (d, s) = (self.at(*d), self.at(*s)); self.put(d, s) }
             I::Str(d, x) => { let r = self.d(*d); self.a.load(r, M::B(CTX, C_STRS)); self.a.load(r, M::B(r, 8 * *x as i32)); self.fin(*d, r) }
@@ -362,7 +367,8 @@ impl<'a> Gen<'a> {
             I::Arith(op, NK::F, d, x, y, _) => {
                 if *op == Op::Rem { let live = self.keep.get(&k).cloned().unwrap_or_default(); self.save(&live); let (lx, ly) = (self.at(*x), self.at(*y)); self.puts(vec![(L::R(SI), lx), (L::R(DX), ly)]); self.a.mov(DI, CTX); self.a.help(H_REM); self.back(&live); return self.fin(*d, AX) }
                 let r = self.dx(*d); let (mut x, mut y) = (*x, *y); if matches!(op, Op::Add | Op::Mul) && self.at(y) == L::X(r) && self.at(x) != L::X(r) { std::mem::swap(&mut x, &mut y) }
-                let m = if self.at(y) == L::X(r) && self.at(x) != L::X(r) { self.a.fmov(X14, r); M::R(X14) } else { self.mx(y, X14) }; let l = self.at(x); self.put(L::X(r), l); self.a.sse(0xF2, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, r, m); self.finx(*d, r)
+                if self.spot[x as usize] { std::mem::swap(&mut x, &mut y) }
+                let m = if self.spot[y as usize] { match self.prev { Some(I::Get(_, b, i)) => { let b = self.g(*b, AX); M::B(b, (O_FIELDS + 8 * *i as usize) as i32) } Some(I::Ld(_, p, i, _)) => self.place(*p, *i, ek::W8), _ => unreachable!() } } else if self.at(y) == L::X(r) && self.at(x) != L::X(r) { self.a.fmov(X14, r); M::R(X14) } else { self.mx(y, X14) }; let l = self.at(x); self.put(L::X(r), l); self.a.sse(0xF2, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, r, m); self.finx(*d, r)
             }
             I::Arith(op, NK::I(nk), d, x, y, s) => self.arith(*op, *nk, *d, *x, *y, *s),
             I::Cmp(op, nk, d, x, y) => { let c = self.cmp(*op, *nk, *x, *y); if self.fused[*d as usize] { if let Some(I::Br(_, y, n)) = next { self.go(c, *y, *n, after) } } else { self.set(*d, c) } }
@@ -399,7 +405,7 @@ impl<'a> Gen<'a> {
                 self.a.imm(SI, *f as i64); self.a.mov(DX, SP); self.a.imm(CX, a.len() as i64); self.a.imm(8, *s as i64); self.a.mov(DI, CTX); self.a.help(H_RT); self.a.alu_i(7, true, M::B(CTX, C_TRAP), 0); let o = self.out; self.a.jc(NE, o); self.back(&live); self.fin(*d, AX)
             }
             I::New(d, t, mk, a) => {
-                let (from, end) = (self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); let ld = self.at(*d); let ls: Vec<L> = a.iter().map(|v| self.at(*v)).collect(); self.late.push(Late::Slow { from, back: end, live, call: H_NEW, a: vec![], buf: ls, extra: vec![(SI, *t as i64), (DX, *mk as i64), (8, a.len() as i64)], to: Some(ld) });
+                let (from, end) = (self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); let ld = self.at(*d); let ls: Vec<L> = a.iter().map(|v| self.at(*v)).collect(); self.late.push(Late::Slow { from, back: end, live, call: H_NEW, a: vec![], buf: ls, extra: vec![(SI, *t as i64), (DX, *mk as i64), (8, a.len() as i64)], to: Some(ld), put: None });
                 if a.len() > 14 || without("alloc") { self.a.jmp(from); return self.a.here(end) }
                 // take the next free block of this size; only an empty page needs a call
                 self.a.load(AX, M::B(CTX, C_NOW + 8 * class(rec_size(a.len())) as i32)); self.a.load(CX, M::B(AX, P_FREE)); self.a.test(CX); self.a.jc(E, from); self.a.sse(0xF2, 0x10, X15, M::B(CX, 0)); self.a.sse(0xF2, 0x11, X15, M::B(AX, P_FREE)); self.a.op(0, false, &[0xFF], 0, M::B(AX, P_USED), false);
@@ -410,7 +416,11 @@ impl<'a> Gen<'a> {
             I::Get(d, x, i) => { let b = self.g(*x, AX); self.read(*d, M::B(b, (O_FIELDS + 8 * *i as usize) as i32), ek::W8) } I::Put(x, i, v) => { let b = self.g(*x, AX); self.write(*v, M::B(b, (O_FIELDS + 8 * *i as usize) as i32), ek::W8) }
             I::Tag(d, x) => { let v = self.g(*x, CX); let (odd, end) = (self.a.label(), self.a.label()); self.a.op(0, false, &[0xF6], 0, M::R(v), true); self.a.b.push(1); self.a.jc(NE, odd); self.a.op(0, false, &[0x8B], AX, M::B(v, O_TAG as i32), false); self.a.jmp(end); self.a.here(odd); self.a.mov(AX, v); self.shift(5, true, AX, 1); self.a.here(end); self.fin(*d, AX) }
             I::Uniq(d, x, sure) => {
-                let v = self.g(*x, AX); let (from, back, same) = (self.a.label(), self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); let ld = self.at(*d); self.late.push(Late::Slow { from, back, live, call: H_UNIQ, a: vec![(L::R(SI), L::R(v))], buf: vec![], extra: vec![], to: Some(ld) });
+                let v = self.g(*x, AX); let (from, back, same) = (self.a.label(), self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); let ld = self.at(*d); self.late.push(Late::Slow { from, back, live, call: H_UNIQ, a: vec![(L::R(SI), L::R(v))], buf: vec![], extra: vec![], to: Some(ld), put: None });
+                if without("uniq") { self.a.jmp(from) } else { self.object(v, *sure, same); self.a.alu_i(7, false, M::B(v, 0), 1); self.a.jc(NE, from); self.a.here(same); self.put(ld, L::R(v)) } self.a.here(back)
+            }
+            I::Own(d, x, p, i, sure) => {
+                let v = self.g(*x, AX); let (from, back, same) = (self.a.label(), self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); let ld = self.at(*d); self.late.push(Late::Slow { from, back, live, call: H_UNIQ, a: vec![(L::R(SI), L::R(v))], buf: vec![], extra: vec![], to: Some(ld), put: Some((*p, *i)) });
                 if without("uniq") { self.a.jmp(from) } else { self.object(v, *sure, same); self.a.alu_i(7, false, M::B(v, 0), 1); self.a.jc(NE, from); self.a.here(same); self.put(ld, L::R(v)) } self.a.here(back)
             }
             I::Len(d, x) => { let b = self.g(*x, AX); self.read(*d, M::B(b, O_LEN as i32), ek::W8) } I::Ptr(d, x) => { let b = self.g(*x, AX); self.read(*d, M::B(b, O_PTR as i32), ek::W8) }
@@ -443,7 +453,7 @@ impl<'a> Gen<'a> {
             }
             I::Pack(p) => self.pack(p, k),
             I::Out(i, v) => self.write(*v, M::B(CTX, C_OUT + 8 * *i as i32), ek::W8), I::In(d, i) => self.read(*d, M::B(CTX, C_OUT + 8 * *i as i32), ek::W8),
-            I::Poll => { let (from, back) = (self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); self.late.push(Late::Slow { from, back, live, call: H_POKE, a: vec![], buf: vec![], extra: vec![(SI, 0)], to: None }); self.a.op(0, false, &[0x80], 7, M::B(CTX, C_POKE), false); self.a.b.push(0); self.a.jc(NE, from); self.a.here(back) }
+            I::Poll => { let (from, back) = (self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); self.late.push(Late::Slow { from, back, live, call: H_POKE, a: vec![], buf: vec![], extra: vec![(SI, 0)], to: None, put: None }); self.a.op(0, false, &[0x80], 7, M::B(CTX, C_POKE), false); self.a.b.push(0); self.a.jc(NE, from); self.a.here(back) }
             I::Jmp(t) => { let t = self.to[*t as usize]; if t != after { let l = self.blk[t as usize]; self.a.jmp(l) } }
             I::Br(x, y, n) => { if self.fused[*x as usize] { return } match self.at(*x) { L::R(r) => self.a.test(r), l => { self.put(L::R(AX), l); self.a.test(AX) } } self.go(C::One(NE), *y, *n, after) }
             I::Ret(v) => { let l = self.at(*v); self.put(L::R(AX), l); self.a.alu_i(0, true, M::R(SP), self.frame); for r in self.saved.clone().into_iter().rev() { pop(self.a, r) } self.a.b.push(0xC3) }

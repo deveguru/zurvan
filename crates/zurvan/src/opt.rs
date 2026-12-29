@@ -100,7 +100,7 @@ fn function(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], w: &
         if !without("thread") { turn(f); for _ in 0..3 { if !thread(f) { break } put = true } }
         if without("values") { break }
         // when nothing is left to put in place, one last time with the loops in their final form
-        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if !without("short") { short(f) } break }
+        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if !without("short") { short(f) } if !without("uniq") { own(f) } break }
     }
 }
 /// Built-in things that are better as several small steps.
@@ -172,6 +172,13 @@ fn short(f: &mut IFn) {
                 _ => b.push(I::Br(c, y, z)) } any = true } }
         if !any { break } tidy(&mut f.blocks)
     }
+}
+/// An element that is made unshared and put back: most of the time it is the same object, so nothing has to be written.
+fn own(f: &mut IFn) {
+    for c in &mut f.blocks { let mut k = 0; while k + 1 < c.len() {
+        if let (I::Uniq(d, x, s), I::St(p, i, v, 0)) = (&c[k], &c[k + 1]) { if d == v && d != p && d != i {
+            let same = c[..k].iter().rev().take_while(|j| !matches!(j, I::St(..) | I::Own(..) | I::Rt(..) | I::Call(..) | I::CallV(..) | I::Push(..) | I::Poll | I::Pack(_)) && j.def() != Some(*p) && j.def() != Some(*i)).find(|j| j.def() == Some(*x)).is_some_and(|j| matches!(j, I::Ld(_, q, n, 0) if q == p && n == i));
+            if same { let o = I::Own(*d, *x, *p, *i, *s); c[k] = o; c.remove(k + 1); } } } k += 1 } }
 }
 /// A block that decides something which one of the ways to it already knows is copied for that way, without the decision.
 fn thread(f: &mut IFn) -> bool {

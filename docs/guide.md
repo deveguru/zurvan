@@ -99,7 +99,7 @@ Values from the path and the query are parameters by name; JSON goes into `body`
 
 The database is SQLite (a file) or MySQL (`mysql://user:password@host/name`), from `ZURVAN_DB`. `Sql.transaction(|| { ... })` keeps all or nothing.
 
-A whole site: `zurvan new shop --with shop,blog --lang en` (pieces: users, blog, shop, form, docs, assistant; `zurvan with NAME` adds one). On a Linux server `zurvan service add shop` keeps it running, and `zurvan panel` installs a control panel.
+A whole site: `zurvan new shop --with shop,blog --lang en` (pieces: users, blog, shop, form, docs, assistant; `zurvan with NAME` adds one). On a Linux server `zurvan service add shop` keeps it running, `zurvan service online shop example.com --agree` gives it its domain with https, and `zurvan panel` installs a control panel.
 
 A test with a database: `let m = TestDb.new()` and then `provide Db { run: |s, a| m.run(s, a), change: |s, a| m.change(s, a), kind: || "sqlite" } { ... }`.
 

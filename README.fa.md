@@ -133,7 +133,7 @@ zurvan update
 
 **هنوز نیست:** PostgreSQL، کد ماشین برای ARM (آنجا موتور مرجعِ کندتر کار می‌کند)، سرور ویرایشگر، گوشی و مک. [نقشهٔ راه](docs/ROADMAP.md) می‌گوید چه چیزی کی می‌آید. هدف پشت این کار **Zurvan OS** است: اول برای سرور و بعد برای همه، بر پایهٔ همین زبان. تصویر اولیه [همین حالا بوت می‌شود](os).
 
-یک سایت کامل: `zurvan new shop --with shop,blog,assistant --lang fa`. روی سرور لینوکس: `zurvan service add shop`. هر دو روی `main` هستند و با نسخهٔ بعد می‌آیند.
+یک سایت کامل: `zurvan new shop --with shop,blog,assistant --lang fa`. روی سرور لینوکس: `zurvan service add shop` و برای دامنه با https: `zurvan service online shop example.com --agree`. هر دو روی `main` هستند و با نسخهٔ بعد می‌آیند.
 
 **کاملاً بازمتن** با مجوز [MIT یا Apache 2.0](LICENSE.md)، هر کدام را که خواستید. [CONTRIBUTING.md](CONTRIBUTING.md) می‌گوید از کجا شروع کنید و کامپایلر چطور ساخته می‌شود. مشکل امنیتی را [از این راه](SECURITY.md) بگویید.
 

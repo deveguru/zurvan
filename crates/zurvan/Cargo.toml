@@ -15,7 +15,7 @@ patterns = ["dep:regex"]
 # only for `crates/micro`, which shares a file with this one
 lite = []
 # the compiler with its tools, the network, databases and ciphers; without it, only what a small finished program needs
-full = ["dep:tokio", "dep:axum", "dep:futures-util", "dep:rustls", "dep:tokio-rustls", "dep:rustls-platform-verifier", "dep:reqwest", "dep:rusqlite", "dep:mysql", "dep:argon2", "dep:ring"]
+full = ["dep:tokio", "dep:axum", "dep:futures-util", "dep:rustls", "dep:tokio-rustls", "dep:rustls-platform-verifier", "dep:reqwest", "dep:rusqlite", "dep:mysql", "dep:argon2", "dep:ring", "dep:hyper", "dep:hyper-util", "dep:http-body-util"]
 
 [dependencies]
 zurvan-core = { path = "../core" }
@@ -41,6 +41,9 @@ mysql = { version = "28", default-features = false, features = ["minimal-rust"],
 mimalloc = { version = "0.1", default-features = false }
 argon2 = { version = "0.6", optional = true }
 getrandom = "0.4"
+hyper = { version = "1", features = ["client", "server", "http1"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+http-body-util = { version = "0.1", optional = true }
 ring = { version = "0.17", optional = true }
 
 [target.'cfg(unix)'.dependencies]

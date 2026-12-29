@@ -15,6 +15,7 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
       --target web             a page: -o is the folder
   zurvan service add PATH [--port N]   keep a site running on a Linux server; also list, log, stop, start,
                                restart, backup, restore, remove, and address NAME DOMAIN (a file for nginx)
+  zurvan service online NAME DOMAIN --agree   its domain with https; the certificate comes and is renewed by itself
   zurvan panel [--lang fa]     a control panel for this server; `zurvan panel remove` takes it away
   zurvan hardware              what this computer can do, and what Zurvan makes of it
   zurvan deploy [PATH] --to NAME   put it on a cPanel host (~/.zurvan/hosts.json)
@@ -99,14 +100,18 @@ fn main() {
         "bundle" => { // for making a release: puts the small runtimes for Linux and Windows behind the compiler itself
             if a.len() != 5 { die("zurvan bundle FILE SMALL-LINUX SMALL-WINDOWS MICRO-LINUX LITE-LINUX".into()) } let r = |p: &str| std::fs::read(p).unwrap_or_else(|e| die(format!("{p}: {e}"))); let b = image::bundle(r(&a[0]), [&r(&a[1]), &r(&a[2]), &r(&a[3]), &r(&a[4])]); std::fs::write(&a[0], &b).unwrap_or_else(|e| die(e.to_string())); println!("{} ({:.1} MB)", a[0], b.len() as f64 / 1e6)
         }
+        "gate" => { // what the service of `zurvan service online` runs
+            let mut p = |n: &str, d: u16| flag(n, true).map_or(d, |v| v.parse().unwrap_or_else(|_| die(format!("{n} needs a number")))); let (low, high) = (p("--http", 80), p("--https", 443)); if a.len() != 2 { die("zurvan gate LIST FOLDER".into()) } if let Err(e) = zurvan::gate::main(PathBuf::from(&a[0]), PathBuf::from(&a[1]), low, high) { die(e) }
+        }
         "hardware" => { let s = zurvan::hardware::look(); let p = zurvan::hardware::plan(&s); if json { println!("{:#}", zurvan::hardware::json(&s, &p)) } else { println!("{}", zurvan::hardware::show(&s, &p)) } }
         "service" => {
-            use zurvan::service as v; let port = flag("--port", true).map(|p| p.parse::<u16>().unwrap_or_else(|_| die("--port needs a number".into()))); let named = flag("--name", true); let what: String = if a.is_empty() { "list".into() } else { a.remove(0) }; if !cfg!(target_os = "linux") { die("services are for Linux servers; here use `zurvan run`".into()) }
+            use zurvan::service as v; let port = flag("--port", true).map(|p| p.parse::<u16>().unwrap_or_else(|_| die("--port needs a number".into()))); let named = flag("--name", true); let mail = flag("--mail", true).unwrap_or_default(); let agree = flag("--agree", false).is_some(); let authority = flag("--authority", true); let what: String = if a.is_empty() { "list".into() } else { a.remove(0) }; if !cfg!(target_os = "linux") { die("services are for Linux servers; here use `zurvan run`".into()) }
             let one = || a.first().cloned().unwrap_or_else(|| die(format!("which one? `zurvan service {what} NAME`")));
             let r = match what.as_str() {
                 "helper" => v::helper().map(|_| String::new()), "list" => Ok(v::list()), "add" => { let at = one(); let n = named.unwrap_or_else(|| Path::new(&at).canonicalize().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_default()); let p = load(&at); if p.main.is_none() { die("there is no `fn main()`".into()) } v::add(&n, &pack(p, "linux"), port) }
                 "start" | "stop" | "restart" => v::turn(&one(), &what), "log" => v::log(&one(), 100), "remove" => v::remove(&one()), "backup" => v::backup(&one()), "restore" => v::restore(&one(), a.get(1).map(|s| s.as_str())), "address" => v::address(&one(), a.get(1).map_or("", |s| s)),
-                x => Err(format!("unknown: {x}; there are list, add, start, stop, restart, log, backup, restore, address, remove")),
+                "online" => { let n = one(); v::online(&n, &a[1..], &mail, agree, authority) } "offline" => v::offline(&one()),
+                x => Err(format!("unknown: {x}; there are list, add, online, offline, start, stop, restart, log, backup, restore, address, remove")),
             }; match r { Ok(m) => println!("{m}"), Err(e) => die(e) }
         }
         "panel" => { let port = flag("--port", true).and_then(|p| p.parse().ok()); let lang = flag("--lang", true).unwrap_or("en".into()); let r = if a.first().is_some_and(|x| x == "remove") { zurvan::service::panel_off() } else if !cfg!(target_os = "linux") { Err("the control panel is for Linux servers".into()) } else { let p = zurvan::front::compile(zurvan::start::panel(&lang)).unwrap_or_else(|(f, e)| die(f.show(&e[0]))); zurvan::service::panel(&pack(p, "linux"), port) }; match r { Ok(m) => println!("{m}"), Err(e) => die(e) } }

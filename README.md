@@ -141,7 +141,7 @@ For a coding agent: *“Read https://raw.githubusercontent.com/deveguru/zurvan/m
 
 **Not there yet:** PostgreSQL, machine code for ARM (there the slower reference engine runs), an editor server, phones and Mac. [The roadmap](docs/ROADMAP.md) says what comes when. The goal behind it is **Zurvan OS**, for servers first and then for everyone, with this language as its base; a first image [already boots](os).
 
-A whole site: `zurvan new shop --with shop,blog,assistant`. On a Linux server: `zurvan service add shop`. Both are on `main` and come with the next version.
+A whole site: `zurvan new shop --with shop,blog,assistant`. On a Linux server: `zurvan service add shop`, then `zurvan service online shop example.com --agree` for its domain with https. Both are on `main` and come with the next version.
 
 **Open source** under [MIT or Apache 2.0](LICENSE.md), as you like. [CONTRIBUTING.md](CONTRIBUTING.md) shows where to begin, how the compiler is built and what a change needs. Security problems go [this way](SECURITY.md).
 

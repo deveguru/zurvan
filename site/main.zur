@@ -1,6 +1,6 @@
 // zurvan.guru, in English and Persian. zurvan deploy site --to zurvan
 // data.zur is made by tools/scripts/site_data.py; parts.zur holds what every page uses.
-const LINUX: str = "curl -L -o zurvan https://github.com/deveguru/zurvan/releases/latest/download/zurvan-linux-x64 && chmod +x zurvan && ./zurvan version"
+const LINUX: str = "curl -fsSL https://zurvan.guru/install.sh | sh"
 const WINDOWS: str = "curl.exe -L -o zurvan.exe https://github.com/deveguru/zurvan/releases/latest/download/zurvan-windows-x64.exe; .\\zurvan.exe version"
 const FOR_AGENT: str = "Read https://raw.githubusercontent.com/deveguru/zurvan/main/docs/guide.md and write a small notes service in Zurvan, with tests."
 fn install(l: str, id: str) -> El { tabs(id, ["Linux", "Windows", say(l, "Coding agent", "ایجنت برنامه‌نویس")], [command(l, LINUX), command(l, WINDOWS), command(l, FOR_AGENT)]) }
@@ -173,6 +173,7 @@ fn show(l: str, name: str) -> Response {
 }
 route GET "/" () -> Response { ready(home("en")) }
 route GET "/fa" () -> Response { ready(home("fa")) }
+route GET "/install.sh" (req: Request) -> Response needs { Fs } { var r = Site.file(req, "site/static", "install.sh"); r.headers["content-type"] = "text/plain; charset=utf-8"; r }
 route GET "/robots.txt" () -> str { Seo.robots([], "https://zurvan.guru/sitemap.xml") }
 route GET "/sitemap.xml" () -> Response {
     var all = ["https://zurvan.guru/", "https://zurvan.guru/fa"]

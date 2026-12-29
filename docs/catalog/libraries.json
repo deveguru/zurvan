@@ -827,8 +827,8 @@
 "group": "data",
 "name": "Tensor",
 "known": "",
-"use": "A tensor as the weights of models keep it:",
-"use_fa": "",
+"use": "Tensors and training",
+"use_fa": "تنسور و آموزش",
 "state": "ready",
 "size": 1,
 "file": "encode"
@@ -1899,6 +1899,39 @@
 "state": "ready",
 "size": 8,
 "file": "sys"
+},
+{
+"kind": "own",
+"group": "ai",
+"name": "Grad",
+"known": "",
+"use": "Tensors and training",
+"use_fa": "تنسور و آموزش",
+"state": "ready",
+"size": 28,
+"file": "tensor"
+},
+{
+"kind": "own",
+"group": "ai",
+"name": "Grads",
+"known": "",
+"use": "The slope of one answer for every value of a `Grad`.",
+"use_fa": "",
+"state": "part",
+"size": 1,
+"file": "tensor"
+},
+{
+"kind": "own",
+"group": "ai",
+"name": "Adam",
+"known": "",
+"use": "Tensors and training",
+"use_fa": "تنسور و آموزش",
+"state": "ready",
+"size": 2,
+"file": "tensor"
 },
 {
 "kind": "own",
@@ -7552,11 +7585,11 @@
 {
 "kind": "known",
 "group": "ai",
-"name": "Net",
+"name": "Tensor, Grad, Adam, Net",
 "known": "pytorch",
 "use": "Tensors and training",
 "use_fa": "تنسور و آموزش",
-"state": "part",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -7564,7 +7597,7 @@
 {
 "kind": "known",
 "group": "ai",
-"name": "Net",
+"name": "Tensor, Grad, Net",
 "known": "tensorflow / keras",
 "use": "Tensors and layers",
 "use_fa": "تنسور و لایه",
@@ -7576,11 +7609,11 @@
 {
 "kind": "known",
 "group": "ai",
-"name": "",
+"name": "Grad, Tensor",
 "known": "jax",
 "use": "Arrays that differentiate themselves",
 "use_fa": "آرایه با مشتق خودکار",
-"state": "plan",
+"state": "part",
 "note": "",
 "size": 0,
 "file": ""

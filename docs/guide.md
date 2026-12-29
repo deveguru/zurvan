@@ -250,6 +250,28 @@ fn main() {
 
 `Rng` repeats: the same start gives the same numbers on every computer.
 
+Tensors of any shape broadcast as in numpy; `Grad` remembers the steps and gives every slope, as PyTorch does (`tests/autodiff.py` compares them in 64 bits):
+
+```zur
+fn main() {
+    let x = Tensor.grid([[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
+    var ws = [Tensor.random([2, 8], 1, 1.0), Tensor.zeros([8]), Tensor.random([8, 2], 2, 1.0), Tensor.zeros([2])]
+    var opt = Adam.of(0.05)
+    for step in 0..300 {
+        var g = Grad.new()
+        var p: List<Node> = []
+        for w in ws { p.push(g.leaf(w)) }
+        let h = g.relu(g.add(g.matmul(g.leaf(x), p[0]), p[1]))
+        let loss = g.cross_entropy(g.add(g.matmul(h, p[2]), p[3]), [0, 1, 1, 0])
+        let s = g.back(loss)
+        ws = opt.step(ws, p.map(|n| s.of(n)))
+    }
+    print(ws[0].shape)
+}
+```
+
+Name a step with `let` before `g.back` takes it. Matrices are multiplied on every core; the weights go to `Safetensors.write`.
+
 ## Libraries
 
 No installation: `Csv Html Markdown Template Text Regex Table Stats Matrix Vector Decimal Math Geo Date DateTime Jalali Cron Set Queue Heap Graph Cache Jwt Session Limit Password Hash Bytes Check Feed Sitemap Page Uuid Url Args Settings Log Retry Version Media Wav Persian OpenAi Anthropic Rag Flow Rng Complex Fft Solve Curve Poly Dist Hypothesis Ml Judge Scale Linear Logistic Knn KMeans Tree Forest Boost Net Bayes Pca Data Yaml Toml Ini Xml Zone Zip Xlsx Qr El Css Form Site Csrf Upload Seo Lang Pwa Migrate Jobs Mail Vec2 Vec3 Turn World Grid Noise Ease Mesh App Browser Stage Three`. See [libraries.md](libraries.md) and the sources in `crates/zurvan/src/lib/`.

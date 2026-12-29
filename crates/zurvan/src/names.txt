@@ -153,6 +153,12 @@ Bytes.gunzip
 Bytes.deflate
 Bytes.inflate
 Zone.tzdata
+Tensor.matmul_
+Tensor.zip_
+Tensor.each_
+Tensor.fold_
+Tensor.down_
+Tensor.permute_
 Hash.crc32
 Secret.close
 Secret.open

@@ -148,9 +148,9 @@ data-ai	rapidfuzz	Fast likeness of texts	شباهت سریع متن	`Text.ratio`
 data-ai	unidecode	Letters of any script in Latin	آوانویسی لاتین	`Text.latin`	ready
 data-ai	emoji	Finding and naming emoji	ایموجی	`Emoji`	ready
 data-ai	textstat	How easy a text is to read	سنجش خوانایی	`Readability`	ready
-ai	pytorch	Tensors and training	تنسور و آموزش	`Net`	part
-ai	tensorflow / keras	Tensors and layers	تنسور و لایه	`Net`	part
-ai	jax	Arrays that differentiate themselves	آرایه با مشتق خودکار		plan
+ai	pytorch	Tensors and training	تنسور و آموزش	`Tensor`, `Grad`, `Adam`, `Net`	ready
+ai	tensorflow / keras	Tensors and layers	تنسور و لایه	`Tensor`, `Grad`, `Net`	part
+ai	jax	Arrays that differentiate themselves	آرایه با مشتق خودکار	`Grad`, `Tensor`	part
 ai	onnxruntime	Running exported models	اجرای مدل ONNX		plan
 ai	llama.cpp / ggml	Language models on the CPU	مدل زبانی روی پردازنده	`Llama`	ready
 ai	vllm	Serving language models	سرو مدل زبانی	`Ai` (از راه لمورا)	part

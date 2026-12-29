@@ -1,0 +1,358 @@
+// Tensor (numbers), Grad, Node, Grads, Adam
+// Tensors to compute with: any shape, broadcasting as numpy and PyTorch do it, matrices multiplied on every core. The heavy loops
+// are in crates/zurvan/src/tensor.rs. `Grad` keeps the steps of a computation and gives the slope of the answer for every value in
+// it, so models are trained here as in PyTorch or JAX, and their weights are written with `Safetensors.write`.
+extern fn Tensor.matmul_(a: List<f64>, b: List<f64>, batch: i64, n: i64, k: i64, m: i64, sa: i64, sb: i64) -> List<f64>
+extern fn Tensor.zip_(op: i64, a: List<f64>, sa: List<i64>, b: List<f64>, sb: List<i64>, out: List<i64>) -> List<f64>
+extern fn Tensor.each_(op: i64, a: List<f64>, x: f64) -> List<f64>
+extern fn Tensor.fold_(op: i64, a: List<f64>, shape: List<i64>, axis: i64) -> List<f64>
+extern fn Tensor.down_(a: List<f64>, from: List<i64>, to: List<i64>) -> List<f64>
+extern fn Tensor.permute_(a: List<f64>, shape: List<i64>, order: List<i64>) -> List<f64>
+
+fn Tensor.count_(shape: List<i64>) -> i64 { shape.fold(1, |a, x| a * x) }
+fn Tensor.made_(shape: List<i64>, values: List<f64>) -> Tensor { Tensor { kind: "F32", shape, values } }
+/// Zeros, ones or one number everywhere. New tensors are of the kind F32, which `Safetensors.write` keeps in four bytes;
+/// the computing is always done with 64 bits.
+fn Tensor.zeros(shape: List<i64>) -> Tensor { Tensor.made_(shape, List.filled(Tensor.count_(shape), 0.0)) }
+fn Tensor.ones(shape: List<i64>) -> Tensor { Tensor.made_(shape, List.filled(Tensor.count_(shape), 1.0)) }
+fn Tensor.full(shape: List<i64>, x: f64) -> Tensor { Tensor.made_(shape, List.filled(Tensor.count_(shape), x)) }
+fn Tensor.scalar(x: f64) -> Tensor { Tensor.made_([], [x]) }
+fn Tensor.row(values: List<f64>) -> Tensor { Tensor.made_([values.len()], values) }
+/// A matrix from its rows.
+fn Tensor.grid(rows: List<List<f64>>) -> Tensor {
+    let w = (rows.first() ?? []).len()
+    var v: List<f64> = []
+    for r in rows { if r.len() != w { panic("Tensor.grid: the rows are not of one length") }; v.append(r) }
+    Tensor.made_([rows.len(), w], v)
+}
+fn Tensor.range(n: i64) -> Tensor { var v: List<f64> = []; for i in 0..n { v.push(f64(i)) }; Tensor.row(v) }
+fn Tensor.eye(n: i64) -> Tensor { var v = List.filled(n * n, 0.0); for i in 0..n { v[i * n + i] = 1.0 }; Tensor.made_([n, n], v) }
+/// Numbers of the normal distribution around zero; the same seed gives the same numbers.
+fn Tensor.random(shape: List<i64>, seed: i64, deviation: f64) -> Tensor {
+    var r = Rng.of(seed)
+    var v: List<f64> = []
+    for i in 0..Tensor.count_(shape) { v.push(r.normal(0.0, deviation)) }
+    Tensor.made_(shape, v)
+}
+fn Tensor.uniform(shape: List<i64>, seed: i64, low: f64, high: f64) -> Tensor {
+    var r = Rng.of(seed)
+    var v: List<f64> = []
+    for i in 0..Tensor.count_(shape) { v.push(low + (high - low) * r.float()) }
+    Tensor.made_(shape, v)
+}
+fn Tensor.size(self) -> i64 { self.values.len() }
+fn Tensor.rank(self) -> i64 { self.shape.len() }
+fn Tensor.item(self) -> f64 { self.values.first() ?? 0.0 }
+fn Tensor.with_(self, values: List<f64>) -> Tensor { Tensor { kind: self.kind, shape: self.shape, values } }
+fn Tensor.axis_(self, axis: i64) -> i64 { let a = if axis < 0 { self.rank() + axis } else { axis }; if a < 0 || a >= self.rank() { panic("Tensor: there is no axis {axis} in the shape {self.shape}") }; a }
+fn Tensor.at(self, index: List<i64>) -> f64 {
+    if index.len() != self.rank() { panic("Tensor.at: {index.len()} numbers for the shape {self.shape}") }
+    var at = 0
+    for i in 0..index.len() { at = at * self.shape[i] + index[i] }
+    self.values[at]
+}
+/// The same numbers in another shape; one -1 is the length that is left.
+fn Tensor.reshape(self, shape: List<i64>) -> Tensor {
+    var known = 1
+    var open = -1
+    for i in 0..shape.len() { if shape[i] == -1 { open = i } else { known = known * shape[i] } }
+    var s = shape
+    if open >= 0 { s[open] = if known == 0 { 0 } else { self.size() / known } }
+    if Tensor.count_(s) != self.size() { panic("Tensor.reshape: {self.size()} numbers do not fit the shape {shape}") }
+    Tensor { kind: self.kind, shape: s, values: self.values }
+}
+/// The shape of two broadcast together, as numpy does it: from the end, each length is the same or one of them is 1.
+fn Tensor.broadcast(a: List<i64>, b: List<i64>) -> List<i64> {
+    let r = if a.len() > b.len() { a.len() } else { b.len() }
+    var out: List<i64> = []
+    for i in 0..r {
+        let x = if i < r - a.len() { 1 } else { a[i - (r - a.len())] }
+        let y = if i < r - b.len() { 1 } else { b[i - (r - b.len())] }
+        if x != y && x != 1 && y != 1 { panic("Tensor: the shapes {a} and {b} do not fit together") }
+        out.push(if x == 1 { y } else { x })
+    }
+    out
+}
+fn Tensor.zip_with_(self, op: i64, other: Tensor) -> Tensor {
+    let out = Tensor.broadcast(self.shape, other.shape)
+    Tensor { kind: self.kind, shape: out, values: Tensor.zip_(op, self.values, self.shape, other.values, other.shape, out) }
+}
+fn Tensor.add(self, other: Tensor) -> Tensor { self.zip_with_(0, other) }
+fn Tensor.sub(self, other: Tensor) -> Tensor { self.zip_with_(1, other) }
+fn Tensor.mul(self, other: Tensor) -> Tensor { self.zip_with_(2, other) }
+fn Tensor.div(self, other: Tensor) -> Tensor { self.zip_with_(3, other) }
+fn Tensor.pow(self, other: Tensor) -> Tensor { self.zip_with_(4, other) }
+fn Tensor.max(self, other: Tensor) -> Tensor { self.zip_with_(5, other) }
+fn Tensor.min(self, other: Tensor) -> Tensor { self.zip_with_(6, other) }
+/// 1 where this is larger, 0 elsewhere; `equal` and `at_least` likewise.
+fn Tensor.greater(self, other: Tensor) -> Tensor { self.zip_with_(7, other) }
+fn Tensor.equal(self, other: Tensor) -> Tensor { self.zip_with_(8, other) }
+fn Tensor.at_least(self, other: Tensor) -> Tensor { self.zip_with_(9, other) }
+fn Tensor.each_with_(self, op: i64, x: f64) -> Tensor { self.with_(Tensor.each_(op, self.values, x)) }
+fn Tensor.exp(self) -> Tensor { self.each_with_(0, 0.0) }
+fn Tensor.log(self) -> Tensor { self.each_with_(1, 0.0) }
+fn Tensor.tanh(self) -> Tensor { self.each_with_(2, 0.0) }
+fn Tensor.relu(self) -> Tensor { self.each_with_(3, 0.0) }
+fn Tensor.sigmoid(self) -> Tensor { self.each_with_(4, 0.0) }
+fn Tensor.sqrt(self) -> Tensor { self.each_with_(5, 0.0) }
+fn Tensor.neg(self) -> Tensor { self.each_with_(6, 0.0) }
+fn Tensor.abs(self) -> Tensor { self.each_with_(7, 0.0) }
+fn Tensor.plus(self, x: f64) -> Tensor { self.each_with_(8, x) }
+fn Tensor.times(self, x: f64) -> Tensor { self.each_with_(9, x) }
+fn Tensor.power(self, x: f64) -> Tensor { self.each_with_(10, x) }
+fn Tensor.square(self) -> Tensor { self.each_with_(12, 0.0) }
+fn Tensor.sin(self) -> Tensor { self.each_with_(14, 0.0) }
+fn Tensor.cos(self) -> Tensor { self.each_with_(15, 0.0) }
+fn Tensor.clamp(self, low: f64, high: f64) -> Tensor { self.each_with_(16, low).each_with_(17, high) }
+/// GELU as GPT-2 and BERT have it (the tanh form).
+fn Tensor.gelu(self) -> Tensor { self.each_with_(18, 0.0) }
+/// Every number rounded to `digits` places after the point.
+fn Tensor.rounded(self, digits: i64) -> Tensor { self.each_with_(20, 10.0.pow(f64(digits))) }
+
+/// Matrices multiplied along the last two axes. Before them, both have the same lengths, or one side is a single matrix
+/// that serves every matrix of the other.
+fn Tensor.matmul(self, other: Tensor) -> Tensor {
+    let a = self
+    let b = other
+    if a.rank() < 2 || b.rank() < 2 { panic("Tensor.matmul: both need two axes or more, not {a.shape} and {b.shape}") }
+    let n = a.shape[a.rank() - 2]
+    let k = a.shape[a.rank() - 1]
+    let m = b.shape[b.rank() - 1]
+    if b.shape[b.rank() - 2] != k { panic("Tensor.matmul: {a.shape} and {b.shape} do not fit, {k} is not {b.shape[b.rank() - 2]}") }
+    let ba = a.shape.slice(0, a.rank() - 2)
+    let bb = b.shape.slice(0, b.rank() - 2)
+    let lead = if bb.is_empty() { ba } else if ba.is_empty() { bb } else if ba == bb { ba } else { panic("Tensor.matmul: the leading shapes {ba} and {bb} differ"); ba }
+    let batch = Tensor.count_(lead)
+    let sa = if ba.is_empty() { 0 } else { n * k }
+    let sb = if bb.is_empty() { 0 } else { k * m }
+    Tensor { kind: a.kind, shape: lead.concat([n, m]), values: Tensor.matmul_(a.values, b.values, batch, n, k, m, sa, sb) }
+}
+/// The last two axes change places.
+fn Tensor.transpose(self) -> Tensor {
+    if self.rank() < 2 { return self }
+    var order: List<i64> = []
+    for i in 0..self.rank() { order.push(i) }
+    order[self.rank() - 2] = self.rank() - 1
+    order[self.rank() - 1] = self.rank() - 2
+    self.permute(order)
+}
+/// The axes in a new order: axis i of the answer is axis `order[i]` of this one.
+fn Tensor.permute(self, order: List<i64>) -> Tensor {
+    if order.len() != self.rank() || !Tensor.order_ok_(order.sorted()) { panic("Tensor.permute: {order} is no order of {self.rank()} axes") }
+    var shape: List<i64> = []
+    for o in order { shape.push(self.shape[o]) }
+    Tensor { kind: self.kind, shape, values: Tensor.permute_(self.values, self.shape, order) }
+}
+fn Tensor.order_ok_(o: List<i64>) -> bool { var ok = true; for i in 0..o.len() { if o[i] != i { ok = false } }; ok }
+fn Tensor.sum(self) -> f64 { self.values.sum() }
+fn Tensor.mean(self) -> f64 { if self.size() == 0 { 0.0 } else { self.values.sum() / f64(self.size()) } }
+fn Tensor.folded_(self, op: i64, axis: i64, keep: bool) -> Tensor {
+    let a = self.axis_(axis)
+    var shape = self.shape
+    if keep { shape[a] = 1 } else { let _ = shape.remove(a) }
+    Tensor { kind: self.kind, shape, values: Tensor.fold_(op, self.values, self.shape, a) }
+}
+/// Sums along one axis; with `keep` the axis stays with the length 1, so the answer broadcasts against the tensor.
+fn Tensor.sum_axis(self, axis: i64, keep: bool) -> Tensor { self.folded_(0, axis, keep) }
+fn Tensor.mean_axis(self, axis: i64, keep: bool) -> Tensor { let n = self.shape[self.axis_(axis)]; self.folded_(0, axis, keep).times(1.0 / f64(n)) }
+fn Tensor.max_axis(self, axis: i64, keep: bool) -> Tensor { self.folded_(1, axis, keep) }
+fn Tensor.min_axis(self, axis: i64, keep: bool) -> Tensor { self.folded_(3, axis, keep) }
+/// Where the largest number of the axis is.
+fn Tensor.argmax(self, axis: i64) -> List<i64> { Tensor.fold_(2, self.values, self.shape, self.axis_(axis)).map(|x| i64(x)) }
+/// The tensor summed back to a shape it was broadcast from.
+fn Tensor.down_to(self, shape: List<i64>) -> Tensor {
+    if self.shape == shape { return self }
+    Tensor { kind: self.kind, shape, values: Tensor.down_(self.values, self.shape, shape) }
+}
+fn Tensor.softmax(self, axis: i64) -> Tensor { let e = self.sub(self.max_axis(axis, true)).exp(); e.div(e.sum_axis(axis, true)) }
+fn Tensor.log_softmax(self, axis: i64) -> Tensor { let s = self.sub(self.max_axis(axis, true)); s.sub(s.exp().sum_axis(axis, true).log()) }
+/// The rows of these numbers along the first axis, as an embedding table gives the vectors of tokens.
+fn Tensor.rows(self, ids: List<i64>) -> Tensor {
+    let w = if self.rank() == 0 { 1 } else { self.size() / self.shape[0] }
+    var v: List<f64> = []
+    v.reserve(ids.len() * w)
+    for id in ids { if id < 0 || id >= self.shape[0] { panic("Tensor.rows: there is no row {id} of {self.shape[0]}") }; v.append(self.values.slice(id * w, id * w + w)) }
+    Tensor { kind: self.kind, shape: [ids.len()].concat(self.shape.slice(1, self.rank())), values: v }
+}
+/// Rows `from` up to `to` of the first axis: a batch of the examples.
+fn Tensor.part(self, from: i64, to: i64) -> Tensor {
+    let w = self.size() / self.shape[0]
+    let t = if to > self.shape[0] { self.shape[0] } else { to }
+    var shape = self.shape
+    shape[0] = t - from
+    Tensor { kind: self.kind, shape, values: self.values.slice(from * w, t * w) }
+}
+/// Tensors of one shape on top of each other, along a new first axis.
+fn Tensor.stack(list: List<Tensor>) -> Tensor {
+    let first = list.first() ?? Tensor.zeros([0])
+    var v: List<f64> = []
+    for t in list { if t.shape != first.shape { panic("Tensor.stack: {t.shape} is not {first.shape}") }; v.append(t.values) }
+    Tensor { kind: first.kind, shape: [list.len()].concat(first.shape), values: v }
+}
+/// Normalised along the last axis: mean zero and spread one, as in a layer norm without its weights.
+fn Tensor.normal_last(self, eps: f64) -> Tensor { let c = self.sub(self.mean_axis(-1, true)); c.div(c.square().mean_axis(-1, true).plus(eps).sqrt()) }
+fn Tensor.close_to(self, other: Tensor, tolerance: f64) -> bool {
+    if self.shape != other.shape { return false }
+    var ok = true
+    for i in 0..self.size() { let x = self.values[i]; let y = other.values[i]; if (x - y).abs() > tolerance * (1.0 + y.abs()) || x.is_nan() != y.is_nan() { ok = false } }
+    ok
+}
+
+/// One value inside a `Grad`.
+struct Node { id: i64 }
+struct Step_ { op: str, a: i64, b: i64, x: f64, ids: List<i64> }
+/// A computation that remembers its steps. `var g = Grad.new()`, `let w = g.leaf(weights)`, `let y = g.matmul(x, w)`, ...,
+/// `let s = g.back(loss)`, `s.of(w)` is the slope of the loss for every number of the weights.
+/// Name a step with `let` before `g.back` or `g.value` take it: in `g.back(g.mean(y))` the `g` that goes back is the one from before the mean.
+struct Grad { steps: List<Step_>, values: List<Tensor> }
+fn Grad.new() -> Grad { Grad { steps: [], values: [] } }
+fn Grad.put_(mut self, op: str, a: i64, b: i64, x: f64, ids: List<i64>, value: Tensor) -> Node {
+    self.steps.push(Step_ { op, a, b, x, ids })
+    self.values.push(value)
+    Node { id: self.values.len() - 1 }
+}
+fn Grad.leaf(mut self, t: Tensor) -> Node { self.put_("leaf", -1, -1, 0.0, [], t) }
+fn Grad.value(self, n: Node) -> Tensor { self.values[n.id] }
+fn Grad.v_(self, n: Node) -> Tensor { self.values[n.id] }
+fn Grad.add(mut self, a: Node, b: Node) -> Node { let v = self.v_(a).add(self.v_(b)); self.put_("add", a.id, b.id, 0.0, [], v) }
+fn Grad.sub(mut self, a: Node, b: Node) -> Node { let v = self.v_(a).sub(self.v_(b)); self.put_("sub", a.id, b.id, 0.0, [], v) }
+fn Grad.mul(mut self, a: Node, b: Node) -> Node { let v = self.v_(a).mul(self.v_(b)); self.put_("mul", a.id, b.id, 0.0, [], v) }
+fn Grad.div(mut self, a: Node, b: Node) -> Node { let v = self.v_(a).div(self.v_(b)); self.put_("div", a.id, b.id, 0.0, [], v) }
+fn Grad.matmul(mut self, a: Node, b: Node) -> Node { let v = self.v_(a).matmul(self.v_(b)); self.put_("matmul", a.id, b.id, 0.0, [], v) }
+fn Grad.plus(mut self, a: Node, x: f64) -> Node { let v = self.v_(a).plus(x); self.put_("plus", a.id, -1, x, [], v) }
+fn Grad.times(mut self, a: Node, x: f64) -> Node { let v = self.v_(a).times(x); self.put_("times", a.id, -1, x, [], v) }
+fn Grad.power(mut self, a: Node, x: f64) -> Node { let v = self.v_(a).power(x); self.put_("power", a.id, -1, x, [], v) }
+fn Grad.one_(mut self, op: str, a: Node, v: Tensor) -> Node { self.put_(op, a.id, -1, 0.0, [], v) }
+fn Grad.exp(mut self, a: Node) -> Node { let v = self.v_(a).exp(); self.one_("exp", a, v) }
+fn Grad.log(mut self, a: Node) -> Node { let v = self.v_(a).log(); self.one_("log", a, v) }
+fn Grad.tanh(mut self, a: Node) -> Node { let v = self.v_(a).tanh(); self.one_("tanh", a, v) }
+fn Grad.relu(mut self, a: Node) -> Node { let v = self.v_(a).relu(); self.one_("relu", a, v) }
+fn Grad.sigmoid(mut self, a: Node) -> Node { let v = self.v_(a).sigmoid(); self.one_("sigmoid", a, v) }
+fn Grad.gelu(mut self, a: Node) -> Node { let v = self.v_(a).gelu(); self.one_("gelu", a, v) }
+fn Grad.sum(mut self, a: Node) -> Node { let v = Tensor.scalar(self.v_(a).sum()); self.one_("sum", a, v) }
+fn Grad.mean(mut self, a: Node) -> Node { let v = Tensor.scalar(self.v_(a).mean()); self.one_("mean", a, v) }
+fn Grad.sum_axis(mut self, a: Node, axis: i64, keep: bool) -> Node {
+    let t = self.v_(a)
+    let ax = t.axis_(axis)
+    self.put_("sum_axis", a.id, -1, f64(ax), if keep { [1] } else { [0] }, t.sum_axis(ax, keep))
+}
+fn Grad.reshape(mut self, a: Node, shape: List<i64>) -> Node { let v = self.v_(a).reshape(shape); self.one_("reshape", a, v) }
+fn Grad.transpose(mut self, a: Node) -> Node { let v = self.v_(a).transpose(); self.one_("transpose", a, v) }
+fn Grad.softmax(mut self, a: Node) -> Node { let v = self.v_(a).softmax(-1); self.one_("softmax", a, v) }
+/// Normalised along the last axis (a layer norm; multiply and add its weights after it).
+fn Grad.normal_last(mut self, a: Node, eps: f64) -> Node { let v = self.v_(a).normal_last(eps); self.put_("normal", a.id, -1, eps, [], v) }
+/// The rows of a table for these ids: the vectors of tokens in an embedding.
+fn Grad.rows(mut self, table: Node, ids: List<i64>) -> Node { let v = self.v_(table).rows(ids); self.put_("rows", table.id, -1, 0.0, ids, v) }
+/// The mean cross entropy of scores (one row of every class for each example) against the right classes.
+fn Grad.cross_entropy(mut self, scores: Node, labels: List<i64>) -> Node {
+    let ls = self.v_(scores).log_softmax(-1)
+    let c = ls.shape[ls.rank() - 1]
+    var total = 0.0
+    for i in 0..labels.len() { total = total - ls.values[i * c + labels[i]] }
+    self.put_("cross", scores.id, -1, 0.0, labels, Tensor.scalar(total / f64(labels.len())))
+}
+/// The mean of the squared differences.
+fn Grad.mse(mut self, a: Node, b: Node) -> Node { let v = Tensor.scalar(self.v_(a).sub(self.v_(b)).square().mean()); self.put_("mse", a.id, b.id, 0.0, [], v) }
+
+/// The slope of one answer for every value of a `Grad`.
+struct Grads { of_: List<Tensor>, has_: List<bool>, shapes_: List<List<i64>> }
+fn Grads.of(self, n: Node) -> Tensor { if self.has_[n.id] { self.of_[n.id] } else { Tensor.zeros(self.shapes_[n.id]) } }
+fn Grads.give_(mut self, id: i64, g: Tensor) {
+    if id < 0 { return }
+    let s = if g.shape == self.shapes_[id] { g } else { g.down_to(self.shapes_[id]) }
+    if self.has_[id] { self.of_[id] = self.of_[id].add(s) } else { self.of_[id] = s; self.has_[id] = true }
+}
+/// Goes back from `answer` through every step, as backpropagation does.
+fn Grad.back(self, answer: Node) -> Grads {
+    var out = Grads { of_: [], has_: [], shapes_: [] }
+    for v in self.values { out.of_.push(Tensor.scalar(0.0)); out.has_.push(false); out.shapes_.push(v.shape) }
+    out.give_(answer.id, Tensor.ones(self.values[answer.id].shape))
+    var i = answer.id
+    while i >= 0 {
+        if out.has_[i] {
+            let g = out.of_[i]
+            let st = self.steps[i]
+            let y = self.values[i]
+            let a = if st.a >= 0 { self.values[st.a] } else { y }
+            let b = if st.b >= 0 { self.values[st.b] } else { y }
+            match st.op {
+                "add" => { out.give_(st.a, g); out.give_(st.b, g) }
+                "sub" => { out.give_(st.a, g); out.give_(st.b, g.neg()) }
+                "mul" => { out.give_(st.a, g.mul(b)); out.give_(st.b, g.mul(a)) }
+                "div" => { out.give_(st.a, g.div(b)); out.give_(st.b, g.mul(a).div(b.square()).neg()) }
+                "matmul" => {
+                    out.give_(st.a, g.matmul(b.transpose()))
+                    if b.rank() == 2 && a.rank() > 2 {
+                        let k = a.shape[a.rank() - 1]
+                        let m = g.shape[g.rank() - 1]
+                        out.give_(st.b, a.reshape([-1, k]).transpose().matmul(g.reshape([-1, m])))
+                    } else { out.give_(st.b, a.transpose().matmul(g)) }
+                }
+                "plus" => out.give_(st.a, g)
+                "times" => out.give_(st.a, g.times(st.x))
+                "power" => out.give_(st.a, g.mul(a.power(st.x - 1.0).times(st.x)))
+                "exp" => out.give_(st.a, g.mul(y))
+                "log" => out.give_(st.a, g.div(a))
+                "tanh" => out.give_(st.a, g.mul(y.square().neg().plus(1.0)))
+                "relu" => out.give_(st.a, g.mul(a.each_with_(11, 0.0)))
+                "sigmoid" => out.give_(st.a, g.mul(y.mul(y.neg().plus(1.0))))
+                "gelu" => out.give_(st.a, g.mul(a.each_with_(19, 0.0)))
+                "sum" => out.give_(st.a, Tensor.full(a.shape, g.item()))
+                "mean" => out.give_(st.a, Tensor.full(a.shape, g.item() / f64(a.size())))
+                "sum_axis" => {
+                    var keep = a.shape
+                    keep[i64(st.x)] = 1
+                    out.give_(st.a, Tensor.zeros(a.shape).add(g.reshape(keep)))
+                }
+                "reshape" => out.give_(st.a, g.reshape(a.shape))
+                "transpose" => out.give_(st.a, g.transpose())
+                "softmax" => out.give_(st.a, y.mul(g.sub(g.mul(y).sum_axis(-1, true))))
+                "normal" => {
+                    let spread = a.sub(a.mean_axis(-1, true)).square().mean_axis(-1, true).plus(st.x).sqrt()
+                    out.give_(st.a, g.sub(g.mean_axis(-1, true)).sub(y.mul(g.mul(y).mean_axis(-1, true))).div(spread))
+                }
+                "rows" => {
+                    let w = a.size() / a.shape[0]
+                    var v = List.filled(a.size(), 0.0)
+                    for r in 0..st.ids.len() { let at = st.ids[r] * w; for j in 0..w { v[at + j] = v[at + j] + g.values[r * w + j] } }
+                    out.give_(st.a, a.with_(v))
+                }
+                "cross" => {
+                    var p = a.softmax(-1)
+                    let c = a.shape[a.rank() - 1]
+                    for r in 0..st.ids.len() { p.values[r * c + st.ids[r]] = p.values[r * c + st.ids[r]] - 1.0 }
+                    out.give_(st.a, p.times(g.item() / f64(st.ids.len())))
+                }
+                "mse" => { let d = a.sub(b).times(2.0 * g.item() / f64(a.size())); out.give_(st.a, d); out.give_(st.b, d.neg()) }
+                _ => {}
+            }
+        }
+        i -= 1
+    }
+    out
+}
+
+/// Adam, the usual way to train: every weight goes against its slope, by its own measure. With `decay` it is AdamW.
+struct Adam { rate: f64, beta1: f64, beta2: f64, eps: f64, decay: f64, t: i64, m: List<Tensor>, v: List<Tensor> }
+fn Adam.of(rate: f64) -> Adam { Adam { rate, beta1: 0.9, beta2: 0.999, eps: 0.00000001, decay: 0.0, t: 0, m: [], v: [] } }
+fn Adam.step(mut self, weights: List<Tensor>, slopes: List<Tensor>) -> List<Tensor> {
+    if self.m.is_empty() { for w in weights { self.m.push(Tensor.zeros(w.shape)); self.v.push(Tensor.zeros(w.shape)) } }
+    self.t += 1
+    let c1 = 1.0 - self.beta1.pow(f64(self.t))
+    let c2 = 1.0 - self.beta2.pow(f64(self.t))
+    var out: List<Tensor> = []
+    for i in 0..weights.len() {
+        let g = slopes[i]
+        self.m[i] = self.m[i].times(self.beta1).add(g.times(1.0 - self.beta1))
+        self.v[i] = self.v[i].times(self.beta2).add(g.square().times(1.0 - self.beta2))
+        let w = if self.decay > 0.0 { weights[i].times(1.0 - self.rate * self.decay) } else { weights[i] }
+        out.push(w.sub(self.m[i].times(1.0 / c1).div(self.v[i].times(1.0 / c2).sqrt().plus(self.eps)).times(self.rate)))
+    }
+    out
+}
+/// Plain steps against the slope.
+fn Tensor.step_down(weights: List<Tensor>, slopes: List<Tensor>, rate: f64) -> List<Tensor> {
+    var out: List<Tensor> = []
+    for i in 0..weights.len() { out.push(weights[i].sub(slopes[i].times(rate))) }
+    out
+}

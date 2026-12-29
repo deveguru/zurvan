@@ -38,6 +38,12 @@ pub const TABLE: &[(&str, F)] = &[
     ("Bytes.deflate", |c, a| { let mut e = flate2::write::DeflateEncoder::new(vec![], flate2::Compression::default()); let _ = e.write_all(b(a[0])); give(c, e.finish().unwrap_or_default()) }),
     ("Bytes.inflate", |c, a| { let max = (a[1] as i64).max(0) as u64; let mut o = vec![]; let r = flate2::read::DeflateDecoder::new(b(a[0])).take(max.saturating_add(1)).read_to_end(&mut o); let r = match r { Err(_) => Err("the packed data is damaged".to_string()), Ok(_) if o.len() as u64 > max => Err(format!("the data is larger than {max} bytes")), _ => Ok(o) }; c.res(r, |c, o| (give(c, o), true)) }),
     ("Zone.tzdata", |c, a| c.str(tzdata(text(a[0])))),
+    ("Tensor.matmul_", |c, a| { let (x, y) = (fl(a[0]), fl(a[1])); let u = |i: usize| a[i] as usize; floats(c, crate::tensor::matmul(&x, &y, u(2), u(3), u(4), u(5), u(6), u(7))) }),
+    ("Tensor.zip_", |c, a| floats(c, crate::tensor::zip(a[0] as i64, &fl(a[1]), &ints(a[2]), &fl(a[3]), &ints(a[4]), &ints(a[5])))),
+    ("Tensor.each_", |c, a| floats(c, crate::tensor::each(a[0] as i64, &fl(a[1]), f64::from_bits(a[2])))),
+    ("Tensor.fold_", |c, a| floats(c, crate::tensor::fold(a[0] as i64, &fl(a[1]), &ints(a[2]), a[3] as usize))),
+    ("Tensor.down_", |c, a| floats(c, crate::tensor::down(&fl(a[0]), &ints(a[1]), &ints(a[2])))),
+    ("Tensor.permute_", |c, a| floats(c, crate::tensor::permute(&fl(a[0]), &ints(a[1]), &ints(a[2])))),
     ("Hash.crc32", |_, a| { let mut h = flate2::Crc::new(); h.update(b(a[0])); h.sum() as u64 }),
     #[cfg(all(feature = "full", not(target_arch = "wasm32")))] ("Secret.close", |c, a| match seal(b(a[0]), b(a[1])) { Ok(v) => give(c, v), Err(m) => c.fail(m) }), 
     #[cfg(all(feature = "full", not(target_arch = "wasm32")))] ("Secret.open", |c, a| { let r = unseal(b(a[0]), b(a[1])); c.res(r, |c, v| (give(c, v), true)) }),
@@ -56,6 +62,10 @@ pub const TABLE: &[(&str, F)] = &[
     ("log_", |c, a| { c.flush(); log(text(a[0])); 0 }),
 ];
 
+/// A list of numbers as Rust sees it, without a copy when it lies on its place in memory.
+fn fl<'a>(v: u64) -> std::borrow::Cow<'a, [f64]> { let r = raw(v); if r.as_ptr() as usize % 8 == 0 { std::borrow::Cow::Borrowed(unsafe { std::slice::from_raw_parts(r.as_ptr() as *const f64, r.len() / 8) }) } else { std::borrow::Cow::Owned(r.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()) } }
+fn ints(v: u64) -> Vec<i64> { raw(v).chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect() }
+fn floats(c: &mut Ctx, v: Vec<f64>) -> u64 { let b = unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 8) }; c.h.list_raw(zurvan_core::ek::W8, false, b) }
 /// The line of a zone in the IANA database inside the program, every name with "" and the edition with "#".
 fn tzdata(name: &str) -> &'static str {
     static T: std::sync::OnceLock<(String, String, std::collections::HashMap<String, (usize, usize)>)> = std::sync::OnceLock::new();

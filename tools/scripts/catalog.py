@@ -11,7 +11,7 @@ GROUPS = {'core': ('The core', 'هسته'), 'ai': ('AI', 'هوش مصنوعی'),
           'game': ('Games, 3D and pages', 'بازی، سه‌بعدی و صفحه'), 'media': ('Media', 'رسانه'), 'text': ('Text', 'متن'), 'time': ('Time', 'زمان'), 'sys': ('System and security', 'سیستم و امنیت'),
           'engine': ('Open engines', 'موتورهای متن‌باز'), 'office': ('Office', 'کارهای اداری'), 'chain': ('Blockchain', 'بلاک‌چین'), 'browser': ('The browser', 'مرورگر')}
 FILE = {'prelude': 'core', 'text': 'text', 'math': 'num', 'time': 'time', 'data': 'data', 'persian': 'text', 'web': 'web', 'sys': 'sys', 'ai': 'ai', 'corpus': 'data-ai', 'science': 'num', 'ml': 'ai', 'formats': 'data',
-        'site': 'web', 'game': 'game', 'js': 'browser', 'browser': 'game', 'net': 'sys', 'draw': 'media', 'office': 'office', 'tools': 'web', 'paper': 'office', 'chain': 'chain', 'engines': 'engine', 'encode': 'data', 'measure': 'num', 'sketch': 'data-ai', 'words': 'text', 'calendar': 'time'}
+        'site': 'web', 'game': 'game', 'js': 'browser', 'browser': 'game', 'net': 'sys', 'draw': 'media', 'office': 'office', 'tools': 'web', 'paper': 'office', 'chain': 'chain', 'tensor': 'ai', 'engines': 'engine', 'encode': 'data', 'measure': 'num', 'sketch': 'data-ai', 'words': 'text', 'calendar': 'time'}
 # own libraries that no row of known.tsv names
 FA = {'AiMsg': 'پیام‌های گفتگو با مدل', 'Base58': 'رمزگذاری Base58', 'Bech32': 'نشانی‌های Bech32', 'Complex': 'عدد مختلط', 'Duration': 'مدت زمان', 'EthTx': 'تراکنش اتریوم', 'Event': 'رویدادهای صفحه',
       'Events': 'پاسخ پیوسته از سرور', 'Hex': 'بایت به هگز', 'Layer': 'لایهٔ شبکهٔ عصبی', 'List': 'فهرست', 'Map': 'نگاشت', 'Ml': 'ابزارهای یادگیری ماشین', 'Rect': 'مستطیل و برخورد', 'RedisReply': 'پاسخ Redis',

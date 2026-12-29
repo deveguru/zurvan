@@ -24,7 +24,7 @@ const seals = all(".seal").map(c => ({ c, g: c.getContext("2d"), grown: still ? 
 if (seals.length) {
   const faces = [...new Set(seals.map(s => s.face))], big = document.createElement("canvas"); let l = null, last = 0, due = false, play = null, busy = false;
   const ask = () => { if (!due && l) { due = true; requestAnimationFrame(frame) } };
-  const paint = s => { const w = s.c.clientWidth; if (!w) return; Object.assign(l.s, { box: w, from: faces.indexOf(s.face), to: faces.indexOf(s.face), pen: 0, grown: s.grown, x: w / 2, y: w / 2, reach: w / 2 - 1, touch: s.touch, push: s.push }); l.draw(); if (s.c.width !== big.width) { s.c.width = big.width; s.c.height = big.height } else s.g.clearRect(0, 0, s.c.width, s.c.height); s.g.drawImage(big, 0, 0) };
+  const paint = s => { const w = s.c.clientWidth; if (!w) return; if (s.grown > .16) s.c.parentElement.classList.add("reached"); Object.assign(l.s, { box: w, from: faces.indexOf(s.face), to: faces.indexOf(s.face), pen: 0, grown: s.grown, x: w / 2, y: w / 2, reach: w / 2 - 1, touch: s.touch, push: s.push }); l.draw(); if (s.c.width !== big.width) { s.c.width = big.width; s.c.height = big.height } else s.g.clearRect(0, 0, s.c.width, s.c.height); s.g.drawImage(big, 0, 0) };
   const frame = now => {
     due = false; const dt = Math.min(50, now - last || 16); last = now; let more = false;
     for (const s of seals) { if (!s.on) continue; let dirty = s.fresh; s.fresh = false;

@@ -73,6 +73,6 @@ impl R { fn n(&mut self, m: u64) -> u64 { self.0 ^= self.0 << 13; self.0 ^= self
 #[test] fn too_many_owners() { let mut h = Heap::new((1, 1)); let v = h.str("x"); obj(v).rc = i32::MAX; dup(v); assert!(obj(v).rc < 0); h.release(v); h.release(v); assert_eq!(text(v), "x") }
 #[test] fn texts_from_pieces() {
     let mut h = Heap::new((1, 2)); let types = [RT::Str, RT::Int(IK::I64), RT::Int(IK::U64), RT::F64]; let mut ns = vec![0i64, 9, 10, 99, 100, 101, 1 << 32, i64::MAX, i64::MIN, -1, -10]; let mut p = 1i64; for _ in 0..18 { p *= 10; ns.extend([p - 1, p, p + 1, -p]) }
-    for n in ns { let mut s = alloc::string::String::new(); digits(&mut s, n); assert_eq!(s, format!("{n}")); for k in 0..20 { let t = "x".repeat(k); let v = h.str(&t); let r = h.join(&types, &[v, 0, n as u64, 1, v, 0, n as u64, 2]).unwrap(); assert_eq!(text(r), format!("{t}{n}{t}{}", n as u64)); assert_eq!(h.join(&types, &[v, 3]), None) } }
+    for n in ns { let mut s = alloc::string::String::new(); digits(&mut s, n); assert_eq!(s, format!("{n}")); for k in 0..20 { let t = &"abcdefghijklmnopqrst"[..k]; let v = h.str(t); let r = h.join(&types, &[v, 0, n as u64, 1, v, 0, n as u64, 2]).unwrap(); assert_eq!(text(r), format!("{t}{n}{t}{}", n as u64)); assert_eq!(h.join(&types, &[v, 3]), None) } }
     let long = h.str(&"y".repeat(2000)); assert_eq!(h.join(&types, &[long, 0, long, 0]), None);
 }

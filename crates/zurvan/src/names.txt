@@ -11,6 +11,7 @@
 %map_raw
 %map_set
 %fill
+%map_add
 %assert
 %eq
 %frem

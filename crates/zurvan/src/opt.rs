@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 /// Every pass can be switched off by name, `ZURVAN_WITHOUT=inline,values`, so that a wrong answer shows which one is to blame.
 /// A register that no value has.
 pub const NONE: u32 = u32::MAX;
-pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch", "short", "less", "lists", "polls", "pairs"];
+pub const PASSES: &[&str] = &["inline", "thread", "values", "hoist", "scalar", "count", "pack", "alloc", "push", "uniq", "switch", "short", "less", "lists", "polls", "pairs", "unroll", "sizes"];
 pub fn without(n: &str) -> bool { static W: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| std::env::var("ZURVAN_WITHOUT").unwrap_or_default().split(',').map(String::from).collect()); W.iter().any(|x| x == n || x == "all") }
 
 type Blocks = Vec<Vec<I>>;
@@ -64,11 +64,11 @@ pub fn tidy(b: &mut Blocks) {
 
 // ---- whole programs
 /// What the passes know about the rest of the program.
-struct World { elem: Vec<u8>, is_ref: Vec<bool>, get: u16, fill: u16, changes: Vec<bool>, keeps: Vec<bool>, calm: Vec<bool>, reads: Vec<bool>, fresh: Vec<bool>, moved: Vec<u64> }
+struct World { elem: Vec<u8>, is_ref: Vec<bool>, get: u16, fill: u16, list: u16, filled: u16, /** change a list, but not its length */ stays: [u16; 3], map: [u16; 3], changes: Vec<bool>, keeps: Vec<bool>, calm: Vec<bool>, reads: Vec<bool>, fresh: Vec<bool>, moved: Vec<u64> }
 /// Built-in functions that change an argument in place; a test compares this list with the declarations of the library.
-pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert", "List.remove", "List.clear", "List.sort", "List.append", "List.reserve", "List.reverse", "Map.remove", "%map_set", "%map_raw", "%fill"];
+pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert", "List.remove", "List.clear", "List.sort", "List.append", "List.reserve", "List.reverse", "Map.remove", "%map_set", "%map_raw", "%fill", "%map_add"];
 /// Built-in functions that keep an argument, so that it may have another owner afterwards.
-const KEEPS: &[&str] = &["%list", "%map", "%map_set", "%map_raw", "%provide", "List.insert", "List.filled"];
+const KEEPS: &[&str] = &["%map_add", "%list", "%map", "%map_set", "%map_raw", "%provide", "List.insert", "List.filled"];
 /// Built-in functions that only calculate: they never give a value another owner.
 const CALM: &[&str] = &["%frem", "%eq", "%cmp", "%concat", "print", "str.len", "str.bytes", "f64.sin", "f64.cos", "f64.tan", "f64.exp", "f64.ln", "f64.pow", "f64.round", "f64.is_nan", "f64.atan2", "f64.log10", "f64.fixed", "abs", "div_ceil", "shift_left", "shift_right", "str.push", "str.contains", "str.starts_with", "str.ends_with", "Map.has", "Map.get_or_", "Map.len", "panic", "%assert"];
 /// Built-in functions that only look at their arguments, but may give what is inside them another owner.
@@ -78,13 +78,15 @@ const FRESH: &[&str] = &["%list", "%map", "%concat", "List.concat", "List.slice"
 
 pub fn optimize(p: &mut IProg) {
     let set = |l: &[&str]| rt::TABLE.iter().map(|x| l.contains(&x.0)).collect();
-    let w = World { elem: p.types.iter().map(|t| t.elem()).collect(), is_ref: p.types.iter().map(|t| t.is_ref()).collect(), get: rt::id("List.get"), fill: rt::id("%fill"), changes: set(CHANGES), keeps: set(KEEPS), calm: set(CALM), reads: set(READS), fresh: set(FRESH), moved: p.fns.iter().map(|f| f.moved).collect() };
+    let w = World { elem: p.types.iter().map(|t| t.elem()).collect(), is_ref: p.types.iter().map(|t| t.is_ref()).collect(), get: rt::id("List.get"), fill: rt::id("%fill"), list: rt::id("%list"), filled: rt::id("List.filled"), stays: [rt::id("List.reserve"), rt::id("List.reverse"), rt::id("List.sort")], map: [rt::id("Map.get_or_"), rt::id("%map_set"), rt::id("%map_add")], changes: set(CHANGES), keeps: set(KEEPS), calm: set(CALM), reads: set(READS), fresh: set(FRESH), moved: p.fns.iter().map(|f| f.moved).collect() };
     // functions that are called come before those that call them
     let n = p.fns.len(); let mut called = vec![0u32; n]; for i in p.fns.iter().flat_map(|f| &f.blocks).flatten() { if let I::Call(_, f, _) = i { called[*f as usize] += 1 } else if let I::New(_, t, _, _) = i { if p.fns.get(*t as usize).is_some_and(|f| f.closure) { called[*t as usize] += 1 } } }
     let mut order = vec![]; let mut state = vec![false; n]; let mut st: Vec<(u32, bool)> = vec![];
     for f in 0..n as u32 { st.push((f, false)); while let Some((x, done)) = st.pop() { if done { order.push(x); continue } if std::mem::replace(&mut state[x as usize], true) { continue } st.push((x, true)); for i in p.fns[x as usize].blocks.iter().flatten() { match i { I::Call(_, f, _) => st.push((*f, false)), I::New(_, t, _, _) if p.fns.get(*t as usize).is_some_and(|f| f.closure) => st.push((*t, false)), _ => {} } } } }
     let mut done = vec![false; n];
     for id in order { let mut f = std::mem::take(&mut p.fns[id as usize]); function(&mut f, id, p, &done, &called, &w); p.fns[id as usize] = f; done[id as usize] = true }
+    // the last touches, when nothing is put into another function any more
+    for f in &mut p.fns { if f.blocks.is_empty() { continue } if !without("uniq") { own(f) } if !without("lists") { fill(f, &w); lists(f, &w); adds(f, &w) } if !without("polls") { polls(f) } }
 }
 /// Functions that can still be reached; the others were put in place everywhere.
 pub fn used(p: &IProg) -> Vec<bool> {
@@ -94,13 +96,15 @@ pub fn used(p: &IProg) -> Vec<bool> {
 fn size(f: &IFn) -> usize { f.blocks.iter().map(|b| b.len()).sum() }
 fn function(f: &mut IFn, id: u32, p: &IProg, done: &[bool], called: &[u32], w: &World) {
     if f.blocks.is_empty() { return } // left out of a built program, because only its tests need it
-    expand(f, w); tidy(&mut f.blocks); let mut selfish = true;
-    for round in 0..6 {
-        let mut put = round < 5 && !without("inline") && inline(f, id, p, done, called, std::mem::take(&mut selfish)); if put { tidy(&mut f.blocks) }
+    expand(f, w); tidy(&mut f.blocks); let mut selfish = true; let mut again = false;
+    for round in 0..12 {
+        let mut put = round < 7 && !without("inline") && inline(f, id, p, done, called, std::mem::take(&mut selfish)); if put { tidy(&mut f.blocks) }
         if !without("thread") { turn(f); for _ in 0..3 { if !thread(f) { break } put = true } }
+        if round > 0 && round < 5 && !without("unroll") && unroll(f) { put = true }
         if without("values") { break }
         // when nothing is left to put in place, one last time with the loops in their final form
-        let last = round > 0 && !put || round == 5; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if !without("short") { short(f) } if !without("uniq") { own(f) } if !without("lists") { fill(f, w); lists(f, w) } if !without("polls") { polls(f) } break }
+        // what was written out has branches whose answers are known: they go first, then comes the last look
+        let last = round > 0 && !put && !std::mem::take(&mut again) || round == 11; Ssa::new(f, w).run(f, last); tidy(&mut f.blocks); if last { if round < 9 && !without("unroll") && unroll(f) { again = true; continue } if !without("short") { short(f) } break }
     }
 }
 /// Built-in things that are better as several small steps.
@@ -207,6 +211,40 @@ fn polls(f: &mut IFn) {
         if good { for b in inside { f.blocks[b].retain(|i| !matches!(i, I::Poll)) } }
     }
 }
+/// `m[k] = (m.get(k) ?? 0) + x`, the way everybody counts words, looks for the key once and not twice.
+fn adds(f: &mut IFn, w: &World) {
+    let [get, set, add] = w.map; if !f.blocks.iter().flatten().any(|i| matches!(i, I::Rt(_, g, ..) if *g == get)) { return } let (mut uses, mut sets) = (HashMap::new(), HashMap::new()); for i in f.blocks.iter().flatten() { i.uses(|u| *uses.entry(u).or_insert(0) += 1); if let Some(d) = i.def() { *sets.entry(d).or_insert(0) += 1 } } let once = |v: &V| uses.get(v) == Some(&1) && sets.get(v) == Some(&1);
+    for c in &mut f.blocks { let mut i = 0; while i + 2 < c.len() {
+        if let (I::Rt(v, g, a, _), I::Arith(Op::Add, NK::I(IK::I64), n, x, y, s)) = (&c[i], &c[i + 1]) { if *g == get && once(v) && once(n) && (x == v) != (y == v) {
+            let (more, m, key, d, s) = (if x == v { *y } else { *x }, a[0], a[1], a[2], *s); let mut j = i + 2; let mut own = m; while let Some(k) = c.get(j) { match k { I::Uniq(d, x, _) if *x == m => own = *d, I::Dup(..) => {} _ => break } j += 1 }
+            if let Some(I::Rt(z, g, b, _)) = c.get(j) { if *g == set && b[0] == own && b[1] == key && b[2] == *n { let z = *z; c[j] = I::Rt(z, add, vec![own, key, d, more], s); c.drain(i..i + 2); } } } } i += 1 } }
+}
+/// A loop that turns a few times, and it is known how often, is written out that often. The registers stay the same ones; the
+/// next look at the values then knows every counter.
+fn unroll(f: &mut IFn) -> bool {
+    let mut any = false; let mut tried = HashSet::new();
+    'again: for _ in 0..24 {
+        let s = Shape::new(&f.blocks); let konst = numbers(f); let mut all = size(f);
+        for l in &s.loops {
+            let h = l.head as usize; let [t] = l.latch[..] else { continue }; let t = t as usize; let body: Vec<usize> = (0..f.blocks.len()).filter(|b| l.body[*b]).collect(); let n: usize = body.iter().map(|b| f.blocks[*b].len()).sum();
+            // the last block asks whether to go on, or a block after it moves the counter
+            let ask = if matches!(f.blocks[t].last(), Some(I::Jmp(_))) { let [q] = s.preds[t][..] else { continue }; q as usize } else { t }; let back = if ask == t { l.head } else { t as u32 };
+            let [.., I::Cmp(Op::Lt, NK::I(IK::I64), d, a, m), I::Br(c, y, out)] = f.blocks[ask][..] else { continue }; let Some(m) = konst.get(&m) else { continue }; if d != c || y != back || l.body[out as usize] || !l.body[ask] || !s.dom(ask as u32, t as u32) { continue }
+            let step = |v: V, i: V| { let mut d = body.iter().flat_map(|b| &f.blocks[*b]).filter(|x| x.def() == Some(v)); matches!((d.next(), d.next()), (Some(I::Bits(BO::Step, IK::I64, _, x, o)), None) if *x == i && konst.get(o) == Some(&1)) };
+            // the counter: one copy in the last block, set to a known number before the loop
+            let Some(i) = f.blocks[t].iter().find_map(|x| if let I::Mov(i, b) = x { (*b == a && step(a, *i)).then_some(*i) } else { None }) else { continue }; if body.iter().flat_map(|b| &f.blocks[*b]).filter(|x| x.def() == Some(i)).count() != 1 { continue }
+            let pre: Vec<u32> = s.preds[h].iter().copied().filter(|p| *p as usize != t).collect(); let [p] = pre[..] else { continue }; let mut from = None; let mut q = p; for _ in 0..6 { if let Some(x) = f.blocks[q as usize].iter().rev().find(|x| x.def() == Some(i)) { if let I::Mov(_, b) = x { from = konst.get(b).copied() } else if let I::Const(_, k) = x { from = Some(*k) } break } match s.preds[q as usize][..] { [r] => q = r, _ => break } }
+            let Some(from) = from else { continue }; let turns = m.saturating_sub(from).max(1); if turns > 16 || n * turns as usize > 640 || all + n * turns as usize > 2500 || !tried.insert(l.head) { continue }
+            all += n; let _ = all; let base = f.blocks.len() as u32; let k = body.len() as u32; let place: HashMap<u32, u32> = body.iter().enumerate().map(|(j, b)| (*b as u32, j as u32)).collect();
+            let to = |turn: u32, x: u32| if turn == 0 { x } else { base + (turn - 1) * k + place[&x] }; let old: Vec<Vec<I>> = body.iter().map(|b| f.blocks[*b].iter().filter(|i| !matches!(i, I::Poll)).cloned().collect()).collect();
+            for turn in 0..turns as u32 { for (b, c) in body.iter().zip(&old) {
+                let mut c = c.clone(); let j = c.last_mut().unwrap(); if *b == ask && turn + 1 == turns as u32 { *j = I::Jmp(out) } else { j.retarget(|x| if *x as usize == h && *b == t { *x = if turn + 1 == turns as u32 { out } else { to(turn + 1, *x) } } else if l.body[*x as usize] { *x = to(turn, *x) }) }
+                if turn == 0 { f.blocks[*b] = c } else { f.blocks.push(c) } } }
+            any = true; tidy(&mut f.blocks); tried.clear(); continue 'again
+        }
+        break
+    } any
+}
 /// Registers that hold one number all the time.
 fn numbers(f: &IFn) -> HashMap<V, i64> { let mut sets: HashMap<V, u32> = (0..f.params).map(|p| (p, 1)).collect(); let mut k = HashMap::new(); for i in f.blocks.iter().flatten() { if let Some(d) = i.def() { *sets.entry(d).or_default() += 1 } if let I::Const(d, v) = i { k.insert(*d, *v); } } k.retain(|d, _| sets[d] == 1); k }
 /// A loop that adds to a list keeps in registers where the list is, how many elements it has and how many fit. That is written
@@ -259,6 +297,11 @@ fn thread(f: &mut IFn) -> bool {
 }
 
 // ---- every register written once
+/// Other objects than `x` for certain: at different places of one list, and each of them with one owner.
+fn others(x: V, look: &dyn Fn(&Key) -> Option<V>, m: &[u32; KINDS], places: &HashMap<(V, u8), std::collections::BTreeSet<i64>>, konst: &HashMap<i64, V>) -> Vec<V> {
+    let one = |v: V| look(&(15, v as u64, m[OWNERS] as u64, 0)).is_some(); if !one(x) { return vec![] }
+    for ((p, _), js) in places.iter().filter(|p| p.0.1 == 0 && p.1.len() <= 16) { let mut all: Vec<V> = js.iter().filter_map(|j| look(&(14, *p as u64, *konst.get(j)? as u64, m[ELEM] as u64))).collect(); if all.contains(&x) { all.retain(|y| *y != x && one(*y)); return all } } vec![]
+}
 struct Phi { d: V, a: Vec<V> }
 struct Ssa<'a> { w: &'a World, b: Blocks, phi: Vec<Vec<Phi>>, s: Shape, n: V, params: V, konst: HashMap<i64, V>, def: Vec<Option<(u32, I)>>, moved: u64 }
 type Key = (u8, u64, u64, u64);
@@ -320,12 +363,29 @@ impl<'a> Ssa<'a> {
         while again { again = false; for p in self.phi.iter().flatten() { if a[p.d as usize] && p.a.iter().any(|x| !a[*x as usize]) { a[p.d as usize] = false; again = true } } } a
     }
     /// The kinds of memory that an instruction changes.
-    fn kills(&self, i: &I) -> u64 { match i { I::Push(..) => 1 << HEAD, I::St(_, _, _, e) => 1 << (ELEM + *e as usize), I::Put(_, i, _) => 1 << field(*i), I::Rt(_, f, ..) => if self.w.changes[*f as usize] { u64::MAX } else if self.w.calm[*f as usize] { 0 } else { 1 << OWNERS }, I::Dup(..) | I::Call(..) | I::CallV(..) | I::Uniq(..) => 1 << OWNERS, _ => 0 } }
+    fn kills(&self, i: &I) -> u64 { match i { I::Push(..) => 1 << HEAD, I::St(_, _, _, e) => 1 << (ELEM + *e as usize), I::Put(_, i, _) => 1 << field(*i), I::Rt(_, f, ..) => if self.w.changes[*f as usize] { u64::MAX } else if self.w.calm[*f as usize] { 0 } else { 1 << OWNERS }, I::Dup(..) | I::Call(..) | I::CallV(..) => 1 << OWNERS, _ => 0 } }
 
+    /// Lists whose length is a known number wherever somebody asks for it: made with that many elements, and changed only by
+    /// adding, once and before all questions.
+    fn sizes(&self) -> HashMap<V, i64> {
+        let mut o = HashMap::new(); if without("sizes") || !self.b.iter().flatten().any(|i| matches!(i, I::Len(..))) { return o }
+        let mut up: Vec<V> = (0..self.n).collect(); fn top(up: &[V], mut v: V) -> V { while up[v as usize] != v { v = up[v as usize] } v } let mut join = |a: V, b: V| { let (a, b) = (top(&up, a), top(&up, b)); up[a as usize] = b };
+        for p in self.phi.iter().flatten() { for a in &p.a { join(p.d, *a) } } for i in self.b.iter().flatten() { if let I::Uniq(d, x, _) | I::Mov(d, x) = i { join(*d, *x) } }
+        let n = self.n as usize; let mut size: Vec<Option<i64>> = vec![None; n]; let mut bad = vec![false; n]; let mut more: Vec<Vec<(u32, usize)>> = vec![vec![]; n]; let mut ask: Vec<Vec<(u32, usize)>> = vec![vec![]; n]; let same: HashSet<V> = self.phi.iter().flatten().map(|p| p.d).chain(self.b.iter().flatten().filter_map(|i| if let I::Uniq(d, ..) | I::Mov(d, _) = i { Some(*d) } else { None })).collect();
+        for v in 0..self.params { bad[top(&up, v) as usize] = true } for r in self.konst.values() { bad[top(&up, *r) as usize] = true }
+        for (b, c) in self.b.iter().enumerate() { for (k, i) in c.iter().enumerate() {
+            if let Some(d) = i.def() { if !same.contains(&d) { let t = top(&up, d) as usize; let s = match i { I::Rt(_, g, a, _) if *g == self.w.list => Some(a.len() as i64 - 1), I::Rt(_, g, a, _) if *g == self.w.filled => self.k(a[0]).filter(|n| (0..1 << 40).contains(n)), _ => None }; if s.is_none() || size[t].is_some_and(|x| Some(x) != s) { bad[t] = true } size[t] = s } }
+            match i { I::Len(_, x) => ask[top(&up, *x) as usize].push((b as u32, k)), I::Push(x, v, _) => { more[top(&up, *x) as usize].push((b as u32, k)); bad[top(&up, *v) as usize] = true }
+                // inside of something else it can be reached and changed under another name
+                I::Put(_, _, v) | I::St(_, _, v, _) | I::Out(_, v) => bad[top(&up, *v) as usize] = true, I::New(_, _, _, a) => for x in a { bad[top(&up, *x) as usize] = true }, I::Rt(_, g, a, _) if self.w.keeps[*g as usize] => for x in a { bad[top(&up, *x) as usize] = true }, I::Rt(_, g, a, _) if self.w.changes[*g as usize] && !self.w.stays.contains(g) => bad[top(&up, a[0]) as usize] = true, I::CallV(_, _, a) => for x in a { bad[top(&up, *x) as usize] = true }, I::Call(_, g, a) => for (j, x) in a.iter().enumerate() { if self.w.moved[*g as usize] >> j.min(63) & 1 == 1 { bad[top(&up, *x) as usize] = true } }, _ => {} }
+        } }
+        for v in 0..self.n { let t = top(&up, v) as usize; let Some(s) = size[t] else { continue }; if bad[t] || ask[t].is_empty() || !more[t].iter().all(|(b, k)| !self.s.loops.iter().any(|l| l.body[*b as usize]) && ask[t].iter().all(|(c, j)| if b == c { k < j } else { self.s.dom(*b, *c) })) { continue } o.insert(v, s + more[t].len() as i64); }
+        o
+    }
     /// Calculates what is known already, and never the same thing twice.
     fn values(&mut self) {
-        self.index(); let alone = if without("uniq") { vec![false; self.n as usize] } else { self.alone() }; let nb = self.b.len(); let mut rep: Vec<V> = (0..self.n).collect();
-        let mut have: HashMap<Key, Vec<(u32, V)>> = HashMap::new(); let mut facts: HashMap<V, Vec<(u32, bool)>> = HashMap::new(); let mut vout: Vec<Option<[u32; KINDS]>> = vec![None; nb]; let mut ver = 1u32;
+        self.index(); let sizes = self.sizes(); let alone = if without("uniq") { vec![false; self.n as usize] } else { self.alone() }; let nb = self.b.len(); let mut rep: Vec<V> = (0..self.n).collect();
+        let mut have: HashMap<Key, Vec<(u32, V)>> = HashMap::new(); let mut facts: HashMap<V, Vec<(u32, bool)>> = HashMap::new(); let mut vout: Vec<Option<[u32; KINDS]>> = vec![None; nb]; let mut ver = 1u32; let mut places: HashMap<(V, u8), std::collections::BTreeSet<i64>> = HashMap::new();
         let lk: HashMap<u32, u64> = self.s.loops.iter().map(|l| (l.head, self.b.iter().enumerate().filter(|b| l.body[b.0]).flat_map(|b| b.1).fold(0, |m, i| m | self.kills(i)))).collect();
         fn find(rep: &[V], mut v: V) -> V { while rep[v as usize] != v { v = rep[v as usize] } v }
         for b in 0..nb as u32 {
@@ -336,7 +396,7 @@ impl<'a> Ssa<'a> {
             if let [p] = self.s.preds[bi][..] { if let Some(I::Br(c, y, n)) = self.b[p as usize].last() { if y != n { let c = find(&rep, *c); let v = *y == b; facts.entry(c).or_default().push((b, v)); if let Some(I::Not(_, x)) = self.d(c) { facts.entry(find(&rep, *x)).or_default().push((b, !v)) } } } }
             let mut keep = vec![]; for mut p in std::mem::take(&mut self.phi[bi]) { for a in &mut p.a { *a = find(&rep, *a) } let mut one = None; let mut many = false; for a in &p.a { if *a == p.d { continue } match one { None => one = Some(*a), Some(o) if o != *a => many = true, _ => {} } } if !many { if let Some(o) = one { rep[p.d as usize] = o; continue } } keep.push(p) } 
             let mut seen: HashMap<Vec<V>, V> = HashMap::new(); keep.retain(|p| match seen.get(&p.a) { Some(o) => { rep[p.d as usize] = *o; false } None => { seen.insert(p.a.clone(), p.d); true } }); self.phi[bi] = keep;
-            let mut out = Vec::with_capacity(self.b[bi].len());
+            let mut out = Vec::with_capacity(self.b[bi].len()); let mut wrote: HashMap<(V, u32), usize> = HashMap::new(); let mut dead: Vec<usize> = vec![];
             for mut i in std::mem::take(&mut self.b[bi]) {
                 // asked with the name in the program: another name for the same object may be shared later
                 let single = if let I::Uniq(_, x, _) = &i { alone.get(*x as usize) == Some(&true) } else { false };
@@ -370,21 +430,34 @@ impl<'a> Ssa<'a> {
                     I::Float(o, _, x) => R::Key((8, *o as u64, *x as u64, 0)),
                     I::Get(_, x, f) => R::Key((9, *x as u64, *f as u64, m[field(*f)] as u64)),
                     I::Tag(_, x) => { let x = self.root(*x, &rep); match self.d(x) { Some(I::New(_, t, _, _)) => R::Num(*t as i64), Some(I::Const(_, v)) if *v & 1 == 1 => R::Num(*v >> 1), _ => R::Key((10, x as u64, 0, 0)) } }
-                    I::Len(_, x) => R::Key((11, *x as u64, m[HEAD] as u64, 0)), I::Ptr(_, x) => R::Key((12, *x as u64, m[HEAD] as u64, 0)),
+                    I::Len(_, x) => if let Some(n) = sizes.get(x) { R::Num(*n) } else { R::Key((11, *x as u64, m[HEAD] as u64, 0)) }, I::Ptr(_, x) => R::Key((12, *x as u64, m[HEAD] as u64, 0)),
                     I::Chk(x, n, _) => if look(&have, &(13, *x as u64, *n as u64, 0)).is_some() || matches!((kk(*x), kk(*n)), (Some(a), Some(c)) if (a as u64) < c as u64) || self.less(*x, *n, b, &look, &known, &have, &rep) { R::Gone } else { have.entry((13, *x as u64, *n as u64, 0)).or_default().push((b, 0)); R::Keep },
-                    I::Ld(_, p, x, e) => R::Key((14, *p as u64 | (*e as u64) << 32, *x as u64, m[ELEM + *e as usize] as u64)),
-                    I::St(p, x, v, e) => { let k = |m: u32| (14, *p as u64 | (*e as u64) << 32, *x as u64, m as u64); let q = ELEM + *e as usize; if look(&have, &k(m[q])) == Some(*v) { R::Gone } else { ver += 1; m[q] = ver; have.entry(k(ver)).or_default().push((b, *v)); R::Keep } }
-                    I::Put(x, f, v) => { let o = *x as u64; let q = field(*f); if look(&have, &(9, o, *f as u64, m[q] as u64)) == Some(*v) { R::Gone } else { ver += 1; m[q] = ver; have.entry((9, o, *f as u64, ver as u64)).or_default().push((b, *v)); R::Keep } }
+                    I::Ld(_, p, x, e) => { if let Some(me) = kk(*x) { places.entry((*p, *e)).or_default().insert(me); } R::Key((14, *p as u64 | (*e as u64) << 32, *x as u64, m[ELEM + *e as usize] as u64)) }
+                    I::St(p, x, v, e) => { let k = |m: u32| (14, *p as u64 | (*e as u64) << 32, *x as u64, m as u64); let q = ELEM + *e as usize; if look(&have, &k(m[q])) == Some(*v) { R::Gone } else {
+                        // the other known places of the same list keep what they have
+                        let rest: Vec<(i64, V)> = match kk(*x) { Some(me) => places.get(&(*p, *e)).into_iter().flatten().filter(|j| **j != me).filter_map(|j| { let r = self.konst.get(j)?; look(&have, &(14, *p as u64 | (*e as u64) << 32, *r as u64, m[q] as u64)).map(|v| (*j, v)) }).collect(), None => vec![] };
+                        ver += 1; m[q] = ver; for (j, v) in rest { have.entry((14, *p as u64 | (*e as u64) << 32, self.konst[&j] as u64, ver as u64)).or_default().push((b, v)) } if let Some(me) = kk(*x) { places.entry((*p, *e)).or_default().insert(me); } have.entry(k(ver)).or_default().push((b, *v)); R::Keep } }
+                    I::Put(x, f, v) => { let o = *x as u64; let q = field(*f); if look(&have, &(9, o, *f as u64, m[q] as u64)) == Some(*v) { R::Gone } else {
+                        // objects with one owner at different places of one list are different objects: they keep what they have
+                        let rest: Vec<(V, V)> = others(*x, &|k| look(&have, k), &m, &places, &self.konst).into_iter().filter_map(|y| Some((y, look(&have, &(9, y as u64, *f as u64, m[q] as u64))?))).collect();
+                        // what was written there before was never read
+                        if let Some(at) = wrote.insert((*x, *f), out.len()) { dead.push(at) }
+                        ver += 1; m[q] = ver; for (y, v) in rest { have.entry((9, y as u64, *f as u64, ver as u64)).or_default().push((b, v)) } have.entry((9, o, *f as u64, ver as u64)).or_default().push((b, *v)); R::Keep } }
                     I::New(d, _, _, a) => { for (f, v) in a.iter().enumerate() { have.entry((9, *d as u64, f as u64, m[field(f as u32)] as u64)).or_default().push((b, *v)) } R::Keep }
                     I::Uniq(d, x, _) => if kk(*x).is_some() || single || !without("uniq") && look(&have, &(15, *x as u64, m[OWNERS] as u64, 0)).is_some() { R::Same(*x) } else {
                         // what is known about the inside of the old object is true for the new one, until one of them changes
                         let mut ks: Vec<(Key, Key)> = (0..FIELDS as u64).map(|f| { let v = m[field(f as u32)] as u64; ((9, *x as u64, f, v), (9, *d as u64, f, v)) }).collect(); ks.push(((11, *x as u64, m[HEAD] as u64, 0), (11, *d as u64, m[HEAD] as u64, 0)));
                         for (o, n) in ks { if let Some(v) = look(&have, &o) { have.entry(n).or_default().push((b, v)) } }
-                        ver += 1; m[OWNERS] = ver; have.entry((15, *d as u64, ver as u64, 0)).or_default().push((b, 0)); R::Keep },
+                        // whoever is known to have one owner was reached through others that have one, so none of them is copied here
+                        have.entry((15, *d as u64, m[OWNERS] as u64, 0)).or_default().push((b, 0)); R::Keep },
                     I::Dup(x, _) | I::Drop(x, _) if kk(*x).is_some() => R::Gone,
                     I::CallV(d, f, a) => { ver += 1; m[OWNERS] = ver; if let Some(I::New(_, t, _, _)) = self.d(*f) { let mut v = vec![*f]; v.append(a); i = I::Call(*d, *t, v) } R::Keep }
                     i => { let k = self.kills(i); if k != 0 { ver += 1; for (j, m) in m.iter_mut().enumerate() { if k >> j & 1 == 1 { *m = ver } } } R::Keep }
                 };
+                // who may read what was written last
+                if !wrote.is_empty() && !matches!(r, R::Same(_) | R::Num(_) | R::Gone) { match &i {
+                    I::Get(_, x, f) => if !matches!(&r, R::Key(k) if look(&have, k).is_some()) { let o = others(*x, &|k| look(&have, k), &m, &places, &self.konst); wrote.retain(|(y, g), _| g != f || o.contains(y)) }
+                    I::Put(..) | I::Const(..) | I::Arith(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Neg(..) | I::Conv(..) | I::Chk(..) | I::Len(..) | I::Ptr(..) | I::Ld(..) | I::St(..) | I::Str(..) | /* copies only what has several owners, and nobody writes to that */ I::Uniq(..) => {} _ => wrote.clear() } }
                 match r {
                     R::Same(v) => rep[i.def().unwrap() as usize] = v,
                     R::Num(v) => { let d = i.def().unwrap(); let k = number(&mut self.konst, &mut self.n, v); if k as usize >= rep.len() { rep.push(k); self.def.push(Some((0, I::Const(k, v)))) } rep[d as usize] = k }
@@ -392,7 +465,7 @@ impl<'a> Ssa<'a> {
                     R::Keep => { if let Some(d) = i.def() { self.def[d as usize] = Some((b, i.clone())) } out.push(i) } R::Gone => {}
                 }
             }
-            self.b[bi] = out; vout[bi] = Some(m)
+            dead.sort_unstable(); for k in dead.into_iter().rev() { out.remove(k); } self.b[bi] = out; vout[bi] = Some(m)
         }
         for c in &mut self.b { for i in c { i.change(|u| *u = find(&rep, *u), |_| {}) } }
         for b in 0..nb { let mut ph = std::mem::take(&mut self.phi[b]); for p in &mut ph { for (a, q) in p.a.iter_mut().zip(&self.s.preds[b]) { *a = find(&rep, *a);
@@ -444,11 +517,11 @@ impl<'a> Ssa<'a> {
             for b in body {
                 // runs in the first turn whatever happens
                 let always = exits.iter().all(|e| self.s.dom(b as u32, *e)) && l.latch.iter().all(|e| self.s.dom(b as u32, *e)); let mut quiet = b == head; let mut calm = quiet;
-                let c = std::mem::take(&mut self.b[b]); let mut keep = vec![];
+                let c = std::mem::take(&mut self.b[b]); let mut keep = vec![]; let asked = if let [.., I::Cmp(_, NK::I(_), d, ..), I::Br(x, ..)] = &c[..] { if d == x { Some(*d) } else { None } } else { None };
                 for i in c {
                     let mut fixed = true; i.uses(|u| fixed &= !body_set[at[u as usize] as usize] || self.konst_def(u));
                     let free = |k: usize| kill >> k & 1 == 0;
-                    let go = fixed && match &i { I::Str(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Neg(NK::F, ..) => true, I::Arith(op, NK::F, ..) if *op != Op::Rem => true, I::Conv(a, t, ..) if fits(*a, *t) || *t == NK::F => true, I::Len(..) | I::Ptr(..) => free(HEAD), I::Get(_, _, f) => always && calm && free(field(*f)), I::Tag(..) => always, I::Chk(..) | I::Arith(..) | I::Neg(..) | I::Conv(..) => quiet, I::Ld(_, _, _, e) => always && quiet && free(ELEM + *e as usize), _ => false };
+                    let go = fixed && match &i { /* one instruction together with its branch; its answer would only take a register */ I::Cmp(_, _, d, ..) if Some(*d) == asked => false, I::Str(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Neg(NK::F, ..) => true, I::Arith(op, NK::F, ..) if *op != Op::Rem => true, I::Conv(a, t, ..) if fits(*a, *t) || *t == NK::F => true, I::Len(..) | I::Ptr(..) => free(HEAD), I::Get(_, _, f) => always && calm && free(field(*f)), I::Tag(..) => always, I::Chk(..) | I::Arith(..) | I::Neg(..) | I::Conv(..) => quiet, I::Ld(_, _, _, e) => always && quiet && free(ELEM + *e as usize), _ => false };
                     if go { if let Some(d) = i.def() { at[d as usize] = pre } up.push(i) } else { // an object from outside the loop has its fields, whatever place of a list is looked at first
                         calm &= matches!(i, I::Chk(..) | I::Arith(..) | I::Uniq(..) | I::Put(..) | I::Get(..) | I::Ld(..) | I::St(..) | I::Len(..) | I::Ptr(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Str(..));
                         quiet &= matches!(i, I::Get(..) | I::Ld(..) | I::Len(..) | I::Ptr(..) | I::Cmp(..) | I::Bits(..) | I::Float(..) | I::Not(..) | I::Tag(..) | I::Str(..) | I::Arith(_, NK::F, ..)); keep.push(i) }
@@ -585,7 +658,7 @@ fn idle(i: &I) -> bool { match i { I::Const(..) | I::Str(..) | I::Mov(..) | I::C
     use super::*;
     /// The optimizer must know every built-in function that changes something in place, or it would trust old values.
     #[test] fn the_list_of_changing_functions_is_complete() {
-        let mut n = 0; for (_, src) in crate::run::LIBS { for l in src.lines() { let Some(r) = l.strip_prefix("extern fn ") else { continue }; let name = &r[..r.find(['<', '(']).unwrap()]; let head = &r[r.find('(').unwrap()..]; if head.contains("mut ") { assert!(CHANGES.contains(&name), "{name} takes something `mut`"); n += 1 } } } assert_eq!(n + 3, CHANGES.len());
+        let mut n = 0; for (_, src) in crate::run::LIBS { for l in src.lines() { let Some(r) = l.strip_prefix("extern fn ") else { continue }; let name = &r[..r.find(['<', '(']).unwrap()]; let head = &r[r.find('(').unwrap()..]; if head.contains("mut ") { assert!(CHANGES.contains(&name), "{name} takes something `mut`"); n += 1 } } } assert_eq!(n + 4, CHANGES.len());
         // a page must know every name, or the compiler inside it stops
         let page = include_str!("web.rs"); let far = [crate::svc::TABLE, crate::net::TABLE, crate::live::TABLE, crate::task::TABLE, crate::os::TABLE, crate::page::TABLE].concat(); for t in far { assert!(rt::AWAY.contains(&t.0) || page.contains(&format!("(\"{}\",", t.0)), "{} is missing in rt::AWAY", t.0) }
         for l in [CHANGES, KEEPS, CALM, READS, FRESH] { for x in l { /* `Push` is an instruction of its own */ assert!(*x == "List.push" || rt::TABLE.iter().any(|t| t.0 == *x), "there is no {x}"); assert!(CHANGES.contains(x) as u8 + READS.contains(x) as u8 <= 1) } }

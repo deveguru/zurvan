@@ -42,25 +42,25 @@ const PASS: [u8; 7] = [DI, SI, DX, 8, 9, 10, 11];
 /// Registers that a call may change, and those that it keeps.
 const LOSE: [u8; 7] = [SI, DI, 8, 9, 10, 11, DX]; const KEEP: [u8; 5] = [BX, BP, 12, 13, 14];
 
-#[derive(Clone, Copy, PartialEq, Debug)] enum L { R(u8), X(u8), S(u32), K(i64), /** both numbers of a pair */ Y(u8) }
-#[derive(Clone, Copy)] enum M { R(u8), B(u8, i32), I(u8, u8, u8, i32), Pool(u32) }
+#[derive(Clone, Copy, PartialEq, Debug)] enum L { R(u8), X(u8), S(u32), K(i64), /** both numbers of a pair, and a pair of the same known number */ Y(u8), KK(i64) }
+#[derive(Clone, Copy)] enum M { R(u8), B(u8, i32), I(u8, u8, u8, i32), Pool(u32), /** 16 bytes */ Pool2(u32) }
 // conditions as the machine numbers them
 const O: u8 = 0; const B: u8 = 2; const AE: u8 = 3; const E: u8 = 4; const NE: u8 = 5; const BE: u8 = 6; const A: u8 = 7; const P: u8 = 10; const NP: u8 = 11; const LT: u8 = 12; const GE: u8 = 13; const LE: u8 = 14; const GT: u8 = 15;
 /// Two conditions of decimal numbers need two flags: equal (and no NaN), and its opposite.
 #[derive(Clone, Copy)] enum C { One(u8), EqF, NeF }
 
-struct Asm { b: Vec<u8>, labels: Vec<usize>, fix: Vec<(usize, u32)>, calls: Vec<(usize, u32)>, pool: Vec<u64>, pfix: Vec<(usize, u32)>, tables: Vec<(usize, usize, u32)> }
+struct Asm { b: Vec<u8>, labels: Vec<usize>, fix: Vec<(usize, u32)>, calls: Vec<(usize, u32)>, pool: Vec<u64>, pfix: Vec<(usize, u32)>, pool2: Vec<u64>, pfix2: Vec<(usize, u32)>, tables: Vec<(usize, usize, u32)> }
 impl Asm {
     fn label(&mut self) -> u32 { self.labels.push(usize::MAX); self.labels.len() as u32 - 1 }
     fn here(&mut self, l: u32) { self.labels[l as usize] = self.b.len() }
     fn i32(&mut self, v: i32) { self.b.extend(v.to_le_bytes()) }
     /// prefix, REX, code, ModRM and what follows it
     fn op(&mut self, pre: u8, w: bool, code: &[u8], reg: u8, m: M, byte: bool) {
-        if pre != 0 { self.b.push(pre) } let (x, bb) = match m { M::R(r) => (0, r), M::B(b, _) => (0, b), M::I(b, i, _, _) => (i, b), M::Pool(_) => (0, 0) };
+        if pre != 0 { self.b.push(pre) } let (x, bb) = match m { M::R(r) => (0, r), M::B(b, _) => (0, b), M::I(b, i, _, _) => (i, b), M::Pool(_) | M::Pool2(_) => (0, 0) };
         let rex = (w as u8) << 3 | (reg >> 3) << 2 | (x >> 3) << 1 | bb >> 3; if rex != 0 || byte && (reg >= 4 || matches!(m, M::R(r) if r >= 4)) { self.b.push(0x40 | rex) } self.b.extend(code); let g = (reg & 7) << 3;
         let disp = |d: i32, b: u8| if d == 0 && b & 7 != 5 { 0u8 } else if d as i8 as i32 == d { 1 } else { 2 };
         match m {
-            M::R(r) => self.b.push(0xC0 | g | r & 7), M::Pool(k) => { self.b.push(g | 5); self.pfix.push((self.b.len(), k)); self.i32(0) }
+            M::R(r) => self.b.push(0xC0 | g | r & 7), M::Pool(k) => { self.b.push(g | 5); self.pfix.push((self.b.len(), k)); self.i32(0) } M::Pool2(k) => { self.b.push(g | 5); self.pfix2.push((self.b.len(), k)); self.i32(0) }
             M::B(b, d) => { let k = disp(d, b); self.b.push(k << 6 | g | b & 7); if b & 7 == 4 { self.b.push(0x24) } if k == 1 { self.b.push(d as u8) } else if k == 2 { self.i32(d) } }
             M::I(b, i, s, d) => { let k = disp(d, b); self.b.push(k << 6 | g | 4); self.b.push(s << 6 | (i & 7) << 3 | b & 7); if k == 1 { self.b.push(d as u8) } else if k == 2 { self.i32(d) } }
         }
@@ -88,11 +88,12 @@ impl Asm {
     fn to_x(&mut self, d: u8, s: u8) { self.op(0x66, true, &[0x0F, 0x6E], d, M::R(s), false) }
     fn from_x(&mut self, d: u8, s: u8) { self.op(0x66, true, &[0x0F, 0x7E], s, M::R(d), false) }
     fn lit(&mut self, v: i64) -> M { let v = v as u64; let i = self.pool.iter().position(|x| *x == v).unwrap_or_else(|| { self.pool.push(v); self.pool.len() - 1 }); M::Pool(i as u32) }
+    fn lit2(&mut self, v: i64) -> M { let v = v as u64; let i = self.pool2.iter().position(|x| *x == v).unwrap_or_else(|| { self.pool2.push(v); self.pool2.len() - 1 }); M::Pool2(i as u32) }
 }
 
 /// All functions that `keep` names.
 pub fn compile(p: &IProg, keep: &[bool]) -> Result<Code, String> {
-    let mut a = Asm { b: vec![], labels: vec![], fix: vec![], calls: vec![], pool: vec![], pfix: vec![], tables: vec![] };
+    let mut a = Asm { b: vec![], labels: vec![], fix: vec![], calls: vec![], pool: vec![], pfix: vec![], pool2: vec![], pfix2: vec![], tables: vec![] };
     // the way in: (task, function, arguments) as every system-V function gets them
     for r in [BX, BP, 12, 13, 14, 15] { push(&mut a, r) } a.alu_i(5, true, M::R(SP), 8); a.mov(CTX, DI); a.mov(AX, SI); a.mov(BX, DX); for (i, r) in PASS.iter().enumerate() { a.load(*r, M::B(BX, 8 * i as i32)) } a.b.extend([0xFF, 0xD0]); a.alu_i(0, true, M::R(SP), 8); for r in [15, 14, 13, 12, BP, BX] { pop(&mut a, r) } a.b.push(0xC3);
     let ways = ways(&mut a); let mut at = vec![NONE; p.fns.len()]; let mut calls = vec![];
@@ -133,13 +134,13 @@ fn join(a: &Seg, b: &Seg) -> Seg { let mut v: Seg = Vec::with_capacity(a.len() +
 enum Late { Trap(u32, u32, L, L, i64, Site), Slow { from: u32, back: u32, live: Vec<(L, u32)>, call: usize, a: Vec<(L, L)>, buf: Vec<L>, extra: Vec<(u8, i64)>, to: Option<L>, put: Option<(V, V)> } }
 /// A function with more than this on the stack looks for room itself, the others live from the spare part.
 const WIDE: i32 = 1 << 10;
-struct Gen<'a> { f: &'a IFn, /** registers that hold two numbers */ wide: Vec<bool>, a: &'a mut Asm, loc: Vec<L>, order: Vec<u32>, start: Vec<u32>, depth: Vec<u32>, seg: Vec<Seg>, up: Vec<u32>, home: HashMap<u32, u32>, slots: Vec<Seg>, late: Vec<Late>, saved: Vec<u8>, buf: u32, frame: i32, leaf: bool, fused: Vec<bool>, spot: Vec<bool>, prev: Option<&'a I>, blk: Vec<u32>, out: u32, uses: Vec<u32>, keep: HashMap<u32, Vec<(L, u32)>>, to: Vec<u32> }
+struct Gen<'a> { f: &'a IFn, /** registers that hold two numbers */ wide: Vec<bool>, a: &'a mut Asm, loc: Vec<L>, order: Vec<u32>, start: Vec<u32>, depth: Vec<u32>, seg: Vec<Seg>, up: Vec<u32>, home: HashMap<u32, u32>, slots: Vec<Seg>, late: Vec<Late>, saved: Vec<u8>, buf: u32, frame: i32, leaf: bool, fused: Vec<bool>, spot: Vec<bool>, prev: Option<&'a I>, /** this value lives on the stack, but the last instruction left it in X15 too */ just: Option<V>, /** the flags of the processor belong to this value */ flags: Option<V>, blk: Vec<u32>, out: u32, uses: Vec<u32>, keep: HashMap<u32, Vec<(L, u32)>>, to: Vec<u32> }
 fn real_call(i: &I) -> bool { matches!(i, I::Call(..) | I::CallV(..) | I::Rt(..) | I::Pack(_) | I::Arith(Op::Rem, NK::F, ..)) }
 /// Whether it needs DX for itself.
 fn takes_dx(i: &I) -> bool { matches!(i, I::Arith(Op::Div | Op::Rem, NK::I(_), ..) | I::Arith(Op::Mul, NK::I(IK::U64), ..)) }
 
 impl<'a> Gen<'a> {
-    fn new(f: &'a IFn, wide: Vec<bool>, a: &'a mut Asm) -> Self { let s = Shape::new(&f.blocks); a.labels.clear(); a.fix.clear(); a.pool.clear(); a.pfix.clear(); a.tables.clear(); Gen { f, wide, a, loc: vec![L::S(0); f.regs as usize], order: line(f, &s), start: vec![], depth: s.depth, seg: vec![], up: (0..f.regs).collect(), home: HashMap::new(), slots: vec![], late: vec![], saved: vec![], buf: 0, frame: 0, leaf: true, fused: vec![], spot: vec![], prev: None, blk: vec![], out: 0, uses: vec![0; f.regs as usize], keep: HashMap::new(), to: vec![0; f.blocks.len()] } }
+    fn new(f: &'a IFn, wide: Vec<bool>, a: &'a mut Asm) -> Self { let s = Shape::new(&f.blocks); a.labels.clear(); a.fix.clear(); a.pool.clear(); a.pfix.clear(); a.pool2.clear(); a.pfix2.clear(); a.tables.clear(); Gen { f, wide, a, loc: vec![L::S(0); f.regs as usize], order: line(f, &s), start: vec![], depth: s.depth, seg: vec![], up: (0..f.regs).collect(), home: HashMap::new(), slots: vec![], late: vec![], saved: vec![], buf: 0, frame: 0, leaf: true, fused: vec![], spot: vec![], prev: None, just: None, flags: None, blk: vec![], out: 0, uses: vec![0; f.regs as usize], keep: HashMap::new(), to: vec![0; f.blocks.len()] } }
     fn top(&self, mut v: V) -> V { while self.up[v as usize] != v { v = self.up[v as usize] } v }
 
     // ---- who gets which register
@@ -147,6 +148,7 @@ impl<'a> Gen<'a> {
         let f = self.f; let n = f.regs as usize; let live = live_in(&f.blocks, f.regs); let mut defs = vec![0u32; n]; let mut one: Vec<Option<i64>> = vec![None; n];
         for i in f.blocks.iter().flatten() { let u = &mut self.uses; i.look(|x| u[x as usize] += 1, |d| defs[d as usize] += 1); if let I::Const(d, k) = i { one[*d as usize] = Some(*k) } } for p in 0..f.params as usize { defs[p] += 1 }
         for v in 0..n { if defs[v] != 1 { one[v] = None } }
+        let pair: Vec<Option<i64>> = { let mut p = vec![None; n]; for i in f.blocks.iter().flatten() { if let I::Both(d, x) = i { if defs[*d as usize] == 1 { p[*d as usize] = one[*x as usize] } } } p };
         // a comparison right before its only branch needs no register
         self.fused = vec![false; n]; for c in &f.blocks { if let [.., I::Cmp(_, _, d, ..), I::Br(x, ..)] = &c[..] { if d == x && self.uses[*d as usize] == 1 && defs[*d as usize] == 1 { self.fused[*d as usize] = true } } }
         // positions: an instruction reads at 2k and writes at 2k + 1; the parameters are written at 1
@@ -163,8 +165,8 @@ impl<'a> Gen<'a> {
                 if let Some(d) = i.def() { let e = end.remove(&d).unwrap_or(2 * q + 2); seg[d as usize].push((2 * q + 1, e)); }
                 if let I::Own(_, _, p, x, _) = i { for u in [p, x] { end.entry(*u).or_insert(2 * q + 2); } } i.uses(|u| { end.entry(u).or_insert(2 * q + 1); });
                 let mut fl = |v: V| wf[v as usize] += w; let mut other = |v: V| wi[v as usize] += w;
-                match i { I::Arith(op, _, d, x, y, _) => { near.push((0.5 * w, *d, *x)); if matches!(op, Op::Add | Op::Mul) { near.push((0.4 * w, *d, *y)) } else { apart.push((*d, *y)) } } I::Bits(o, _, d, x, y) => { near.push((0.5 * w, *d, *x)); if !matches!(o, BO::Sub | BO::Shl | BO::Shr) { near.push((0.4 * w, *d, *y)) } } I::Uniq(d, x, _) | I::Own(d, x, ..) => near.push((w, *d, *x)), I::Arith2(op, d, x, y) => { near.push((0.5 * w, *d, *x)); if matches!(op, Op::Add | Op::Mul) { near.push((0.4 * w, *d, *y)) } else { apart.push((*d, *y)) } } I::Sum2(d, x) | I::Both(d, x) => near.push((0.3 * w, *d, *x)), _ => {} }
-                match i { I::Get2(d, x, _) => { fl(*d); other(*x) } I::Put2(x, _, v) => { other(*x); fl(*v) } I::Both(d, x) | I::Sum2(d, x) => { fl(*d); fl(*x) } I::Arith2(_, d, x, y) => { fl(*d); fl(*x); fl(*y) } I::Arith(_, NK::F, d, x, y, _) => { fl(*d); fl(*x); fl(*y) } I::Cmp(_, NK::F, d, x, y) => { fl(*x); fl(*y); other(*d) } I::Neg(NK::F, d, x, _) | I::Float(_, d, x) => { fl(*d); fl(*x) } I::Conv(a, t, d, x, _) => { if *a == NK::F { fl(*x) } else { other(*x) } if *t == NK::F { fl(*d) } else { other(*d) } }
+                match i { I::Arith(op, _, d, x, y, _) => { near.push((0.5 * w, *d, *x)); if matches!(op, Op::Add | Op::Mul) { near.push((0.4 * w, *d, *y)) } else { apart.push((*d, *y)) } } I::Bits(o, _, d, x, y) => { near.push((0.5 * w, *d, *x)); if !matches!(o, BO::Sub | BO::Shl | BO::Shr) { near.push((0.4 * w, *d, *y)) } } I::Uniq(d, x, _) | I::Own(d, x, ..) => near.push((w, *d, *x)), I::Arith2(op, d, x, y) => { near.push((0.5 * w, *d, *x)); if matches!(op, Op::Add | Op::Mul) { near.push((0.4 * w, *d, *y)) } else { apart.push((*d, *y)) } } I::Join(d, x, y) | I::Sums(d, x, y) => { near.push((0.5 * w, *d, *x)); apart.push((*d, *y)) } I::Sqrt2(d, x) | I::Half(d, x, false) | I::Sum2(d, x) | I::Both(d, x) => near.push((0.3 * w, *d, *x)), _ => {} }
+                match i { I::Get2(d, x, _) => { fl(*d); other(*x) } I::Put2(x, _, v) => { other(*x); fl(*v) } I::Both(d, x) | I::Sum2(d, x) | I::Half(d, x, _) | I::Sqrt2(d, x) | I::Upper2(d, x) => { fl(*d); fl(*x) } I::Join(d, x, y) | I::Sums(d, x, y) => { fl(*d); fl(*x); fl(*y) } I::Load2(d, x, _, y, _) => { fl(*d); other(*x); other(*y) } I::Arith2(_, d, x, y) => { fl(*d); fl(*x); fl(*y) } I::Arith(_, NK::F, d, x, y, _) => { fl(*d); fl(*x); fl(*y) } I::Cmp(_, NK::F, d, x, y) => { fl(*x); fl(*y); other(*d) } I::Neg(NK::F, d, x, _) | I::Float(_, d, x) => { fl(*d); fl(*x) } I::Conv(a, t, d, x, _) => { if *a == NK::F { fl(*x) } else { other(*x) } if *t == NK::F { fl(*d) } else { other(*d) } }
                     I::Mov(d, x) => { plain[*d as usize] += w; plain[*x as usize] += w; mv.push((w, *d, *x)) } I::Get(d, x, _) => { plain[*d as usize] += w; other(*x) } I::Ld(d, p, x, _) => { plain[*d as usize] += w; other(*p); other(*x) } I::St(p, x, v, _) => { other(*p); other(*x); plain[*v as usize] += w } I::Put(x, _, v) => { other(*x); plain[*v as usize] += w } I::Push(x, v, _) => { other(*x); plain[*v as usize] += w }
                     I::Call(_, _, a) => for (k, x) in a.iter().enumerate() { plain[*x as usize] += w; if let Some(r) = PASS.get(k) { hint[*x as usize].push((w, *r as u32, true)) } }, I::Rt(_, _, a, _) | I::New(_, _, _, a) => a.iter().for_each(|x| plain[*x as usize] += w), i => i.look(&mut other, |_| {}) } if let I::Call(d, ..) | I::Rt(d, ..) | I::CallV(d, ..) | I::New(d, ..) = i { plain[*d as usize] += w }
             }
@@ -183,7 +185,7 @@ impl<'a> Gen<'a> {
         let mut not: HashMap<V, Vec<V>> = HashMap::new(); for (d, y) in apart { let (a, b) = (self.top(d), self.top(y)); if a != b { not.entry(a).or_default().push(b); not.entry(b).or_default().push(a) } }
         cross.sort_unstable_by_key(|x| x.0); dx.sort_unstable();
         let mut busy: Vec<Seg> = vec![vec![]; 32]; busy[DX as usize] = dx; let mut todo: Vec<(f64, V, f64, f64)> = vec![];
-        for v in 0..f.regs { let i = v as usize; if self.up[i] != v { continue } if let Some(k) = one[i] { self.loc[i] = L::K(k); continue } if self.fused[i] || self.spot[i] || seg[i].is_empty() { self.loc[i] = L::R(AX); continue }
+        for v in 0..f.regs { let i = v as usize; if self.up[i] != v { continue } if let Some(k) = one[i] { self.loc[i] = L::K(k); continue } if let Some(k) = pair[i] { self.loc[i] = L::KK(k); continue } if self.fused[i] || self.spot[i] || seg[i].is_empty() { self.loc[i] = L::R(AX); continue }
             let c: f64 = seg[i].iter().map(|s| { let k = cross.partition_point(|c| 2 * c.0 < s.0); cross[k..].iter().take_while(|c| 2 * c.0 + 1 < s.1).map(|c| c.1).sum::<f64>() }).sum(); let w = wi[i] + wf[i] + plain[i]; let len: u32 = seg[i].iter().map(|s| s.1 - s.0).sum(); todo.push((w / (len as f64 + 4.), v, w, c)) }
         todo.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         for (_, v, w, c) in todo {
@@ -197,7 +199,7 @@ impl<'a> Gen<'a> {
         }
         for v in 0..f.regs { let t = self.top(v); self.loc[v as usize] = self.loc[t as usize] } self.seg = seg;
         // values that live in a register that calls change have a place on the stack for that time
-        for v in 0..f.regs { let i = v as usize; if self.up[i] == v && !self.home.contains_key(&v) && !self.fused[i] && !self.spot[i] && !self.seg[i].is_empty() && match self.loc[i] { L::R(r) => LOSE.contains(&r), L::X(_) => true, _ => false } { let s = self.slot(&self.seg[i].clone(), self.wide[i]); self.home.insert(v, s); } }
+        for v in 0..f.regs { let i = v as usize; if self.up[i] == v && !self.home.contains_key(&v) && !self.fused[i] && !self.spot[i] && !self.seg[i].is_empty() && match self.loc[i] { L::R(r) => LOSE.contains(&r), L::X(_) => true, _ => false } && self.wide.len() > i { let s = self.slot(&self.seg[i].clone(), self.wide[i]); self.home.insert(v, s); } }
     }
     fn slot(&mut self, s: &Seg, two: bool) -> u32 {
         if two { for i in 1..self.slots.len().min(200) { if !meet(&self.slots[i - 1], s) && !meet(&self.slots[i], s) { for b in &mut self.slots[i - 1..=i] { *b = join(b, s) } return i as u32 - 1 } } self.slots.extend([s.clone(), s.clone()]); return self.slots.len() as u32 - 2 }
@@ -211,7 +213,7 @@ impl<'a> Gen<'a> {
 
     // ---- places
     fn s(&self, s: u32) -> M { M::B(SP, (8 * (self.buf + s)) as i32) }
-    fn at(&self, v: V) -> L { self.loc[v as usize] }
+    fn at(&self, v: V) -> L { if self.just == Some(v) { return L::X(X15) } self.loc[v as usize] }
     fn stop(&mut self, why: u32, c: u8, x: L, y: L, k: i64, s: Site) { let l = self.a.label(); self.a.jc(c, l); self.late.push(Late::Trap(l, why, x, y, k, s)) }
     /// The value in a machine register: its own, or `t`.
     fn g(&mut self, v: V, t: u8) -> u8 { match self.at(v) { L::R(r) => r, l => { self.put(L::R(t), l); t } } }
@@ -219,13 +221,13 @@ impl<'a> Gen<'a> {
     /// Where a result is calculated; `fin` brings it home.
     fn d(&self, v: V) -> u8 { if let L::R(r) = self.at(v) { r } else { AX } }
     fn dx(&self, v: V) -> u8 { if let L::X(r) = self.at(v) { r } else { X15 } }
-    fn fin(&mut self, v: V, r: u8) { let l = self.at(v); self.put(l, L::R(r)) }
-    fn finx(&mut self, v: V, r: u8) { let l = self.at(v); self.put(l, L::X(r)) }
+    fn fin(&mut self, v: V, r: u8) { let l = self.loc[v as usize]; self.put(l, L::R(r)) }
+    fn finx(&mut self, v: V, r: u8) { let l = self.loc[v as usize]; self.put(l, L::X(r)) }
     /// The second operand of an instruction, from memory when it lives there. A number that is too long goes to `t`.
     fn m(&mut self, v: V, t: u8) -> M { match self.at(v) { L::R(r) => M::R(r), L::S(s) => self.s(s), l => { self.put(L::R(t), l); M::R(t) } } }
     fn mx(&mut self, v: V, t: u8) -> M { match self.at(v) { L::X(r) => M::R(r), L::S(s) => self.s(s), L::K(k) => self.a.lit(k), l => { self.put(L::X(t), l); M::R(t) } } }
     /// Both numbers of a pair in a register, and a pair that was calculated in `r` to its place.
-    fn y(&mut self, v: V, t: u8) -> u8 { match self.at(v) { L::X(r) => r, L::S(s) => { self.put(L::Y(t), L::S(s)); t } _ => unreachable!("a pair lives with decimal numbers") } }
+    fn y(&mut self, v: V, t: u8) -> u8 { match self.at(v) { L::X(r) => r, L::S(s) => { self.put(L::Y(t), L::S(s)); t } L::KK(k) => { let m = self.a.lit2(k); self.a.sse(0, 0x28, t, m); t } _ => unreachable!("a pair lives with decimal numbers") } }
     fn pair(&mut self, v: V, r: u8) { if let L::S(s) = self.at(v) { self.put(L::S(s), L::Y(r)) } }
     fn small(&self, v: V) -> Option<i32> { if let L::K(k) = self.at(v) { i32::try_from(k).ok() } else { None } }
     /// Moves one value; memory to memory goes through CX. The flags stay.
@@ -236,7 +238,7 @@ impl<'a> Gen<'a> {
             (L::X(d), L::X(s)) => self.a.fmov(d, s), (L::X(d), L::R(s)) => self.a.to_x(d, s), (L::X(d), L::S(s)) => { let m = self.s(s); self.a.sse(0xF2, 0x10, d, m) } (L::X(d), L::K(0)) => self.a.sse(0, 0x57, d, M::R(d)), (L::X(d), L::K(k)) => { let m = self.a.lit(k); self.a.sse(0xF2, 0x10, d, m) }
             (L::S(d), L::R(s)) => { let m = self.s(d); self.a.store(s, m) } (L::S(d), L::X(s)) => { let m = self.s(d); self.a.sse(0xF2, 0x11, s, m) }
             (L::S(d), L::K(k)) if k as i32 as i64 == k => { let m = self.s(d); self.a.q(0xC7, 0, m); self.a.i32(k as i32) }
-            (L::S(_), L::S(_) | L::K(_)) => { self.put(L::R(CX), s); self.put(d, L::R(CX)) } (L::Y(d), L::S(s)) => { let m = self.s(s); self.a.sse(0x66, 0x10, d, m) } (L::S(d), L::Y(s)) => { let m = self.s(d); self.a.sse(0x66, 0x11, s, m) } (L::K(_), _) | (L::Y(_), _) | (_, L::Y(_)) => unreachable!("a number is never written, a pair goes to its own place"),
+            (L::S(_), L::S(_) | L::K(_)) => { self.put(L::R(CX), s); self.put(d, L::R(CX)) } (L::Y(d), L::S(s)) => { let m = self.s(s); self.a.sse(0x66, 0x10, d, m) } (L::S(d), L::Y(s)) => { let m = self.s(d); self.a.sse(0x66, 0x11, s, m) } (L::K(_) | L::KK(_), _) | (L::Y(_), _) | (_, L::Y(_) | L::KK(_)) => unreachable!("a number is never written, a pair goes to its own place"),
         }
     }
     /// Many moves at the same moment. AX and CX must be free.
@@ -280,6 +282,7 @@ impl<'a> Gen<'a> {
         // ---- numbers and jumps
         for (pos, l) in &self.a.fix { let d = self.a.labels[*l as usize] as i64 - (*pos as i64 + 4); debug_assert!(self.a.labels[*l as usize] != usize::MAX); self.a.b[*pos..*pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) }
         for (pos, base, l) in std::mem::take(&mut self.a.tables) { let d = self.a.labels[l as usize] as i64 - base as i64; self.a.b[pos..pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) }
+        if !self.a.pool2.is_empty() { while self.a.b.len() % 16 != 0 { self.a.b.push(0xCC) } let base = self.a.b.len(); for v in std::mem::take(&mut self.a.pool2) { for _ in 0..2 { self.a.b.extend(v.to_le_bytes()) } } for (pos, k) in std::mem::take(&mut self.a.pfix2) { let d = (base + 16 * k as usize) as i64 - (pos as i64 + 4); self.a.b[pos..pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) } }
         if !self.a.pool.is_empty() { while self.a.b.len() % 8 != 0 { self.a.b.push(0xCC) } let base = self.a.b.len(); for v in std::mem::take(&mut self.a.pool) { self.a.b.extend(v.to_le_bytes()) } for (pos, k) in std::mem::take(&mut self.a.pfix) { let d = (base + 8 * k as usize) as i64 - (pos as i64 + 4); self.a.b[pos..pos + 4].copy_from_slice(&(d as i32).to_le_bytes()) } }
     }
     fn go(&mut self, c: C, y: u32, n: u32, after: u32) {
@@ -366,6 +369,14 @@ impl<'a> Gen<'a> {
 
     // ---- one instruction
     fn one(&mut self, i: &I, next: Option<&I>, k: u32, after: u32) {
+        let flags = self.flags.take(); let plain = matches!(i, I::Arith(Op::Add | Op::Sub | Op::Mul | Op::Div, NK::F, ..) | I::Arith2(..) | I::Both(..) | I::Sum2(..) | I::Half(..) | I::Join(..) | I::Sqrt2(..) | I::Upper2(..) | I::Load2(..) | I::Sums(..) | I::Float(FO::Sqrt, ..) | I::Get2(..));
+        if !plain && !matches!(i, I::Put(..) | I::Put2(..)) || i.def().is_some() && i.def() == self.just { self.just = None }
+        // a decimal number that is read into its place on the stack and used at once goes through X15 and not through AX
+        let float = matches!((i, next), (I::Get(d, ..) | I::Ld(d, _, _, ek::W8), Some(I::Arith(Op::Add | Op::Sub | Op::Mul | Op::Div, NK::F, _, x, y, _) | I::Join(_, x, y))) if x == d || y == d) && i.def().is_some_and(|d| matches!(self.loc[d as usize], L::S(_)) && !self.spot[d as usize]);
+        if float { let d = i.def().unwrap(); let m = match i { I::Get(_, x, f) => { let b = self.g(*x, AX); M::B(b, (O_FIELDS + 8 * *f as usize) as i32) } I::Ld(_, p, x, _) => self.place(*p, *x, ek::W8), _ => unreachable!() }; self.a.sse(0xF2, 0x10, X15, m); self.finx(d, X15) } else { self.short(i, next, k, after, flags) }
+        self.just = i.def().filter(|d| (plain || float) && matches!(self.loc[*d as usize], L::S(_)) && !self.spot[*d as usize]);
+    }
+    fn short(&mut self, i: &I, next: Option<&I>, k: u32, after: u32, flags: Option<V>) {
         if let I::Get(d, ..) | I::Ld(d, ..) = i { if self.spot[*d as usize] { return } }
         match i {
             I::Const(d, v) => { let l = self.at(*d); if !matches!(l, L::K(_)) { self.put(l, L::K(*v)) } } I::Mov(d, s) => { let (d, s) = (self.at(*d), self.at(*s)); self.put(d, s) }
@@ -378,8 +389,9 @@ impl<'a> Gen<'a> {
                 if self.spot[x as usize] { std::mem::swap(&mut x, &mut y) }
                 let m = if self.spot[y as usize] { match self.prev { Some(I::Get(_, b, i)) => { let b = self.g(*b, AX); M::B(b, (O_FIELDS + 8 * *i as usize) as i32) } Some(I::Ld(_, p, i, _)) => self.place(*p, *i, ek::W8), _ => unreachable!() } } else if self.at(y) == L::X(r) && self.at(x) != L::X(r) { self.a.fmov(X14, r); M::R(X14) } else { self.mx(y, X14) }; let l = self.at(x); self.put(L::X(r), l); self.a.sse(0xF2, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, r, m); self.finx(*d, r)
             }
-            I::Arith(op, NK::I(nk), d, x, y, s) => self.arith(*op, *nk, *d, *x, *y, *s),
-            I::Cmp(op, nk, d, x, y) => { let c = self.cmp(*op, *nk, *x, *y); if self.fused[*d as usize] { if let Some(I::Br(_, y, n)) = next { self.go(c, *y, *n, after) } } else { self.set(*d, c) } }
+            I::Arith(op, NK::I(nk), d, x, y, s) => { self.arith(*op, *nk, *d, *x, *y, *s); if *nk == IK::I64 && matches!(op, Op::Add | Op::Sub) && matches!(self.at(*d), L::R(_)) { self.flags = Some(*d) } }
+            I::Cmp(op, nk, d, x, y) => { // adding and subtracting compare with zero on the way
+                let c = if flags == Some(*x) && *nk == NK::I(IK::I64) && self.at(*y) == L::K(0) { C::One(match op { Op::Eq => E, Op::Ne => NE, Op::Lt => LT, Op::Le => LE, Op::Gt => GT, _ => GE }) } else { self.cmp(*op, *nk, *x, *y) }; if self.fused[*d as usize] { if let Some(I::Br(_, y, n)) = next { self.go(c, *y, *n, after) } } else { self.set(*d, c) } }
             I::Neg(NK::F, d, x, _) => { let l = self.at(*x); self.put(L::R(AX), l); self.a.op(0, true, &[0x0F, 0xBA], 7, M::R(AX), false); self.a.b.push(63); self.fin(*d, AX) }
             I::Neg(NK::I(nk), d, x, s) => { let code = kn(NK::I(*nk)); let l = self.at(*x); self.put(L::R(AX), l); self.a.q(0xF7, 3, M::R(AX)); if nk.signed() { if *nk == IK::I64 { self.stop(T_OVER, O, L::K(0), L::K(0), code, *s) } else { self.fit(AX, *nk, T_OVER, L::K(0), code, *s) } } else { self.stop(T_OVER, NE, L::K(0), L::K(0), code, *s) } self.fin(*d, AX) }
             I::Not(d, x) => { let r = self.g(*x, AX); self.a.test(r); self.set(*d, C::One(E)) }
@@ -430,11 +442,18 @@ impl<'a> Gen<'a> {
             I::Get2(d, x, f) => { let b = self.g(*x, AX); let r = self.dx(*d); self.a.sse(0x66, 0x10, r, M::B(b, (O_FIELDS + 8 * *f as usize) as i32)); self.pair(*d, r) }
             I::Put2(x, f, v) => { let r = self.y(*v, X15); let b = self.g(*x, AX); self.a.sse(0x66, 0x11, r, M::B(b, (O_FIELDS + 8 * *f as usize) as i32)) }
             I::Arith2(op, d, x, y) => {
-                let r = self.dx(*d); let (mut x, mut y) = (*x, *y); if matches!(op, Op::Add | Op::Mul) && self.at(y) == L::X(r) && self.at(x) != L::X(r) { std::mem::swap(&mut x, &mut y) }
-                let q = if self.at(y) == L::X(r) && self.at(x) != L::X(r) { self.a.fmov(X14, r); X14 } else { self.y(y, X14) }; let l = self.y(x, r); self.a.fmov(r, l); self.a.sse(0x66, match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E }, r, M::R(q)); self.pair(*d, r)
+                let r = self.dx(*d); let (mut x, mut y) = (*x, *y); if matches!(op, Op::Add | Op::Mul) && (self.at(y) == L::X(r) && self.at(x) != L::X(r) || matches!(self.at(x), L::KK(_))) { std::mem::swap(&mut x, &mut y) }
+                let q = if self.at(y) == L::X(r) && self.at(x) != L::X(r) { self.a.fmov(X14, r); X14 } else if let L::KK(k) = self.at(y) { let m = self.a.lit2(k); let l = self.y(x, r); self.a.fmov(r, l); self.a.sse(0x66, pd(*op), r, m); return self.pair(*d, r) } else { self.y(y, X14) }; let l = self.y(x, r); self.a.fmov(r, l); self.a.sse(0x66, pd(*op), r, M::R(q)); self.pair(*d, r)
             }
-            I::Both(d, x) => { let r = self.dx(*d); let m = self.mx(*x, X14); if let M::R(s) = m { self.a.fmov(r, s) } else { self.a.sse(0xF2, 0x10, r, m) } self.a.sse(0x66, 0x14, r, M::R(r)); self.pair(*d, r) }
+            I::Both(d, _) if matches!(self.at(*d), L::KK(_)) => {}
+            I::Both(d, x) => { let r = self.dx(*d); let m = self.mx(*x, X14); self.a.sse(0xF2, 0x12, r, m); self.pair(*d, r) }
+            I::Upper2(d, v) => { let s = self.y(*v, X14); let r = self.dx(*d); self.a.op(0x66, false, &[0x0F, 0x70], r, M::R(s), false); self.a.b.push(0xEE); self.pair(*d, r) }
             I::Sum2(d, v) => { let s = self.y(*v, X14); let r = self.dx(*d); let t = if r == s { X14 } else { r }; self.a.op(0x66, false, &[0x0F, 0x70], t, M::R(s), false); self.a.b.push(0xEE); self.a.sse(0xF2, 0x58, r, M::R(if r == s { t } else { s })); self.finx(*d, r) }
+            I::Join(d, x, y) => { let r = self.dx(*d); let y = if self.at(*y) == L::X(r) && self.at(*x) != L::X(r) { self.a.fmov(X14, r); L::X(X14) } else { self.at(*y) }; let l = self.at(*x); self.put(L::X(r), l); match y { L::X(q) => self.a.sse(0x66, 0x14, r, M::R(q)), L::S(s) => { let m = self.s(s); self.a.sse(0x66, 0x16, r, m) } L::K(k) => { let m = self.a.lit(k); self.a.sse(0x66, 0x16, r, m) } l => { self.put(L::X(X14), l); self.a.sse(0x66, 0x14, r, M::R(X14)) } } self.pair(*d, r) }
+            I::Load2(d, x, f, y, g) => { let r = self.dx(*d); for (code, x, f) in [(0x10, x, f), (0x16, y, g)] { let b = self.g(*x, AX); self.a.sse(if code == 0x10 { 0xF2 } else { 0x66 }, code, r, M::B(b, (O_FIELDS + 8 * *f as usize) as i32)) } self.pair(*d, r) }
+            I::Sums(d, x, y) => { let r = self.dx(*d); let y = if self.at(*y) == L::X(r) && self.at(*x) != L::X(r) { self.a.fmov(X14, r); X14 } else { self.y(*y, X14) }; let l = self.y(*x, r); self.a.fmov(r, l); self.a.sse(0x66, 0x7C, r, M::R(y)); self.pair(*d, r) }
+            I::Sqrt2(d, x) => { let s = self.y(*x, X14); let r = self.dx(*d); self.a.sse(0x66, 0x51, r, M::R(s)); self.pair(*d, r) }
+            I::Half(d, v, up) => { let s = self.y(*v, X14); let r = self.dx(*d); if *up { self.a.op(0x66, false, &[0x0F, 0x70], r, M::R(s), false); self.a.b.push(0xEE) } else { self.a.fmov(r, s) } self.finx(*d, r) }
             I::Cap(d, x) => { let b = self.g(*x, AX); self.read(*d, M::B(b, O_CAP as i32), ek::W8) } I::SetLen(x, n) => { let b = self.g(*x, AX); self.write(*n, M::B(b, O_LEN as i32), ek::W8) }
             I::Own(d, x, p, i, sure) => {
                 let v = self.g(*x, AX); let (from, back, same) = (self.a.label(), self.a.label(), self.a.label()); let live = self.keep.get(&k).cloned().unwrap_or_default(); let ld = self.at(*d); self.late.push(Late::Slow { from, back, live, call: H_UNIQ, a: vec![(L::R(SI), L::R(v))], buf: vec![], extra: vec![], to: Some(ld), put: Some((*p, *i)) });
@@ -520,6 +539,7 @@ impl<'a> Gen<'a> {
     /// Goes to `no` when the value is no object.
     fn object(&mut self, v: u8, sure: bool, no: u32) { if sure { return } self.a.op(0, false, &[0xF6], 0, M::R(v), true); self.a.b.push(1); self.a.jc(NE, no); self.a.test(v); self.a.jc(E, no) }
 }
+fn pd(op: Op) -> u8 { match op { Op::Add => 0x58, Op::Mul => 0x59, Op::Sub => 0x5C, _ => 0x5E } }
 /// Dividing by `d` (more than 1) is multiplying with this and shifting (Hacker's Delight, 10-1).
 fn magic(d: i64) -> (i64, u8) {
     let two = 1u64 << 63; let ad = d as u64; let anc = two - 1 - two % ad; let mut p = 63u32; let (mut q1, mut r1) = (two / anc, two % anc); let (mut q2, mut r2) = (two / ad, two % ad);

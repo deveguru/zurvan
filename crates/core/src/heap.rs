@@ -125,6 +125,7 @@ impl Heap {
     #[inline] pub fn release(&mut self, v: u64) { if heap(v) && lose(v) { self.end(v) } }
     /// Frees a value that has no owner left.
     pub fn end(&mut self, v: u64) {
+        if obj(v).kind == STR && buf(v).cap == 0 { return unsafe { self.free_small(v as *mut u8) } }
         if !has_kids(v) { return self.free_one(v) }
         // a work list instead of recursion: long chains must not use up the stack
         let base = self.todo.len(); self.todo.push(v);

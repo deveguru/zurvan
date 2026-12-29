@@ -46,8 +46,9 @@ pub enum I {
     /// Several turns of a simple loop at once; gives the counter from which the ordinary loop goes on. Doing nothing is a right answer too.
     Pack(Box<Pack>),
     /// Two decimal numbers in one register, only for the code generator (`pairs.rs`): fields next to each other, arithmetic,
-    /// the same number twice, and the sum of both.
-    Get2(V, V, u32), Put2(V, u32, V), Arith2(Op, V, V, V), Both(V, V), Sum2(V, V),
+    /// the same number twice, the sum of both, one of them alone (the upper one?), a pair of two single
+    /// numbers, and both square roots.
+    Get2(V, V, u32), Put2(V, u32, V), Arith2(Op, V, V, V), Both(V, V), Sum2(V, V), Half(V, V, bool), Join(V, V, V), Sqrt2(V, V), /** fields of two objects, and the sums of two pairs */ Load2(V, V, u32, V, u32), Sums(V, V, V), /** the upper number of a pair twice */ Upper2(V, V),
     Out(u32, V), In(V, u32),
     /// At the end of every loop: stops here when the task was cancelled.
     Poll,
@@ -65,9 +66,9 @@ pub struct IProg { pub fns: Vec<IFn>, pub strs: Vec<String>, pub types: Vec<RT>,
 /// Which registers an instruction reads and which one it writes, once for looking and once for changing.
 macro_rules! operands { ($me:expr, $u:ident, $d:ident) => { match $me {
     I::Const(d, _) | I::Str(d, _) | I::In(d, _) => $d(d),
-    I::Mov(d, a) | I::Neg(_, d, a, _) | I::Not(d, a) | I::Conv(_, _, d, a, _) | I::Get(d, a, _) | I::Tag(d, a) | I::Uniq(d, a, _) | I::Len(d, a) | I::Ptr(d, a) | I::Cap(d, a) | I::Get2(d, a, _) | I::Both(d, a) | I::Sum2(d, a) | I::Float(_, d, a) => { $u(a); $d(d) }
+    I::Mov(d, a) | I::Neg(_, d, a, _) | I::Not(d, a) | I::Conv(_, _, d, a, _) | I::Get(d, a, _) | I::Tag(d, a) | I::Uniq(d, a, _) | I::Len(d, a) | I::Ptr(d, a) | I::Cap(d, a) | I::Get2(d, a, _) | I::Both(d, a) | I::Sum2(d, a) | I::Half(d, a, _) | I::Sqrt2(d, a) | I::Upper2(d, a) | I::Float(_, d, a) => { $u(a); $d(d) }
     I::Dup(a, _) | I::Drop(a, _) | I::Out(_, a) | I::Br(a, _, _) | I::Ret(a) | I::Switch(a, ..) => $u(a),
-    I::Arith(_, _, d, a, b, _) | I::Cmp(_, _, d, a, b) | I::At(d, a, b, _, _) | I::Ld(d, a, b, _) | I::Bits(_, _, d, a, b) | I::Arith2(_, d, a, b) => { $u(a); $u(b); $d(d) }
+    I::Arith(_, _, d, a, b, _) | I::Cmp(_, _, d, a, b) | I::At(d, a, b, _, _) | I::Ld(d, a, b, _) | I::Bits(_, _, d, a, b) | I::Arith2(_, d, a, b) | I::Join(d, a, b) | I::Load2(d, a, _, b, _) | I::Sums(d, a, b) => { $u(a); $u(b); $d(d) }
     I::Call(d, _, v) | I::Rt(d, _, v, _) | I::New(d, _, _, v) => { for a in v { $u(a) } $d(d) }
     I::CallV(d, f, v) => { $u(f); for a in v { $u(a) } $d(d) }
     I::SetLen(a, b) | I::Put(a, _, b) | I::Put2(a, _, b) | I::Push(a, b, _) | I::Chk(a, b, _) => { $u(a); $u(b) }

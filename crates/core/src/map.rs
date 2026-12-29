@@ -81,6 +81,11 @@ impl Heap {
         let i = t.len as usize; unsafe { *t.pairs.add(i) = [kv, x] } t.len += 1; t.live += 1;
         if t.mask > 0 { let h = if full { hash_of(key(v, kv), self.seed, t.sip != 0) } else { h }; if unsafe { place(t, h, i) } > LONG && t.sip == 0 { t.sip = 1; self.index(v) } } None
     }
+    /// `m[k] = (m.get(k) ?? d) + x` with whole numbers, looking only once. False when the sum does not fit.
+    pub fn map_add(&mut self, v: u64, k: u64, d: i64, x: i64) -> bool {
+        let key = key(v, k); if let Some((_, i)) = self.find(v, key) { let p = unsafe { &mut (*tab(v).pairs.add(i))[1] }; let Some(n) = (*p as i64).checked_add(x) else { return false }; *p = n as u64; return true }
+        let Some(n) = d.checked_add(x) else { return false }; self.map_put(v, k, n as u64); true
+    }
     /// The same with a key that is a value; the map takes its own share of it.
     pub fn map_put(&mut self, v: u64, k: u64, x: u64) -> Option<u64> { let s = obj(v).sub != 0; self.map_put_with(v, key(v, k), x, |_| if s { dup(k) } else { k }) }
     pub fn map_remove(&mut self, v: u64, k: Key) -> Option<u64> {

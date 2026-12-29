@@ -181,7 +181,7 @@ impl<'a> Gen<'a> {
                 self.p(*x); self.mem(0x28, 2, O_PTR as u32); self.raw_get(l); self.b(&[0xA7]); let w = width(*e); if w > 1 { self.i32(w.trailing_zeros() as i32); self.b(&[0x74]) } self.b(&[0x6A]); self.store(*e, *v, 0); self.p(*x); self.raw_get(l); self.i64(1); self.b(&[0x7C]); self.mem(0x37, 3, O_LEN as u32);
                 self.b(&[0x05]); self.g(*x); self.g(*v); self.call(PUSH); self.b(&[0x0B])
             }
-            I::Get2(..) | I::Put2(..) | I::Arith2(..) | I::Both(..) | I::Sum2(..) => unreachable!("only the code generator makes pairs"),
+            I::Get2(..) | I::Put2(..) | I::Arith2(..) | I::Both(..) | I::Sum2(..) | I::Half(..) | I::Join(..) | I::Sqrt2(..) | I::Load2(..) | I::Sums(..) | I::Upper2(..) => unreachable!("only the code generator makes pairs"),
             I::Cap(d, x) => { self.p(*x); self.mem(0x29, 3, O_CAP as u32); self.set(*d) } I::SetLen(x, n) => { self.p(*x); self.g(*n); self.mem(0x37, 3, O_LEN as u32) }
             I::Own(d, x, p, i, sure) => { self.one(&I::Uniq(*d, *x, *sure)); self.one(&I::St(*p, *i, *d, ek::W8)) }
             I::Pack(p) => { self.g(p.from); self.set(p.d) }

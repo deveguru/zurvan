@@ -43,6 +43,25 @@ def fields(v):
     return R.choice([f'{o}.n = {num("i64",1,v)}',f'{o}.s += {st(1,v)}',f'{o}.l.push({st(1,v)})',f'grow(mut {o}, {st(0,v)})',f'{o} = {rec(v)}',f'let kept = {rec(v)}; {o}.l.push("k"); {o}.n = wrap_sub({o}.n, kept.n); print(kept)',f'e = {var(v)}',f'q.n = kind({var(v)})',
         f'q.n = twice(|x| wrap_add(wrap_mul(x, 3), q.n), {num("i64",0,v)})',f'let more = |x: i64| Q {{ n: wrap_add(x, qs[0].n), s: q.s, l: qs[1].l }}; qs[{k()}] = more({num("i64",0,v)})',f'match pick(qs, {k()}) {{ Some(x) if x.n > 0 => {{ q = x }}, Some(x) => {{ qs[0].s = x.s }}, None => {{ q.s = "none" }} }}',
         f'blend(mut fs, gs, {fl(1,v)}, {k()})','gs = fs',f'fs[{num("i64",0,v)} % 8] = {fl(1,v)}',f'q.n = shift(mut qs, {k()})',f'for x in qs {{ if x.l.len() < 30 {{ q.l = x.l; qs[0].l.push(x.s) }} }}',f'if q.l.len() > 60 {{ q.l = q.l.slice(0, 3) }}',f'var w = q; for i in 0..{R.randint(0,5)} {{ w.n = wrap_add(w.n, i); w.l.push("w"); if w.n % 3 == 0 {{ q = w }} }}; print(w)',f'print("{{total(qs)}} {{q}} {{e}} {{fs}}")'])
+def bodies(i):
+    # things with places and speeds: fields next to each other, objects of one list, loops that turn a known number of times
+    F='xyzuvwm'; T=[]
+    def fe(d,js):
+        if d<=0 or R.random()<.25: return R.choice([f'l[{R.choice(js)}].{R.choice(F)}' for _ in range(4)]+['k','0.5','2.0']+T[-6:]*2)
+        return R.choice([f'({fe(d-1,js)} {R.choice("+-*/+-*")} {fe(d-1,js)})']*5+[f'({fe(d-1,js)} * {fe(d-1,js)} + 1.0).sqrt()'])
+    def lines(js,p):
+        o=[]; T.clear()
+        for _ in range(R.randint(1,5)):
+            c=R.random()
+            if c<.35: n=f't{len(T)}'; o.append(f'{p}let {n} = {fe(2,js)}'); T.append(n)
+            elif c<.7: # the same for several fields, as people write it
+                fs=R.choice(['xy','xyz','uvw','uv','yz','zu']); j=R.choice(js); h=R.choice(js); g=R.choice(['uvw','xyz','xyz']); e=fe(1,js); op=R.choice(['+=','-=','=','*=']); o+=[f'{p}l[{j}].{a} {op} l[{h}].{b} * {e}' for a,b in zip(fs,g)]
+            elif c<.8: n=f't{len(T)}'; j,h=R.choice(js),R.choice(js); o.append(f'{p}let {n} = 1.5 / ((l[{j}].x - l[{h}].x) * (l[{j}].x - l[{h}].x) + (l[{j}].y - l[{h}].y) * (l[{j}].y - l[{h}].y) + 0.25).sqrt()'); T.append(n)
+            else: o.append(f'{p}l[{R.choice(js)}].{R.choice(F)} {R.choice(["+=","-=","="])} {fe(2,js)}')
+        return o
+    top=R.choice(['3','4','n','l.len()']); o=[f'fn ph{i}(mut l: List<B>, k: f64, n: i64) {{',f'    for i in 0..{top} {{']+(lines(['i'],' '*8) if R.random()<.5 else [])
+    if R.random()<.7: o+=[f'        for j in {R.choice(["i + 1","0","1"])}..{top} {{']+lines(['i','j'],' '*12)+['        }']
+    return '\n'.join(o+(lines(['i','0'],' '*8) if R.random()<.5 else [])+['    }','}'])
 def body(d,v,ind,loop):
     v=list(v); o=[]
     for _ in range(R.randint(1,4)):
@@ -65,6 +84,8 @@ def body(d,v,ind,loop):
         else: o.append(f'{p}print("{{{num(k,2,v)}}} {{l}}")')
     return '\n'.join(o)
 src=[f'fn id_{k}(x: {k}) -> {k} {{ x }}' for k in K]+['''fn id_f(x: f64) -> f64 { x }
+struct B { x: f64, y: f64, z: f64, u: f64, v: f64, w: f64, m: f64 }
+fn mk_b(i: i64) -> B { let k = f64(i); B { x: k * 1.5, y: 3.0 - k, z: k * k, u: 0.5, v: -k, w: 0.25 * k, m: 1.0 + k } }
 struct Q { n: i64, s: str, l: List<str> }
 enum E { Zero, One(i64), Two(str, Q) }
 fn made(n: i64, s: str) -> Q { Q { n, s, l: [s] } }
@@ -76,8 +97,8 @@ fn blend(mut a: List<f64>, b: List<f64>, k: f64, at: i64) { for i in 0..b.len() 
 fn shift(mut l: List<Q>, i: i64) -> i64 { let old = l[i]; for k in 0..l.len() { l[k].n = wrap_add(l[k].n, old.n); if k == i { l[k].s += "s" } }; old.n }
 fn total(l: List<Q>) -> i64 { var t = 0; for q in l { t = wrap_add(t, q.n); for s in q.l { t = wrap_add(t, s.len()) } }; t }''']
 for i in range(N):
-    a=[('a','i64'),('b',R.choice(K)),('s','str')]; ls='\n'.join(f'    var {k}s: List<{k}> = [{lit(k)}, {lit(k)}, {lit(k)}]' for k in K)
-    src.append(f'fn go{i}(a: i64, b: {a[1][1]}, s: str) -> str {{\n    var l = ["x", s, "z"]\n    var m: Map<str, List<str>> = [:]\n    var im: Map<i64, i64> = [:]\n    var q = made(a, s)\n    var qs = [q, made(1, "b"), Q {{ n: -a, s: "", l: l }}]\n    var e = One(a)\n    var fs = [0.5, 1.5, -2.0, 4.0, 0.0, 8.25, 1.0, 3.0, -1.0, 2.0, 7.0]\n    var gs = fs.slice(0, 8)\n{ls}\n{body(2,a,1,False)}\n    "{{l}} {{m}} {{im}} {{i8s}} {{u16s}} {{i32s}} {{q}} {{qs}} {{e}} {{fs}} {{{num("i64",2,a)}}}"\n}}\ntest "f{i}" (a: i64 in -9..9, b: {a[1][1]}, s: str) {{ print(go{i}(a, b, s)) }}')
+    src.append(bodies(i)); a=[('a','i64'),('b',R.choice(K)),('s','str')]; ls='\n'.join(f'    var {k}s: List<{k}> = [{lit(k)}, {lit(k)}, {lit(k)}]' for k in K)
+    src.append(f'fn go{i}(a: i64, b: {a[1][1]}, s: str) -> str {{\n    var l = ["x", s, "z"]\n    var m: Map<str, List<str>> = [:]\n    var im: Map<i64, i64> = [:]\n    var q = made(a, s)\n    var qs = [q, made(1, "b"), Q {{ n: -a, s: "", l: l }}]\n    var e = One(a)\n    var fs = [0.5, 1.5, -2.0, 4.0, 0.0, 8.25, 1.0, 3.0, -1.0, 2.0, 7.0]\n    var gs = fs.slice(0, 8)\n{ls}\n    var bs: List<B> = {R.choice(["(0).until(4).map(|i| mk_b(i))","[mk_b(0), mk_b(1), mk_b(2), mk_b(3)]","[mk_b(1), mk_b(1), mk_b(2), mk_b(a)]"])}\n    for _ in 0..{R.choice([1,3])} {{ ph{i}(mut bs, 0.125, 4) }}\n    let cs = {R.choice(["bs","bs.slice(0, 3)"])}\n    {R.choice(["bs[1] = bs[0]","bs[2] = bs[3]",""])}\n    ph{i}(mut bs, 0.25, 3)\n    print("{{bs}} {{cs}}")\n{body(2,a,1,False)}\n    "{{l}} {{m}} {{im}} {{i8s}} {{u16s}} {{i32s}} {{q}} {{qs}} {{e}} {{fs}} {{{num("i64",2,a)}}}"\n}}\ntest "f{i}" (a: i64 in -9..9, b: {a[1][1]}, s: str) {{ print(go{i}(a, b, s)) }}')
 if len(sys.argv)>4: open(sys.argv[4],'w',encoding='utf8').write('\n'.join(src)); sys.exit(0) # only write the program
 f=tempfile.NamedTemporaryFile('w',suffix='.zur',delete=False,encoding='utf8'); f.write('\n'.join(src)); f.close()
 def go(w): r=subprocess.run([Z,'test','--both','--json','--runs','12','--no-cache',f.name],capture_output=True,text=True,encoding='utf8',env=dict(os.environ,ZURVAN_WITHOUT=w)); return r

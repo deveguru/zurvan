@@ -345,3 +345,18 @@ test "any value may stand after the two dots, and it is asked once" {
     assert Base { a: 3, ..all[1] }.b == "z1"
     assert (with_base(true)?).a == 5 && (match with_base(false) { Ok(_) => "", Err(e) => e.message }) == "no base"
 }
+// one element at the start; the optimizer must not believe that this stays so
+fn walk_names(start: str, most: i64) -> List<str> {
+    var wait = [start]
+    var seen: Map<str, bool> = [wait[0]: true]
+    var out: List<str> = []
+    var i = 0
+    while i < wait.len() && out.len() < most {
+        let u = wait[i]
+        i += 1
+        for k in 0..2 { let n = "{u}{k}"; if !seen.has(n) { seen[n] = true; wait.push(n) } }
+        out.push(u)
+    }
+    out
+}
+test "a list that is known by another name grows in a loop" { assert walk_names("a", 5) == ["a", "a0", "a1", "a00", "a01"] }

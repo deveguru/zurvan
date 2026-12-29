@@ -69,10 +69,25 @@ const PAIRS: &[u8; 200] = b"0001020304050607080910111213141516171819202122232425
 #[inline(always)] fn wide(n: u64) -> usize { const TEN: [u64; 20] = { let mut t = [0; 20]; let mut i = 1; let mut p = 1u64; while i < 20 { p *= 10; t[i] = p; i += 1 } t }; let g = ((64 - (n | 1).leading_zeros()) * 1233 >> 12) as usize; g + (n >= TEN[g]) as usize + (n == 0 && g > 0) as usize }
 /// Writes the digits of a number so that they end before `end`.
 #[inline(always)] unsafe fn put_digits(mut end: *mut u8, mut n: u64) { unsafe { while n >= 100 { let r = (n % 100) as usize; n /= 100; end = end.sub(2); core::ptr::copy_nonoverlapping(PAIRS.as_ptr().add(2 * r), end, 2) } if n >= 10 { core::ptr::copy_nonoverlapping(PAIRS.as_ptr().add(2 * n as usize), end.sub(2), 2) } else { *end.sub(1) = b'0' + n as u8 } } }
+/// Up to 16 bytes as a number.
+#[inline(always)] fn few(b: &[u8]) -> u128 { let n = b.len(); let p = b.as_ptr(); unsafe { if n >= 8 { let lo = (p as *const u64).read_unaligned() as u128; if n == 8 { return lo } let hi = (p.add(n - 8) as *const u64).read_unaligned() as u128; lo | hi >> (8 * (16 - n)) << 64 } else if n >= 4 { let lo = (p as *const u32).read_unaligned() as u64; let hi = (p.add(n - 4) as *const u32).read_unaligned() as u64; (lo | hi << (8 * (n - 4))) as u128 } else if n > 0 { (*p as u64 | (*p.add(n / 2) as u64) << (8 * (n / 2)) | (*p.add(n - 1) as u64) << (8 * (n - 1))) as u128 } else { 0 } } }
+/// The digits of a number below 100,000,000, the first one lowest, and how many they are.
+#[inline(always)] fn eight(v: u32) -> (u64, usize) {
+    let two = |n: u32| u16::from_le_bytes([PAIRS[2 * n as usize], PAIRS[2 * n as usize + 1]]) as u64; let four = |n: u32| two(n / 100) | two(n % 100) << 16; let w = wide(v as u64);
+    if v < 10_000 { (four(v) >> (8 * (4 - w)), w) } else { ((four(v / 10_000) | four(v % 10_000) << 32) >> (8 * (8 - w)), w) }
+}
 impl Heap {
     /// Text from pieces (value and type one after the other) when all of them are texts and whole numbers: straight into its place.
     pub fn join(&mut self, types: &[RT], a: &[u64]) -> Option<u64> {
         let one = |p: &[u64]| -> Option<(u64, bool, bool)> { Some(match &types[p[1] as usize] { RT::Str => (p[0], false, true), RT::Int(IK::U64) => (p[0], false, false), RT::Int(_) => ((p[0] as i64).unsigned_abs(), (p[0] as i64) < 0, false), _ => return None }) };
+        // a short one is put together in a register and written once: it is mostly read right away, for looking something up,
+        // and a processor waits when it reads a word that was just written in pieces
+        let (mut acc, mut n) = (0u128, 0usize);
+        for p in a.chunks_exact(2) {
+            let (v, minus, s) = one(p)?; if s { let b = raw(v); if n + b.len() > 16 { n = 99; break } acc |= few(b) << (8 * n as u32 & 127); n += b.len(); continue }
+            if v >= 100_000_000 || n > 7 { n = 99; break } if minus { acc |= (b'-' as u128) << (8 * n); n += 1 } let (bits, w) = eight(v as u32); acc |= (bits as u128) << (8 * n); n += w
+        }
+        if n <= 16 { let (v, to) = self.room_for_text(n)?; unsafe { if n > 0 { (to as *mut u64).write_unaligned(acc as u64) } if n > 8 { (to.add(8) as *mut u64).write_unaligned((acc >> 64) as u64) } } return Some(v) }
         let mut n = 0; for p in a.chunks_exact(2) { let (v, minus, s) = one(p)?; n += if s { len(v) } else { wide(v) + minus as usize } }
         let (v, mut to) = self.room_for_text(n)?;
         for p in a.chunks_exact(2) { let (x, minus, s) = one(p)?; unsafe { if s { let b = raw(x); short_copy(b.as_ptr(), to, b.len()); to = to.add(b.len()) } else { if minus { *to = b'-'; to = to.add(1) } to = to.add(wide(x)); put_digits(to, x) } } }

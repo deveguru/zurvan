@@ -1,7 +1,7 @@
 namespace words
-pub fn main() needs { std.sys.Host } {
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
     let w: Map<str, i64> = Map.new()
     for i in 0..1000000u64 { let k = "k${i % 1000}"; let _ = w.update_or_insert(move k, { => 0i64 }) { mut v => v += 1 } }
     let n = w.get("k7") ?? 0
-    std.sys.Stdio.println("$n")
+    let _ = std.sys.Stdio.write_out(std.bytes.of_str("$n\n"))?
 }

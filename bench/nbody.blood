@@ -21,11 +21,11 @@ fn step(mut l: Vec<Body>, dt: f64) {
     }
     for i in 0..n { l[i].x += dt * l[i].vx; l[i].y += dt * l[i].vy; l[i].z += dt * l[i].vz }
 }
-pub fn main() needs { std.sys.Host } {
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
     let l: Vec<Body> = Vec.new()
     for i in 0..5u64 { let k = i.to_f64(); l.push(Body { x: k * 1.5, y: 3.0 - k, z: k * k * 0.25, vx: 0.1 * k, vy: 0.2, vz: 0.05 * k, m: 1.0 + k }) }
     for _r in 0..500000u64 { step(mut l, 0.001) }
     let e = 0.0
     for b in l { e += b.m * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) / 2.0 }
-    std.sys.Stdio.println(std.text.fmt_f64_fixed(e, 9))
+    let line = std.text.fmt_f64_fixed(e, 9); let _ = std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))?
 }

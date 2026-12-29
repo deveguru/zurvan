@@ -4,7 +4,7 @@ fn times(a: [f64], b: [f64], n: u64) -> Vec<f64> {
     for i in 0..n { for k in 0..n { let x = a[i * n + k]; for j in 0..n { c[i * n + j] += x * b[k * n + j] } } }
     c
 }
-pub fn main() needs { std.sys.Host } {
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
     let n = 300u64
     let a: Vec<f64> = Vec.with_capacity(n * n)
     for i in 0..n * n { a.push((i % 17).to_f64() / 3.0) }
@@ -12,5 +12,5 @@ pub fn main() needs { std.sys.Host } {
     for _r in 0..4u64 { b = times(a, b, n); for i in 0..n * n { b[i] = b[i] / 1000.0 } }
     let sum = 0.0
     for x in b { sum += x }
-    std.sys.Stdio.println(std.text.fmt_f64_fixed(sum, 6))
+    let line = std.text.fmt_f64_fixed(sum, 6); let _ = std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))?
 }

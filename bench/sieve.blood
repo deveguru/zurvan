@@ -1,9 +1,9 @@
 namespace sieve
-pub fn main() needs { std.sys.Host } {
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } {
     let n = 5000000u64
     let s: Vec<bool> = Vec.new()
     for _i in 0..=n { s.push(true) }
     let count = 0u64
     for i in 2..=n { if s[i] { count += 1; let j = i * i; while j <= n { s[j] = false; j += i } } }
-    std.sys.Stdio.println("$count")
+    let _ = std.sys.Stdio.write_out(std.bytes.of_str("$count\n"))?
 }

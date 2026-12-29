@@ -9,4 +9,4 @@ fn place(row: i64, n: i64, mut cols: Vec<i64>) -> i64 {
     }
     found
 }
-pub fn main() needs { std.sys.Host } { let cols = Vec.filled<i64>(11, 0); let n = place(0, 11, mut cols); std.sys.Stdio.println("$n") }
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } { let cols = Vec.filled<i64>(11, 0); let n = place(0, 11, mut cols); let _ = std.sys.Stdio.write_out(std.bytes.of_str("$n\n"))? }

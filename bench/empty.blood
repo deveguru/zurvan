@@ -1,2 +1,2 @@
 namespace empty
-pub fn main() needs { std.sys.Host } { }
+pub fn main() needs { std.sys.Host } fails { std.sys.IoError } { let _ = std.sys.Stdio.write_out(std.bytes.of_str("hi\n"))? }

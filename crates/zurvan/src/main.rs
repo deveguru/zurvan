@@ -15,6 +15,7 @@ const HELP: &str = "Zurvan - the programming language for agents and the modern 
       --target web             a page: -o is the folder
   zurvan service add PATH [--port N]   keep a site running on a Linux server; also list, log, stop, start,
                                restart, backup, daily, restore, remove, and address NAME DOMAIN (a file for nginx)
+  zurvan service plan NAME daily 03:30 /works/clean   at this time the server asks the site for this address; `works` lists them
   zurvan service online NAME DOMAIN --agree   its domain with https; the certificate comes and is renewed by itself
   zurvan panel [--lang fa]     a control panel for this server; `zurvan panel remove` takes it away
   zurvan hardware              what this computer can do, and what Zurvan makes of it
@@ -111,7 +112,8 @@ fn main() {
                 "helper" => v::helper().map(|_| String::new()), "inside" => { if let Err(e) = zurvan::jail::inside(&one(), a.get(1).map_or("", |s| s)) { eprintln!("{e}"); std::process::exit(1) } return } "list" => Ok(v::list()), "add" => { let at = one(); let n = named.unwrap_or_else(|| Path::new(&at).canonicalize().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_default()); let p = load(&at); if p.main.is_none() { die("there is no `fn main()`".into()) } v::add(&n, &pack(p, "linux"), port) }
                 "start" | "stop" | "restart" => v::turn(&one(), &what), "log" => v::log(&one(), 100), "remove" => v::remove(&one()), "backup" => if a.first().is_some_and(|x| x == "--all") { v::backup_all() } else { v::backup(&one()) }, "daily" => v::daily(a.first().is_none_or(|x| x != "off")), "restore" => v::restore(&one(), a.get(1).map(|s| s.as_str())), "address" => v::address(&one(), a.get(1).map_or("", |s| s)),
                 "online" => { let n = one(); v::online(&n, &a[1..], &mail, agree, authority) } "offline" => v::offline(&one()),
-                x => Err(format!("unknown: {x}; there are list, add, online, offline, start, stop, restart, log, backup [--all], daily [off], restore, address, remove")),
+                "plan" => { let n = one(); let k = a.len(); if k < 3 { die("for example: zurvan service plan shop daily 03:30 /works/clean".into()) } v::plan(&n, &a[1..k - 1].join(" "), &a[k - 1]) } "works" => v::jobs(&one()), "unplan" => v::unplan(&one(), a.get(1).map_or("", |s| s)), "now" => v::do_now(&one(), a.get(1).map_or("", |s| s)), "knock" => v::knock(&one(), a.get(1).map_or("", |s| s)),
+                x => Err(format!("unknown: {x}; there are list, add, online, offline, start, stop, restart, log, backup [--all], daily [off], restore, plan, works, now, unplan, address, remove")),
             }; match r { Ok(m) => println!("{m}"), Err(e) => die(e) }
         }
         "panel" => { let port = flag("--port", true).and_then(|p| p.parse().ok()); let lang = flag("--lang", true).unwrap_or("en".into()); let r = if a.first().is_some_and(|x| x == "remove") { zurvan::service::panel_off() } else if !cfg!(target_os = "linux") { Err("the control panel is for Linux servers".into()) } else { let p = zurvan::front::compile(zurvan::start::panel(&lang)).unwrap_or_else(|(f, e)| die(f.show(&e[0]))); zurvan::service::panel(&pack(p, "linux"), port) }; match r { Ok(m) => println!("{m}"), Err(e) => die(e) } }

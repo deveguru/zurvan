@@ -50,6 +50,19 @@ def raw(q,body=b''):
     except OSError: t=b''
     return json.loads(t) if t else {'ok':False}
 for q in ({'do':'read','name':'control-panel','path':'site.db'},{'do':'query','name':'control-panel','sql':'SELECT 1'},{'do':'set','name':'control-panel','which':'A','value':'1'},{'do':'read','name':'../../../etc','path':'passwd'},{'do':'files','name':'ssh','path':'/'},{'do':'write','name':SITE,'path':'x','bytes':99999999999},{'do':'write','name':SITE,'path':'x','bytes':10},{'do':'move','name':SITE,'path':'b.txt','to':'../b.txt'},{'do':'offline','name':'ssh','which':'x'},{'do':'inside','name':SITE},{'do':'set','name':SITE,'which':'A\nPORT','value':'1'},b'\xff\xfe',b'x'*20000): ok(f'refused: {str(q)[:90]}',raw(q,b'abc' if isinstance(q,dict) and 'bytes' in q else b'')['ok'] is False)
+# works at their time
+r=post('/works',do='plan',kind='daily',time='03:30',path='/'); U='/etc/systemd/system/zurvan-job-'+SITE+'-1'; ok('a work is planned','<td dir="ltr">/</td>' in r[2] and 'OnCalendar=*-*-* 03:30:00' in open(U+'.timer').read(),r[2][-900:]); ok('its timer runs',run('systemctl','is-active',f'zurvan-job-{SITE}-1.timer').stdout.strip()=='active')
+def ended(i):
+    for _ in range(40):
+        if run('systemctl','show','--value','-p','ActiveState',f'zurvan-job-{SITE}-{i}.service').stdout.strip() in ('inactive','failed') and run('systemctl','show','--value','-p','ExecMainExitTimestamp',f'zurvan-job-{SITE}-{i}.service').stdout.strip() not in ('','n/a'): break
+        time.sleep(.25)
+    return run('systemctl','show','--value','-p','Result',f'zurvan-job-{SITE}-{i}.service').stdout.strip()
+time.sleep(2); post('/works',do='now',id='1'); ok('and it reaches the site',ended(1)=='success',run('journalctl','-u',f'zurvan-job-{SITE}-1','-n','5','-o','cat').stdout); ok('the page says so','went well' in ask('GET',S+'/works',w)[2])
+post('/works',do='plan',kind='every 15m',path='/nobody-here'); post('/works',do='now',id='2'); ok('a page that is not there is a failure',ended(2)!='success')
+for q in ({'which':'daily 03:30\nUser=root','path':'/'},{'which':'daily 03:30','path':'/ --x'},{'which':'daily 03:30','path':'//evil.com'},{'which':'daily 03:30','path':'/$(id)'}): ok('not planned '+str(q),not raw({'do':'plan','name':SITE,**q})['ok'])
+ok('no other unit',not raw({'do':'unplan','name':SITE,'which':'../ssh'})['ok'] and not raw({'do':'now','name':SITE,'which':'01'})['ok'] and not raw({'do':'plan','name':'control-panel','which':'daily 03:30','path':'/'})['ok'])
+for i in '12': post('/works',do='unplan',id=i)
+ok('and they go',not [x for x in os.listdir('/etc/systemd/system') if x.startswith('zurvan-job-')]); post('/settings',do='unset',key='JOB_KEY')
 d=open('/var/log/zurvan-helper.log').read(); ok('the diary knows it all','pic/a.html' in d and 'MY_KEY' in d and '$HOME' not in d and 'evil' not in d); ok('and the page shows it','pic/a.html' in ask('GET','/server/diary',w)[2]); ok('the site still runs',http_ok:=run('systemctl','is-active',f'zurvan-app-{SITE}').stdout.strip()=='active')
 for i in range(5):
     if os.path.lexists(f'{HOME}/link{i}'): os.remove(f'{HOME}/link{i}')

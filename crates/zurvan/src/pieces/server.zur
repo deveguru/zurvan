@@ -98,7 +98,7 @@ route GET "/server/diary" (req: Request) -> Response fails needs { Db, Clock, Tc
         Ok(admin(v, t("What was done", "کارهای انجام‌شده"), [El.table(Table { columns: [t("Time", "زمان"), t("Who", "چه کسی"), t("Work", "کار"), t("Site", "سایت"), t("Result", "نتیجه")], rows })]))
     })?
 }
-fn rooms(name: str) -> El { El.of("nav").all([["", t("Overview", "نما")], ["/files", t("Files", "پرونده‌ها")], ["/data", t("Database", "پایگاه داده")], ["/domain", t("Domains", "دامنه‌ها")], ["/settings", t("Settings", "تنظیمات")]].map(|x| El.of("span").add(El.link("/server/{name}{x[0]}", x[1])).say("   "))) }
+fn rooms(name: str) -> El { El.of("nav").all([["", t("Overview", "نما")], ["/files", t("Files", "پرونده‌ها")], ["/data", t("Database", "پایگاه داده")], ["/works", t("Scheduled works", "کارهای زمان‌بندی‌شده")], ["/domain", t("Domains", "دامنه‌ها")], ["/settings", t("Settings", "تنظیمات")]].map(|x| El.of("span").add(El.link("/server/{name}{x[0]}", x[1])).say("   "))) }
 /// The page of one site. `work` gives its parts, or fails with words that the helper said.
 fn room(req: Request, name: str, title: str, work: fn(Visitor, str) -> Result<List<El>, Error>) -> Response fails needs { Db, Clock } {
     guarded(req, |v, who| {
@@ -258,6 +258,46 @@ route POST "/server/{name}/domain" (req: Request, name: str) -> Response fails n
     })?
 }
 
+// ---- works at their time: the server asks the site for one of its own addresses
+fn when_words(w: str) -> str {
+    let days = ["mon": t("Monday", "دوشنبه"), "tue": t("Tuesday", "سه‌شنبه"), "wed": t("Wednesday", "چهارشنبه"), "thu": t("Thursday", "پنج‌شنبه"), "fri": t("Friday", "جمعه"), "sat": t("Saturday", "شنبه"), "sun": t("Sunday", "یکشنبه")]
+    let p = w.split(" ")
+    match p[0] {
+        "every" if p.len() == 2 => { let n = p[1].slice(0, p[1].len() - 1); if p[1].ends_with("m") { t("every {n} minutes", "هر {n} دقیقه") } else { t("every {n} hours", "هر {n} ساعت") } }
+        "daily" if p.len() == 2 => t("every day at {p[1]}", "هر روز ساعت {p[1]}")
+        "weekly" if p.len() == 3 => t("every {days.get(p[1]) ?? p[1]} at {p[2]}", "هر {days.get(p[1]) ?? p[1]} ساعت {p[2]}")
+        "monthly" if p.len() == 3 => t("every month on day {p[1]} at {p[2]}", "هر ماه میلادی، روز {p[1]}، ساعت {p[2]}")
+        _ => w
+    }
+}
+fn works_page(v: Visitor, who: str, name: str, note: str) -> List<El> fails needs { Tcp } {
+    let to = "/server/{name}/works"
+    let all = told_ok(helper(asked("jobs", name, who))?)?.text.lines().map(|l| l.split("\t")).filter(|l| l.len() == 6)
+    let rows = all.map(|j| El.of("tr").add(El.of("td").say(when_words(j[1]))).add(El.of("td").set("dir", "ltr").say(j[2])).add(El.of("td").set("dir", "ltr").say(j[3])).add(El.of("td").say(if j[5].is_empty() { t("not yet", "هنوز نه") } else if j[5] == "ok" { t("went well", "درست انجام شد") } else { t("failed", "انجام نشد") })).add(El.of("td").add(push(v, to, [["do", "now"], ["id", j[0]]], t("Do it now", "همین حالا انجام بده"))).add(push(v, to, [["do", "unplan"], ["id", j[0]]], t("Take it away", "بردار")))))
+    let head = El.of("tr").all([t("When", "زمان"), t("Address", "نشانی"), t("Next time", "نوبت بعد"), t("Last time", "آخرین بار"), ""].map(|x| El.of("th").say(x)))
+    let choice = |n: str, xs: List<List<str>>| El.of("select").set("name", n).all(xs.map(|x| El.of("option").set("value", x[0]).say(x[1])))
+    let label = |words: str, x: El| El.of("label").say(words).add(x)
+    Ok([note_(note), El.of("p").say(t("At these times the server asks the site for an address of its own, for example to send a newsletter or to clean up. The site knows by req.scheduled() that it was the server and not a visitor.", "در این زمان‌ها سرور یکی از نشانی‌های خود سایت را صدا می‌زند، مثلاً برای فرستادن خبرنامه یا پاک‌سازی. سایت با req.scheduled() می‌فهمد که خود سرور بوده، نه بازدیدکننده.")),
+        if rows.is_empty() { El.of("p").say(t("No work is planned.", "کاری برنامه‌ریزی نشده است.")) } else { El.of("table").all([head].concat(rows)) },
+        El.of("form").set("method", "post").set("action", to).all([hidden("csrf", v.token), hidden("do", "plan"),
+            label(t("How often", "چند وقت یک بار"), choice("kind", [["daily", t("Every day", "هر روز")], ["weekly", t("Every week", "هر هفته")], ["monthly", t("Every month, on day 1", "هر ماه میلادی، روز ۱")], ["every 5m", t("Every 5 minutes", "هر ۵ دقیقه")], ["every 15m", t("Every 15 minutes", "هر ۱۵ دقیقه")], ["every 1h", t("Every hour", "هر ساعت")], ["every 6h", t("Every 6 hours", "هر ۶ ساعت")]])),
+            label(t("Day of the week, for every week", "روز هفته، برای هفتگی"), choice("day", ["sat", "sun", "mon", "tue", "wed", "thu", "fri"].map(|d| [d, when_words("weekly {d} x").split(" ")[1]]))),
+            label(t("Time of the server, for day, week and month", "ساعت سرور، برای روزانه، هفتگی و ماهانه"), El.of("input").set("name", "time").set("type", "time").set("value", "03:30")),
+            label(t("Address on the site", "نشانی در سایت"), El.of("input").set("name", "path").set("dir", "ltr").set("placeholder", "/works/clean").set("required", "")), El.of("button").say(t("Plan it", "برنامه‌ریزی کن"))])])
+}
+route GET "/server/{name}/works" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } { room(req, name, t("Scheduled works", "کارهای زمان‌بندی‌شده"), |v, who| works_page(v, who, name, ""))? }
+route POST "/server/{name}/works" (req: Request, name: str) -> Response fails needs { Db, Clock, Tcp } {
+    room(req, name, t("Scheduled works", "کارهای زمان‌بندی‌شده"), |v, who| {
+        let f = sent(req)?
+        let kind = f.get("kind") ?? ""
+        let time = f.get("time") ?? ""
+        let what = f.get("do") ?? ""
+        let q = if what == "plan" { Asked { which: match kind { "daily" => "daily {time}", "weekly" => "weekly {f.get("day") ?? ""} {time}", "monthly" => "monthly 1 {time}", _ => kind }, path: f.get("path") ?? "", ..asked("plan", name, who) } } else if what == "now" || what == "unplan" { Asked { which: f.get("id") ?? "", ..asked(what, name, who) } } else { fail "there is no such work" }
+        let a = helper(q)?
+        works_page(v, who, name, a.text)
+    })?
+}
+
 // ---- settings: names are shown, values never again
 fn settings_page(v: Visitor, who: str, name: str, note: str) -> List<El> fails needs { Tcp } {
     let all = told_ok(helper(asked("settings", name, who))?)?.text.lines().filter(|l| !l.is_empty())
@@ -281,7 +321,7 @@ test "the panel asks for the second step, and the helper for every work" needs {
         users_setup()?
         server_setup()?
         let key = signed_in()?
-        for path in ["/server", "/server/diary", "/server/shop", "/server/shop/files", "/server/shop/file?at=x", "/server/shop/get?at=x", "/server/shop/data", "/server/shop/domain", "/server/shop/settings"] { assert ask("GET", path, "ab".repeat(32), "").headers["location"] == "/login" && ask("GET", path, key, "").headers["location"] == "/server/code" }
+        for path in ["/server", "/server/diary", "/server/shop", "/server/shop/files", "/server/shop/file?at=x", "/server/shop/get?at=x", "/server/shop/data", "/server/shop/domain", "/server/shop/works", "/server/shop/settings"] { assert ask("GET", path, "ab".repeat(32), "").headers["location"] == "/login" && ask("GET", path, key, "").headers["location"] == "/server/code" }
         assert post("/server/do", key, ["do": "stop", "name": "shop"]).headers["location"] == "/server/code"
         assert ask("GET", "/server/code", key, "").body.contains("<svg")
         let secret = kept("second-new:1")? ?? fail "no secret"
@@ -305,7 +345,7 @@ test "the panel asks for the second step, and the helper for every work" needs {
         }
         // the files of a site, with a helper that only plays
         let asked_ = channel(99)
-        let reply = |q: str| if q.contains("\"do\":\"files\"") { "\{\"ok\":true,\"text\":\"\",\"bytes\":0,\"found\":\{\"files\":[\{\"name\":\"<a>.txt\",\"dir\":false,\"size\":3,\"at\":5,\"link\":false\}]\}\}\n" } else if q.contains("\"do\":\"read\"") { "\{\"ok\":true,\"text\":\"\",\"bytes\":3,\"found\":\{\"at\":5\}\}\na<b" } else { "\{\"ok\":false,\"text\":\"no <luck>\",\"bytes\":0\}\n" }
+        let reply = |q: str| if q.contains("\"do\":\"jobs\"") { "\{\"ok\":true,\"text\":\"1\\tweekly fri 03:30\\t/works/<a>\\tFri\\tThu\\tfailed\",\"bytes\":0\}\n" } else if q.contains("\"do\":\"files\"") { "\{\"ok\":true,\"text\":\"\",\"bytes\":0,\"found\":\{\"files\":[\{\"name\":\"<a>.txt\",\"dir\":false,\"size\":3,\"at\":5,\"link\":false\}]\}\}\n" } else if q.contains("\"do\":\"read\"") { "\{\"ok\":true,\"text\":\"\",\"bytes\":3,\"found\":\{\"at\":5\}\}\na<b" } else { "\{\"ok\":false,\"text\":\"no <luck>\",\"bytes\":0\}\n" }
         let last = channel(99)
         provide Tcp { open: |_, _, _| 1, secure: |_, _| {}, send: |_, b| { let q = b.text() ?? ""; let _ = asked_.send(q); if q.contains("\"do\"") { let _ = last.send(reply(q)); } }, receive: |_, _| Bytes.of(last.receive() ?? ""), close: |_| {} } {
             let l = ask("GET", "/server/shop/files?at=pic", key, "")
@@ -314,6 +354,8 @@ test "the panel asks for the second step, and the helper for every work" needs {
             assert one.contains("a&lt;b") && one.contains("name=\"seen\" value=\"5\"")
             let got = ask("GET", "/server/shop/get?at=pic/x.html", key, "")
             assert got.bytes() == Bytes.of("a<b") && got.headers["content-type"] == "application/octet-stream" && got.headers["content-disposition"].contains("x.html")
+            let w = ask("GET", "/server/shop/works", key, "").body
+            assert w.contains(t("every Friday at 03:30", "هر جمعه ساعت 03:30")) && w.contains("/works/&lt;a&gt;") && w.contains(t("failed", "انجام نشد"))
             // somebody else was faster: nothing is written
             assert post("/server/shop/file", key, ["at": "x.txt", "seen": "4", "text": "new"]).body.contains(t("nothing was saved", "چیزی ذخیره نشد"))
             assert post("/server/shop/settings", key, ["do": "set", "key": "A", "value": "b"]).body.contains("no &lt;luck&gt;")

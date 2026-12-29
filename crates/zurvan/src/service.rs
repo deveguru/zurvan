@@ -28,7 +28,7 @@ pub fn log(n: &str, lines: u32) -> Result<String, String> { there(n)?; sh("journ
 pub fn list() -> String { let v = names(); if v.is_empty() { return "no services yet: `zurvan service add shop`".into() } v.iter().map(|n| { let u = unit(n); let on = sh("systemctl", &["show", &u, "-p", "ActiveState,MemoryCurrent"]).unwrap_or_default(); let get = |k: &str| on.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')); let state = get("ActiveState").unwrap_or("?"); let m = get("MemoryCurrent").and_then(|m| m.parse::<u64>().ok()).map_or(String::new(), |m| format!("  {} MB", m >> 20)); format!("{n:<24} {state:<10} http://127.0.0.1:{}{m}", port_of(n).unwrap_or(0)) }).collect::<Vec<_>>().join("\n") }
 pub fn turn(n: &str, what: &str) -> Result<String, String> { there(n)?; let _ = sh("systemctl", &["reset-failed", &unit(n)]); sh("systemctl", &[what, &unit(n)])?; if what != "stop" && !wait(n, port_of(n).unwrap_or(0)) { return Err(format!("{n} does not answer:\n{}", log(n, 12)?)) } Ok(format!("{n}: {what} done")) }
 /// The service goes, its data stays; the message says where.
-pub fn remove(n: &str) -> Result<String, String> { there(n)?; sh("systemctl", &["disable", "--now", "--quiet", &unit(n)])?; fs::remove_file(Path::new(UNITS).join(unit(n))).map_err(|e| e.to_string())?; let _ = fs::remove_dir_all(Path::new(APPS).join(n)); sh("systemctl", &["daemon-reload"])?; Ok(format!("{n} is gone; its data stays in {DATA}/{n} and {KEPT}/{n}")) }
+pub fn remove(n: &str) -> Result<String, String> { there(n)?; #[cfg(unix)] for i in job_ids(n) { unplan(n, &i.to_string())?; } sh("systemctl", &["disable", "--now", "--quiet", &unit(n)])?; fs::remove_file(Path::new(UNITS).join(unit(n))).map_err(|e| e.to_string())?; let _ = fs::remove_dir_all(Path::new(APPS).join(n)); sh("systemctl", &["daemon-reload"])?; Ok(format!("{n} is gone; its data stays in {DATA}/{n} and {KEPT}/{n}")) }
 fn stamp() -> String { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()).to_string() }
 /// A copy of the database that is whole even while the site is being used. The last 14 are kept.
 pub fn backup(n: &str) -> Result<String, String> {
@@ -55,6 +55,49 @@ pub fn restore(n: &str, which: Option<&str>) -> Result<String, String> {
     let f = fs::File::open(&p).map_err(|e| e.to_string())?; let now = backup(n)?; sh("systemctl", &["stop", &unit(n)])?;
     let r = crate::jail::run(&Path::new(DATA).join(n), "restore", f.into(), std::process::Stdio::null()); turn(n, "start")?; r?; Ok(format!("{n} is back at {}; what was there before is {now}", p.display()))
 }
+// ---- works at their time
+/// When a work is done, for systemd: `every 15m`, `every 6h`, `daily 03:30`, `weekly fri 03:30`, `monthly 1 03:30`.
+#[cfg_attr(not(unix), allow(dead_code))] fn calendar(when: &str) -> Result<String, String> {
+    let bad = || format!("`{when}`: write `every 15m`, `every 6h`, `daily 03:30`, `weekly fri 03:30` or `monthly 1 03:30`"); let w: Vec<&str> = when.split_whitespace().collect();
+    let num = |t: &str, a: u32, b: u32| -> Result<u32, String> { if t.is_empty() || t.len() > 2 || !t.bytes().all(|c| c.is_ascii_digit()) { return Err(bad()) } t.parse().ok().filter(|n| (a..=b).contains(n)).ok_or_else(bad) };
+    let clock = |t: &str| -> Result<String, String> { let (h, m) = t.split_once(':').ok_or_else(bad)?; Ok(format!("{:02}:{:02}:00", num(h, 0, 23)?, num(m, 0, 59)?)) };
+    match w[..] {
+        ["every", t] => if let Some(m) = t.strip_suffix('m') { Ok(format!("*:0/{}", num(m, 1, 59)?)) } else if let Some(h) = t.strip_suffix('h') { Ok(format!("0/{}:00:00", num(h, 1, 23)?)) } else { Err(bad()) },
+        ["daily", t] => Ok(format!("*-*-* {}", clock(t)?)),
+        ["weekly", d, t] => { let d = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].iter().position(|x| *x == d).ok_or_else(bad)?; Ok(format!("{} *-*-* {}", ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][d], clock(t)?)) }
+        ["monthly", d, t] => Ok(format!("*-*-{:02} {}", num(d, 1, 28)?, clock(t)?)), _ => Err(bad()),
+    }
+}
+/// An address of the site itself; nothing in it means anything to systemd or a shell.
+fn own_path(p: &str) -> Result<&str, String> { if p.starts_with('/') && !p.starts_with("//") && p.len() <= 300 && p.bytes().all(|c| c.is_ascii_alphanumeric() || b"/-_.?=&%~,+".contains(&c)) { Ok(p) } else { Err(format!("`{p}`: an address of the site, for example /works/newsletter")) } }
+#[cfg_attr(not(unix), allow(dead_code))] const JOBS: usize = 30;
+#[cfg_attr(not(unix), allow(dead_code))] fn job(n: &str, id: &str, what: &str) -> PathBuf { Path::new(UNITS).join(format!("zurvan-job-{n}-{id}.{what}")) }
+#[cfg_attr(not(unix), allow(dead_code))] fn job_ids(n: &str) -> Vec<u32> { let mut v: Vec<u32> = fs::read_dir(UNITS).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_string_lossy().strip_prefix(&format!("zurvan-job-{n}-"))?.strip_suffix(".timer")?.parse().ok()).collect(); v.sort_unstable(); v }
+#[cfg_attr(not(unix), allow(dead_code))] fn job_there(n: &str, id: &str) -> Result<(), String> { there(n)?; if id.parse::<u32>().is_ok_and(|i| job_ids(n).contains(&i) && i.to_string() == id) { Ok(()) } else { Err(format!("there is no work `{id}` of {n}")) } }
+/// At this time the server asks the site for this address. The site knows it by the key `JOB_KEY` (`req.scheduled()`).
+#[cfg(unix)] pub fn plan(n: &str, when: &str, path: &str) -> Result<String, String> {
+    there(n)?; let at = calendar(when)?; let path = own_path(path)?; let e = |e: std::io::Error| format!("{e}; run it as root"); let ids = job_ids(n); if ids.len() >= JOBS { return Err(format!("{JOBS} works are enough for one site")) } let id = (1..).find(|i| !ids.contains(i)).unwrap().to_string();
+    let me = std::env::current_exe().map_err(|e| e.to_string())?; let me = me.to_string_lossy(); if me.contains(char::is_whitespace) { return Err("the path of zurvan may not hold spaces".into()) }
+    if !settings(n)?.iter().any(|k| k == "JOB_KEY") { use std::io::Read; let mut b = [0u8; 24]; fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).map_err(e)?; setting(n, "JOB_KEY", Some(&b.iter().map(|x| format!("{x:02x}")).collect::<String>()))?; }
+    fs::write(job(n, &id, "service"), format!("[Unit]\nDescription=Work {id} of {n}\nAfter={}\n\n[Service]\nType=oneshot\nExecStart={me} service knock {n} {}\nEnvironmentFile={SECRETS}/{n}.env\nDynamicUser=yes\nTimeoutStartSec=900\nNice=5\nNoNewPrivileges=yes\nPrivateTmp=yes\nPrivateDevices=yes\nProtectHome=yes\nProtectSystem=strict\nProtectKernelModules=yes\nProtectKernelTunables=yes\nRestrictAddressFamilies=AF_INET\nIPAddressDeny=any\nIPAddressAllow=127.0.0.1\n", unit(n), path.replace('%', "%%"))).map_err(e)?;
+    fs::write(job(n, &id, "timer"), format!("# when: {}\n# path: {path}\n[Unit]\nDescription=Work {id} of {n}\n\n[Timer]\nOnCalendar={at}\nAccuracySec=1s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n", when.split_whitespace().collect::<Vec<_>>().join(" "))).map_err(e)?;
+    sh("systemctl", &["daemon-reload"])?; sh("systemctl", &["enable", "--now", "--quiet", &format!("zurvan-job-{n}-{id}.timer")])?; Ok(format!("work {id}: {when} {path}"))
+}
+#[cfg(unix)] pub fn unplan(n: &str, id: &str) -> Result<String, String> { job_there(n, id)?; let _ = sh("systemctl", &["disable", "--now", "--quiet", &format!("zurvan-job-{n}-{id}.timer")]); for w in ["service", "timer"] { let _ = fs::remove_file(job(n, id, w)); } sh("systemctl", &["daemon-reload"])?; Ok(format!("work {id} is gone")) }
+#[cfg(unix)] pub fn do_now(n: &str, id: &str) -> Result<String, String> { job_there(n, id)?; sh("systemctl", &["start", "--no-block", &format!("zurvan-job-{n}-{id}.service")])?; Ok(format!("work {id} has begun")) }
+/// One line for every work: number, when, address, next time, last time and how it ended.
+#[cfg(unix)] pub fn jobs(n: &str) -> Result<String, String> {
+    there(n)?; Ok(job_ids(n).into_iter().map(|i| { let t = fs::read_to_string(job(n, &i.to_string(), "timer")).unwrap_or_default(); let line = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)).unwrap_or("").trim().to_string();
+        let show = |u: &str, p: &str| sh("systemctl", &["show", "--value", "-p", p, &format!("zurvan-job-{n}-{i}.{u}")]).unwrap_or_default().trim().to_string(); let last = show("service", "ExecMainExitTimestamp"); let ended = if last.is_empty() || last == "n/a" { "" } else if show("service", "Result") == "success" { "ok" } else { "failed" };
+        [i.to_string(), line("# when:"), line("# path:"), show("timer", "NextElapseUSecRealtime"), last, ended.into()].join("\t") }).collect::<Vec<_>>().join("\n"))
+}
+/// What the timer starts: one question to the site on this computer. It fails when the site does not answer with 2xx.
+pub fn knock(n: &str, path: &str) -> Result<String, String> {
+    use std::{io::{Read, Write}, net::TcpStream, time::Duration}; there(n)?; let path = own_path(path)?; let port = port_of(n).ok_or("the service has no port")?; let e = |e: std::io::Error| format!("{n} does not answer: {e}"); let key = std::env::var("JOB_KEY").unwrap_or_default();
+    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(e)?; s.set_read_timeout(Some(Duration::from_secs(880))).map_err(e)?; write!(s, "GET {path} HTTP/1.1\r\nhost: 127.0.0.1\r\nx-zurvan-job: {key}\r\nconnection: close\r\n\r\n").map_err(e)?;
+    let mut b = vec![]; s.take(1 << 16).read_to_end(&mut b).map_err(e)?; let t = String::from_utf8_lossy(&b); let code: u16 = t.split_whitespace().nth(1).and_then(|c| c.parse().ok()).ok_or("no answer that can be read")?; if (200..300).contains(&code) { Ok(format!("{path}: {code}")) } else { Err(format!("{path}: {code}")) }
+}
+#[cfg(not(unix))] pub fn plan(_: &str, _: &str, _: &str) -> Result<String, String> { Err("only on Linux".into()) } #[cfg(not(unix))] pub fn unplan(_: &str, _: &str) -> Result<String, String> { Err("only on Linux".into()) } #[cfg(not(unix))] pub fn do_now(_: &str, _: &str) -> Result<String, String> { Err("only on Linux".into()) } #[cfg(not(unix))] pub fn jobs(_: &str) -> Result<String, String> { Err("only on Linux".into()) }
 /// A file for nginx, only shown: a web server that is there already is not changed behind your back.
 pub fn address(n: &str, domain: &str) -> Result<String, String> {
     there(n)?; if domain.len() > 253 || !domain.contains('.') || !domain.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.') { return Err(format!("`{domain}` is no domain")) }
@@ -107,11 +150,12 @@ const PANEL: &str = "control-panel"; const GROUP: &str = "zurvan-panel"; #[cfg(u
 /// done by a child that has the rights of this site only (see `jail`). The panel does not work on itself, except for its domain.
 #[cfg(unix)] pub fn act(line: &str, body: Vec<u8>) -> (serde_json::Value, Vec<u8>) {
     use serde_json::{Value as J, json}; let none = |v: J| (v, vec![]); let Ok(q) = serde_json::from_str::<J>(line) else { return none(json!({"ok": false, "text": "this is no request"})) }; let s = |k: &str| q[k].as_str().unwrap_or(""); let (what, n) = (s("do"), s("name")); let (mut data, mut bytes) = (J::Null, vec![]);
-    let who: String = s("who").chars().filter(|c| !c.is_control()).take(80).collect(); let quiet = ["log", "copies", "diary", "files", "tables", "query", "settings"].contains(&what); let r: Result<String, String> = match what {
+    let who: String = s("who").chars().filter(|c| !c.is_control()).take(80).collect(); let quiet = ["log", "copies", "diary", "files", "tables", "query", "settings", "jobs"].contains(&what); let r: Result<String, String> = match what {
         "state" => return none(json!({"ok": true, "text": "", "data": state()})), "log" => log(n, 200), "copies" => there(n).map(|_| copies(n).iter().filter_map(|p| p.file_stem()).map(|x| x.to_string_lossy().into_owned()).collect::<Vec<_>>().join("\n")), "diary" => Ok(fs::read_to_string(DIARY).unwrap_or_default().lines().rev().take(200).collect::<Vec<_>>().join("\n")),
         "start" | "restart" => turn(n, what), "backup" => backup(n), "daily" => daily(s("which") == "on"), "online" => online_(n, &s("which").split_whitespace().map(String::from).collect::<Vec<_>>(), "", q["agree"] == true, None).map(|d| format!("{d}: the certificate is on its way; look again in a minute")), "offline" => there(n).and_then(|_| offline(s("which"))),
-        "stop" | "restore" | "files" | "read" | "write" | "folder" | "move" | "trash" | "tables" | "query" | "settings" | "set" | "unset" if n == PANEL => Err("the panel does not do this to itself".into()),
+        "stop" | "restore" | "files" | "read" | "write" | "folder" | "move" | "trash" | "tables" | "query" | "settings" | "set" | "unset" | "plan" | "unplan" | "now" if n == PANEL => Err("the panel does not do this to itself".into()),
         "stop" => turn(n, what), "restore" => restore(n, Some(s("which"))), "settings" => settings(n).map(|v| v.join("\n")), "set" => setting(n, s("which"), Some(s("value"))), "unset" => setting(n, s("which"), None),
+        "jobs" => jobs(n), "plan" => plan(n, s("which"), s("path")), "unplan" => unplan(n, s("which")), "now" => do_now(n, s("which")),
         "files" | "read" | "write" | "folder" | "move" | "trash" | "tables" | "query" => there(n).and_then(|_| crate::jail::ask(&Path::new(DATA).join(n), &q, body)).map(|(a, b)| { data = a; bytes = b; String::new() }), _ => Err("there is no such work".into()) };
     if !quiet { use std::io::Write; use std::os::unix::fs::OpenOptionsExt; let short = |t: &str, n: usize| t.chars().filter(|c| !c.is_control()).take(n).collect::<String>(); let about = [s("which"), s("path"), s("to")].into_iter().filter(|x| !x.is_empty()).map(|x| short(x, 120)).collect::<Vec<_>>().join(" > "); if let Ok(mut f) = fs::OpenOptions::new().append(true).create(true).mode(0o600).open(DIARY) { let _ = writeln!(f, "{}", json!({"at": stamp(), "who": who, "do": short(what, 20), "name": short(n, 60), "about": about, "ok": r.is_ok()})); } }
     let (ok, text) = match r { Ok(t) => (true, t), Err(e) => (false, e) }; let mut a = json!({"ok": ok, "text": text, "bytes": bytes.len()}); if !data.is_null() { a["found"] = data } (a, bytes)
@@ -136,5 +180,10 @@ const PANEL: &str = "control-panel"; const GROUP: &str = "zurvan-panel"; #[cfg(u
     use super::*;
     #[test] fn names_and_text() { for bad in ["", "A", "../x", "a b", "-x", "a;b", "a/b"] { assert!(name_ok(bad).is_err(), "{bad}") } let t = text("shop", 8100, &hardware::plan(&hardware::look())); for k in ["DynamicUser=yes", "ZURVAN_HOST=127.0.0.1", "NoNewPrivileges=yes", "MemoryMax="] { assert!(t.contains(k), "{k}") } }
     #[cfg(unix)] #[test] fn the_helper_takes_no_commands() { for bad in ["", "x", "{}", r#"{"do":"rm -rf /"}"#, r#"{"do":"stop","name":"../../ssh"}"#, r#"{"do":"stop","name":"nginx"}"#, r#"{"do":"restart","name":"a; reboot"}"#, r#"{"do":["stop"],"name":1}"#, r#"{"do":"restore","name":"x","which":"../../etc/passwd"}"#, r#"{"do":"stop","name":"control-panel"}"#, r#"{"do":"read","name":"control-panel","path":"/site.db"}"#, r#"{"do":"set","name":"control-panel","which":"A","value":"b"}"#, r#"{"do":"read","name":"../../etc","path":"/passwd"}"#, r#"{"do":"inside","name":"x"}"#] { assert_eq!(act(bad, vec![]).0["ok"], false, "{bad}") } }
+    #[test] fn works_at_their_time() {
+        for (w, c) in [("every 15m", "*:0/15"), ("every 6h", "0/6:00:00"), ("daily 3:05", "*-*-* 03:05:00"), ("weekly fri 23:59", "Fri *-*-* 23:59:00"), ("monthly 1 00:00", "*-*-01 00:00:00")] { assert_eq!(calendar(w).unwrap(), c) }
+        for w in ["", "every", "every 0m", "every 60m", "every 5", "every 5s", "daily", "daily 24:00", "daily 1:60", "daily 03:30\nUser=root", "weekly x 03:30", "monthly 31 03:30", "daily 03:30 x", "every -5m", "daily +1:00"] { assert!(calendar(w).is_err(), "{w}") }
+        for p in ["/", "/works/clean?x=1&y=%20"] { assert!(own_path(p).is_ok()) } for p in ["", "x", "//evil.com/", "/a b", "/a\nUser=root", "/$HOME", "/`id`", "/a;b", "/a\"b", "/a'b", "/a\\b", "/é", "http://evil.com/"] { assert!(own_path(p).is_err(), "{p}") }
+    }
     #[test] fn a_setting_stays_one_line() { let t = set("A=1\nB=2\n", "A", Some("x\"$`\\ y")).unwrap(); assert_eq!(t, "B=2\nA=\"x\\\"\\$\\`\\\\ y\"\n"); assert_eq!(set(&t, "A", None).unwrap(), "B=2\n"); for (k, v) in [("a", "1"), ("PORT", "1"), ("ZURVAN_HOST", "0.0.0.0"), ("LD_PRELOAD", "x"), ("A B", "1"), ("A=B", "1"), ("", "1"), ("A", "1\nPORT=2"), ("A", "\0")] { assert!(set("", k, Some(v)).is_err(), "{k}") } }
 }

@@ -197,6 +197,11 @@ fn serve(l: &'static Loaded, f: u32, port: i64) -> Result<(), String> {
             let quiet = std::env::var("ZURVAN_QUIET").ok().and_then(|v| v.parse().ok()).unwrap_or(600u64); let app = app.layer(axum::middleware::map_request(move |r: axum::extract::Request| async move { LAST.store(t0.elapsed().as_secs(), Relaxed); r })); let q = p.clone();
             let end = async move { loop { tokio::time::sleep(Duration::from_secs(5)).await; if t0.elapsed().as_secs() - LAST.load(Relaxed) > quiet || cgi::socket().is_none_or(|x| x != q) { return } } }; axum::serve(l, app).with_graceful_shutdown(end).await.map_err(|e| e.to_string())?; let _ = std::fs::remove_file(&p); return Ok(());
         }
+        // a socket in the file system instead of a port: only who may open the file gets in (user and group of the program)
+        #[cfg(unix)] if let Ok(p) = std::env::var("ZURVAN_LISTEN") {
+            use std::os::unix::fs::{FileTypeExt, PermissionsExt}; let p = std::path::PathBuf::from(p.strip_prefix("unix:").ok_or("ZURVAN_LISTEN: expected unix:/run/name/name.sock")?); let e = |e: std::io::Error| format!("{}: {e}", p.display());
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_socket()) { std::fs::remove_file(&p).map_err(e)? } let l = tokio::net::UnixListener::bind(&p).map_err(e)?; std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o660)).map_err(e)?; eprintln!("listening on {}", p.display()); return axum::serve(l, app).await.map_err(|e| e.to_string());
+        }
         let l = tokio::net::TcpListener::bind((host.as_str(), port)).await.map_err(|e| format!("port {port}: {e}"))?; eprintln!("listening on http://{}", l.local_addr().map_err(|e| e.to_string())?); axum::serve(l, app).await.map_err(|e| e.to_string())
     })
 }

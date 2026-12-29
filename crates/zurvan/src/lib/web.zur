@@ -24,6 +24,8 @@ fn Request.cookie(self, name: str) -> str? { for c in (self.headers.get("cookie"
 /// Not readable for scripts, only sent over https, not sent from other sites.
 fn Response.set_cookie(mut self, name: str, value: str, seconds: i64) { self.headers["set-cookie"] = "{name}={Url.encode(value)}; Max-Age={seconds}; Path=/; HttpOnly; Secure; SameSite=Lax" }
 fn Response.redirect(to: str) -> Response { Response { status: 303, headers: ["location": to], body: "" } }
+/// This request comes from a work that was planned for the site (`zurvan service plan`), and not from outside.
+fn Request.scheduled(self) -> bool needs { Env } { let k = Env.get("JOB_KEY") ?? ""; k.len() > 20 && Hash.same(self.headers.get("x-zurvan-job") ?? "", k) }
 fn Request.bearer(self) -> str? { let a = self.headers.get("authorization") ?? ""; if a.lower().starts_with("bearer ") { Some(a.slice(7, a.len()).trim()) } else { None } }
 fn Request.form(self) -> Map<str, str> { var m: Map<str, str> = [:]; for p in self.body.split("&") { let k = p.split("="); if !k[0].is_empty() { m[Url.decode(k[0])] = Url.decode("=".join(k.slice(1, k.len()))) } }; m }
 

@@ -78,6 +78,20 @@ const PAIRS: &[u8; 200] = b"0001020304050607080910111213141516171819202122232425
 }
 impl Heap {
     /// Text from pieces (value and type one after the other) when all of them are texts and whole numbers: straight into its place.
+    /// `m[text] = (m.get(text) ?? d) + x` where the text is put together from `a` as `join` does: a short text that is a key
+    /// already is only looked up, so nothing is made or given back. `None` when a part is no text or whole number.
+    pub fn map_add_join(&mut self, types: &[RT], m: u64, d: i64, x: i64, a: &[u64]) -> Option<bool> {
+        let mut buf = [0u8; 64]; let mut n = 0usize; let mut short = true;
+        for p in a.chunks_exact(2) {
+            match &types[p[1] as usize] {
+                RT::Str => { let b = raw(p[0]); if n + b.len() > buf.len() { short = false; break } buf[n..n + b.len()].copy_from_slice(b); n += b.len() }
+                RT::Int(k) => { let (v, minus) = if *k == IK::U64 { (p[0], false) } else { ((p[0] as i64).unsigned_abs(), (p[0] as i64) < 0) }; if n + 21 > buf.len() { short = false; break } if minus { buf[n] = b'-'; n += 1 } let w = wide(v); unsafe { put_digits(buf.as_mut_ptr().add(n + w), v) }; n += w }
+                _ => return None,
+            }
+        }
+        if short { if let Some(ok) = self.map_add_bytes(m, &buf[..n], x) { return Some(ok) } }
+        let k = self.join(types, a)?; let r = self.map_add(m, k, d, x); self.release(k); Some(r)
+    }
     pub fn join(&mut self, types: &[RT], a: &[u64]) -> Option<u64> {
         let one = |p: &[u64]| -> Option<(u64, bool, bool)> { Some(match &types[p[1] as usize] { RT::Str => (p[0], false, true), RT::Int(IK::U64) => (p[0], false, false), RT::Int(_) => ((p[0] as i64).unsigned_abs(), (p[0] as i64) < 0, false), _ => return None }) };
         // a short one is put together in a register and written once: it is mostly read right away, for looking something up,

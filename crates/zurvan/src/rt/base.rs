@@ -65,6 +65,8 @@ pub const PURE: &[(&str, F)] = &[
     // a loop that only adds the same number: all turns but the last at once; gives the counter from which the loop goes on
     ("%fill", |c, a| { let n = (a[3] as i64).saturating_sub(a[2] as i64).saturating_sub(1); if n < 8 || n > 1 << 30 { return a[2] } c.h.fill(a[0], a[1], n as usize); a[3] - 1 }),
     ("%map_add", map_add),
+    // the same, with a key put together from parts as `%concat` does: [map, default, number, parts...]
+    ("%map_add_join", |c, a| { let t = &c.prog().types; match c.h.map_add_join(t, a[0], a[1] as i64, a[2] as i64, &a[3..]) { Some(true) => 0, Some(false) => c.fail(overflow(IK::I64)), None => { let k = concat(c, &a[3..]); let r = map_add(c, &[a[0], k, a[1], a[2]]); c.release(k); r } } }),
     ("%assert", |c, a| if a.is_empty() { c.fail("assert failed") } else { let (mut x, mut y) = (String::new(), String::new()); c.show(&mut x, a[1], a[3] as u32, false); c.show(&mut y, a[2], a[3] as u32, false); let op = ["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">="][a[0] as usize]; c.fail(format!("assert failed: {x} {op} {y}")) }),
     ("%eq", |c, a| c.eq(a[0], a[1], a[2] as u32) as u64),
     ("%frem", |_, a| (f(a[0]) % f(a[1])).to_bits()),

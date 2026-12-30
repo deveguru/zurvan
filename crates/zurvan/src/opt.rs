@@ -64,9 +64,9 @@ pub fn tidy(b: &mut Blocks) {
 
 // ---- whole programs
 /// What the passes know about the rest of the program.
-struct World { elem: Vec<u8>, is_ref: Vec<bool>, get: u16, fill: u16, list: u16, filled: u16, /** change a list, but not its length */ stays: [u16; 3], map: [u16; 3], changes: Vec<bool>, keeps: Vec<bool>, calm: Vec<bool>, reads: Vec<bool>, fresh: Vec<bool>, moved: Vec<u64> }
+struct World { elem: Vec<u8>, is_ref: Vec<bool>, get: u16, fill: u16, list: u16, filled: u16, /** change a list, but not its length */ stays: [u16; 3], map: [u16; 3], /** `%concat` and `%map_add_join` */ join: [u16; 2], changes: Vec<bool>, keeps: Vec<bool>, calm: Vec<bool>, reads: Vec<bool>, fresh: Vec<bool>, moved: Vec<u64> }
 /// Built-in functions that change an argument in place; a test compares this list with the declarations of the library.
-pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert", "List.remove", "List.clear", "List.sort", "List.append", "List.reserve", "List.reverse", "Map.remove", "%map_set", "%map_raw", "%fill", "%map_add"];
+pub const CHANGES: &[&str] = &["str.push", "List.push", "List.pop", "List.insert", "List.remove", "List.clear", "List.sort", "List.append", "List.reserve", "List.reverse", "Map.remove", "%map_set", "%map_raw", "%fill", "%map_add", "%map_add_join"];
 /// Built-in functions that keep an argument, so that it may have another owner afterwards.
 const KEEPS: &[&str] = &["%map_add", "%list", "%map", "%map_set", "%map_raw", "%provide", "%back", "List.insert", "List.filled"];
 /// Built-in functions that only calculate: they never give a value another owner.
@@ -78,7 +78,7 @@ const FRESH: &[&str] = &["%list", "%map", "%concat", "List.concat", "List.slice"
 
 pub fn optimize(p: &mut IProg) {
     let set = |l: &[&str]| rt::TABLE.iter().map(|x| l.contains(&x.0)).collect();
-    let w = World { elem: p.types.iter().map(|t| t.elem()).collect(), is_ref: p.types.iter().map(|t| t.is_ref()).collect(), get: rt::id("List.get"), fill: rt::id("%fill"), list: rt::id("%list"), filled: rt::id("List.filled"), stays: [rt::id("List.reserve"), rt::id("List.reverse"), rt::id("List.sort")], map: [rt::id("Map.get_or_"), rt::id("%map_set"), rt::id("%map_add")], changes: set(CHANGES), keeps: set(KEEPS), calm: set(CALM), reads: set(READS), fresh: set(FRESH), moved: p.fns.iter().map(|f| f.moved).collect() };
+    let w = World { elem: p.types.iter().map(|t| t.elem()).collect(), is_ref: p.types.iter().map(|t| t.is_ref()).collect(), get: rt::id("List.get"), fill: rt::id("%fill"), list: rt::id("%list"), filled: rt::id("List.filled"), stays: [rt::id("List.reserve"), rt::id("List.reverse"), rt::id("List.sort")], map: [rt::id("Map.get_or_"), rt::id("%map_set"), rt::id("%map_add")], join: [rt::id("%concat"), rt::id("%map_add_join")], changes: set(CHANGES), keeps: set(KEEPS), calm: set(CALM), reads: set(READS), fresh: set(FRESH), moved: p.fns.iter().map(|f| f.moved).collect() };
     // functions that are called come before those that call them
     let n = p.fns.len(); let mut called = vec![0u32; n]; for i in p.fns.iter().flat_map(|f| &f.blocks).flatten() { if let I::Call(_, f, _) = i { called[*f as usize] += 1 } else if let I::New(_, t, _, _) = i { if p.fns.get(*t as usize).is_some_and(|f| f.closure) { called[*t as usize] += 1 } } }
     let mut order = vec![]; let mut state = vec![false; n]; let mut st: Vec<(u32, bool)> = vec![];
@@ -86,7 +86,7 @@ pub fn optimize(p: &mut IProg) {
     let mut done = vec![false; n];
     for id in order { let mut f = std::mem::take(&mut p.fns[id as usize]); function(&mut f, id, p, &done, &called, &w); p.fns[id as usize] = f; done[id as usize] = true }
     // the last touches, when nothing is put into another function any more
-    for f in &mut p.fns { if f.blocks.is_empty() { continue } if !without("uniq") { own(f) } if !without("lists") { fill(f, &w); lists(f, &w); adds(f, &w) } if !without("polls") { polls(f) } }
+    for f in &mut p.fns { if f.blocks.is_empty() { continue } if !without("uniq") { own(f) } if !without("lists") { fill(f, &w); lists(f, &w); adds(f, &w); if !without("joins") { joins(f, &w) } } if !without("polls") { polls(f) } }
 }
 /// Functions that can still be reached; the others were put in place everywhere.
 pub fn used(p: &IProg) -> Vec<bool> {
@@ -218,6 +218,25 @@ fn adds(f: &mut IFn, w: &World) {
         if let (I::Rt(v, g, a, _), I::Arith(Op::Add, NK::I(IK::I64), n, x, y, s)) = (&c[i], &c[i + 1]) { if *g == get && once(v) && once(n) && (x == v) != (y == v) {
             let (more, m, key, d, s) = (if x == v { *y } else { *x }, a[0], a[1], a[2], *s); let mut j = i + 2; let mut own = m; while let Some(k) = c.get(j) { match k { I::Uniq(d, x, _) if *x == m => own = *d, I::Dup(..) => {} _ => break } j += 1 }
             if let Some(I::Rt(z, g, b, _)) = c.get(j) { if *g == set && b[0] == own && b[1] == key && b[2] == *n { let z = *z; c[j] = I::Rt(z, add, vec![own, key, d, more], s); c.drain(i..i + 2); } } } } i += 1 } }
+}
+/// `m[k] += x` with a key that is put together right before only for it: the parts go to the map, which looks the text up
+/// without making it, and makes it only for a key that is new. Nothing between may change or give back a part.
+fn joins(f: &mut IFn, w: &World) {
+    let [concat, join] = w.join; let add = w.map[2];
+    let (mut uses, mut sets): (HashMap<V, u32>, HashMap<V, u32>) = (HashMap::new(), HashMap::new()); for i in f.blocks.iter().flatten() { i.uses(|u| *uses.entry(u).or_insert(0) += 1); if let Some(d) = i.def() { *sets.entry(d).or_insert(0) += 1 } }
+    for c in &mut f.blocks { let mut j = 0; while j < c.len() {
+        let I::Rt(z, g, a, s) = &c[j] else { j += 1; continue }; if *g != add || a.len() != 4 || sets.get(&a[1]) != Some(&1) { j += 1; continue } let (z, s, own, key, d, more) = (*z, *s, a[0], a[1], a[2], a[3]);
+        let Some(at) = c[..j].iter().rposition(|i| i.def() == Some(key)) else { j += 1; continue };
+        let I::Rt(_, g2, parts, _) = &c[at] else { j += 1; continue }; if *g2 != concat { j += 1; continue } let parts = parts.clone();
+        // the key may only be copied and given back besides, and only in this block
+        let here: Vec<usize> = c.iter().enumerate().filter(|(_, i)| { let mut u = false; i.uses(|x| u |= x == key); u }).map(|(n, _)| n).collect();
+        let fine = here.iter().all(|&n| n == j || matches!(&c[n], I::Dup(k, _) | I::Drop(k, _) if *k == key)) && here.len() as u32 == uses.get(&key).copied().unwrap_or(0) && here.iter().all(|&n| n > at);
+        let vals: Vec<V> = parts.chunks(2).map(|p| p[0]).collect();
+        let calm = c[at + 1..j].iter().all(|i| i.def().is_none_or(|d| !vals.contains(&d)) && !matches!(i, I::Drop(x, _) if vals.contains(x)));
+        if !fine || !calm || vals.contains(&key) { j += 1; continue }
+        let mut args = vec![own, d, more]; args.extend(&parts); c[j] = I::Rt(z, join, args, s);
+        let mut gone: Vec<usize> = here.into_iter().filter(|&n| n != j).collect(); gone.push(at); gone.sort_unstable(); for n in gone.into_iter().rev() { c.remove(n); if n < j { j -= 1 } }
+        j += 1 } }
 }
 /// A loop that turns a few times, and it is known how often, is written out that often. The registers stay the same ones; the
 /// next look at the values then knows every counter.

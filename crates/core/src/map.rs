@@ -103,6 +103,10 @@ impl Heap {
         let key = key(v, k); if let Some((_, i)) = self.find(v, key) { let p = unsafe { &mut (*tab(v).pairs.add(i))[1] }; let Some(n) = (*p as i64).checked_add(x) else { return false }; *p = n as u64; return true }
         let Some(n) = d.checked_add(x) else { return false }; self.map_put(v, k, n as u64); true
     }
+    /// Adds `x` to the number of a text key that is already there, given by its bytes: `None` when the key is not there.
+    pub fn map_add_bytes(&mut self, v: u64, b: &[u8], x: i64) -> Option<bool> {
+        let (_, i) = self.find(v, Key::S(b))?; let p = unsafe { &mut (*tab(v).pairs.add(i))[1] }; let Some(n) = (*p as i64).checked_add(x) else { return Some(false) }; *p = n as u64; Some(true)
+    }
     /// The same with a key that is a value; the map takes its own share of it.
     pub fn map_put(&mut self, v: u64, k: u64, x: u64) -> Option<u64> { let s = obj(v).sub != 0; self.map_put_with(v, key(v, k), x, |_| if s { dup(k) } else { k }) }
     pub fn map_remove(&mut self, v: u64, k: Key) -> Option<u64> {

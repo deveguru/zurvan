@@ -13,6 +13,7 @@
 %map_set
 %fill
 %map_add
+%map_add_join
 %assert
 %eq
 %frem
@@ -159,6 +160,8 @@ Parquet.info_
 Parquet.cells_
 Parquet.write_
 Tensor.matmul_
+Tensor.matmul_gpu_
+Gpu.name_
 Tensor.zip_
 Tensor.each_
 Tensor.fold_

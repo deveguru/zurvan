@@ -1,5 +1,9 @@
 # What is new
 
+## Next
+
+- **A new mark:** the hourglass of Zurvan with two golden arrows that point outwards, for a language that grows. It is in the head of the site, the icon of the tab and of `.zur` files in VS Code, the pictures shown when the site is shared, and the icon for tools that tell what a site is made with.
+
 ## 0.7.0 — 30 December 2026
 
 Tensors that learn and the graphics card, the files of data sets and the tokens of big models, npm, the whole browser tested in Chrome, and the second part of the control panel.

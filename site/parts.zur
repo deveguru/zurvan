@@ -2,7 +2,7 @@
 // of Persepolis, numbers in Old Persian cuneiform, wedges as marks, and faces cut with a single line.
 const REPO: str = "https://github.com/deveguru/zurvan"
 const VERSION: str = "20"
-const ZURVAN: str = "0.6.0"
+const ZURVAN: str = "0.7.0"
 /// The day the pages last changed, for the sitemap.
 const CHANGED: str = "2026-12-30"
 

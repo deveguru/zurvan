@@ -1,6 +1,10 @@
 # What is new
 
-## Next
+## 0.7.0 — 30 December 2026
+
+Tensors that learn and the graphics card, the files of data sets and the tokens of big models, npm, the whole browser tested in Chrome, and the second part of the control panel.
+
+Programs built with 0.6.0 keep running.
 
 - **The graphics card of NVIDIA without its toolkit:** `Gpu.find()` and `Tensor.matmul_gpu` talk to the driver itself (nvcuda.dll on Windows, libcuda.so.1 on Linux) and give it a kernel written in PTX, matrices in tiles of 16×16 in the shared memory of the card, in 32 bits. On an RTX 3060: 2048×2048 in 48 ms with the copies, the processor 281 ms. Without a card it fails with the reason, nothing else changes.
 - **Files of data sets, and tokens of every big model:** `Parquet.read`, `read_columns`, `table`, `info` and `Parquet.write` with typed `Column`s: every encoding of a page (PLAIN, dictionaries, RLE, DELTA_BINARY_PACKED, DELTA_LENGTH_BYTE_ARRAY, DELTA_BYTE_ARRAY, BYTE_STREAM_SPLIT), pages 1 and 2, missing values, Snappy, gzip, LZ4 and Zstandard (written: Snappy, gzip, none); 250 checks against pyarrow both ways. `Warc.read`, `Warc.write`, `WarcRecord.http` for Common Crawl (177 checks against warcio). `WebDataset.read` and `write` for tar shards. `SentencePiece.read` takes `tokenizer.model` (Unigram and BPE, the NFKC rules inside the model, bytes for unknown letters, user defined pieces): 116 checks against the sentencepiece library. `Bpe.tiktoken(file, name)` for r50k, p50k, cl100k and o200k: 79 708 tokens the same as tiktoken. `Bytes.gunzip` reads files of many gzip members.

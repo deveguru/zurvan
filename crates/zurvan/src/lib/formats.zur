@@ -1,4 +1,4 @@
-// Data, Yaml, Toml, Xml, Zip, Xlsx, Qr
+// Data, Yaml, Toml, Xml, Zip, Xlsx, Qr, Parquet, Column
 /// Any data whose shape is not known before. When it is known, `Json.decode` into a struct is better.
 enum Data { Nothing, Yes(bool), Number(f64), Words(str), Many(List<Data>), Named(Map<str, Data>) }
 /// The part at a path such as `users.0.name`.
@@ -648,3 +648,76 @@ fn Qr.trouble_(c: List<List<bool>>, size: i64) -> i64 {
 }
 /// The code as a picture; the free border around it belongs to it.
 fn Qr.svg(self) -> str { let n = self.size + 8; var d = ""; for y in 0..self.size { for x in 0..self.size { if self.cells[y][x] { d += "M{x + 4} {y + 4}h1v1h-1z" } } }; "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {n} {n}\" shape-rendering=\"crispEdges\"><path fill=\"#fff\" d=\"M0 0h{n}v{n}H0z\"/><path d=\"{d}\"/></svg>" }
+
+/// The values of one column: whole numbers, numbers, texts, yes or no, or bytes.
+enum Cells { Ints(List<i64>), Floats(List<f64>), Texts(List<str>), Bools(List<bool>), Blobs(List<Bytes>) }
+/// A column of a table that is kept by columns, as Parquet and Arrow do. `missing` is empty when no value is missing; where a
+/// value is missing, the cell holds 0, 0.0, "", false or no bytes.
+struct Column { name: str, cells: Cells, missing: List<bool> }
+fn Column.ints(name: str, values: List<i64>) -> Column { Column { name, cells: Ints(values), missing: [] } }
+fn Column.floats(name: str, values: List<f64>) -> Column { Column { name, cells: Floats(values), missing: [] } }
+fn Column.texts(name: str, values: List<str>) -> Column { Column { name, cells: Texts(values), missing: [] } }
+fn Column.bools(name: str, values: List<bool>) -> Column { Column { name, cells: Bools(values), missing: [] } }
+fn Column.blobs(name: str, values: List<Bytes>) -> Column { Column { name, cells: Blobs(values), missing: [] } }
+fn Column.len(self) -> i64 { match self.cells { Ints(v) => v.len(), Floats(v) => v.len(), Texts(v) => v.len(), Bools(v) => v.len(), Blobs(v) => v.len() } }
+fn Column.is_missing(self, row: i64) -> bool { self.missing.get(row) ?? false }
+/// One cell as text; "" where it is missing.
+fn Column.text(self, row: i64) -> str {
+    if self.is_missing(row) { return "" }
+    match self.cells { Ints(v) => "{v[row]}", Floats(v) => "{v[row]}", Texts(v) => v[row], Bools(v) => if v[row] { "true" } else { "false" }, Blobs(v) => v[row].base64() }
+}
+/// The cells as numbers, for a column of numbers or of yes and no.
+fn Column.numbers(self) -> List<f64> { match self.cells { Ints(v) => v.map(|x| f64(x)), Floats(v) => v, Bools(v) => v.map(|x| if x { 1.0 } else { 0.0 }), _ => [] } }
+
+struct ParquetField { name: str, kind: str, optional: bool, nested: bool }
+/// How many rows a Parquet file has, and its columns: `kind` is "int", "float", "text", "bool" or "bytes"; `nested` columns hold
+/// lists or records, which are not read yet.
+struct ParquetInfo { rows: i64, columns: List<ParquetField> }
+struct ParquetCells_ { ints: List<i64>, floats: List<f64>, texts: List<str>, bools: List<i64>, blobs: List<Bytes>, missing: List<i64> }
+extern fn Parquet.info_(data: Bytes) -> str fails
+extern fn Parquet.cells_(data: Bytes, column: i64) -> ParquetCells_ fails
+extern fn Parquet.write_(names: List<str>, kinds: List<str>, ints: List<List<i64>>, floats: List<List<f64>>, texts: List<List<str>>, bools: List<List<i64>>, missing: List<List<i64>>, compression: str, blobs: List<List<Bytes>>) -> Bytes fails
+fn Parquet.info(data: Bytes) -> ParquetInfo fails { Json.decode(Parquet.info_(data)?)? }
+/// Every column of a Parquet file: what Arrow, pandas, Spark, DuckDB and the data sets of Hugging Face write, with Snappy, gzip,
+/// LZ4 or Zstandard. A file with a column of lists says which one; then name the others with `Parquet.read_columns`.
+fn Parquet.read(data: Bytes) -> List<Column> fails { let info = Parquet.info(data)?; Parquet.read_columns(data, info.columns.map(|c| c.name))? }
+fn Parquet.read_columns(data: Bytes, names: List<str>) -> List<Column> fails {
+    let info = Parquet.info(data)?
+    var out: List<Column> = []
+    for name in names {
+        var at = -1
+        for i in 0..info.columns.len() { if info.columns[i].name == name { at = i } }
+        if at < 0 { fail "parquet: there is no column `{name}`" }
+        let f = info.columns[at]
+        let c = Parquet.cells_(data, at)?
+        let cells = match f.kind { "int" => Ints(c.ints), "float" => Floats(c.floats), "text" => Texts(c.texts), "bool" => Bools(c.bools.map(|x| x == 1)), _ => Blobs(c.blobs) }
+        out.push(Column { name, cells, missing: if c.missing.any(|x| x == 1) { c.missing.map(|x| x == 1) } else { [] } })
+    }
+    out
+}
+/// The file as a table of texts.
+fn Parquet.table(data: Bytes) -> Table fails {
+    let cols = Parquet.read(data)?
+    let n = (cols.first() ?? Column.ints("", [])).len()
+    var rows: List<List<str>> = []
+    for r in 0..n { rows.push(cols.map(|c| c.text(r))) }
+    Table { columns: cols.map(|c| c.name), rows }
+}
+/// Columns into a Parquet file that every reader of Parquet opens. `compression` is "snappy" (what Arrow writes), "gzip" or "none".
+fn Parquet.write(columns: List<Column>, compression: str) -> Bytes fails {
+    var ints: List<List<i64>> = []
+    var floats: List<List<f64>> = []
+    var texts: List<List<str>> = []
+    var bools: List<List<i64>> = []
+    var blobs: List<List<Bytes>> = []
+    var kinds: List<str> = []
+    for c in columns {
+        kinds.push(match c.cells { Ints(_) => "int", Floats(_) => "float", Texts(_) => "text", Bools(_) => "bool", Blobs(_) => "bytes" })
+        ints.push(match c.cells { Ints(v) => v, _ => [] })
+        floats.push(match c.cells { Floats(v) => v, _ => [] })
+        texts.push(match c.cells { Texts(v) => v, _ => [] })
+        bools.push(match c.cells { Bools(v) => v.map(|x| if x { 1 } else { 0 }), _ => [] })
+        blobs.push(match c.cells { Blobs(v) => v, _ => [] })
+    }
+    Parquet.write_(columns.map(|c| c.name), kinds, ints, floats, texts, bools, columns.map(|c| c.missing.map(|x| if x { 1 } else { 0 })), compression, blobs)?
+}

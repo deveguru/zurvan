@@ -643,7 +643,7 @@
 "use": "Counting tokens",
 "use_fa": "شمارش توکن",
 "state": "ready",
-"size": 8,
+"size": 10,
 "file": "corpus"
 },
 {
@@ -655,6 +655,72 @@
 "use_fa": "توکن Unigram و BPE",
 "state": "ready",
 "size": 4,
+"file": "corpus"
+},
+{
+"kind": "own",
+"group": "data-ai",
+"name": "WarcRecord",
+"known": "",
+"use": "Reading WARC files of Common Crawl",
+"use_fa": "خواندن WARC",
+"state": "part",
+"size": 2,
+"file": "corpus"
+},
+{
+"kind": "own",
+"group": "data-ai",
+"name": "Warc",
+"known": "",
+"use": "Reading WARC files of Common Crawl",
+"use_fa": "خواندن WARC",
+"state": "ready",
+"size": 3,
+"file": "corpus"
+},
+{
+"kind": "own",
+"group": "data-ai",
+"name": "SentencePiece",
+"known": "",
+"use": "Unigram and BPE tokens of many models",
+"use_fa": "توکن Unigram و BPE",
+"state": "ready",
+"size": 5,
+"file": "corpus"
+},
+{
+"kind": "own",
+"group": "data-ai",
+"name": "Data",
+"known": "",
+"use": "Finding parts of JSON",
+"use_fa": "پرس‌وجو در JSON",
+"state": "ready",
+"size": 1,
+"file": "corpus"
+},
+{
+"kind": "own",
+"group": "data-ai",
+"name": "Sample",
+"known": "",
+"use": "One example of a WebDataset:",
+"use_fa": "",
+"state": "ready",
+"size": 1,
+"file": "corpus"
+},
+{
+"kind": "own",
+"group": "data-ai",
+"name": "WebDataset",
+"known": "",
+"use": "Data for training in tar files",
+"use_fa": "داده در فایل tar",
+"state": "ready",
+"size": 2,
 "file": "corpus"
 },
 {
@@ -946,17 +1012,6 @@
 {
 "kind": "own",
 "group": "data",
-"name": "Data",
-"known": "",
-"use": "Finding parts of JSON",
-"use_fa": "پرس‌وجو در JSON",
-"state": "ready",
-"size": 7,
-"file": "formats"
-},
-{
-"kind": "own",
-"group": "data",
 "name": "Ini",
 "known": "",
 "use": "INI settings",
@@ -1029,6 +1084,28 @@
 "use_fa": "QR",
 "state": "ready",
 "size": 2,
+"file": "formats"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "Column",
+"known": "",
+"use": "Columns on disk",
+"use_fa": "Parquet و ستون‌ها",
+"state": "ready",
+"size": 9,
+"file": "formats"
+},
+{
+"kind": "own",
+"group": "data",
+"name": "Parquet",
+"known": "",
+"use": "Columns on disk",
+"use_fa": "Parquet و ستون‌ها",
+"state": "ready",
+"size": 5,
 "file": "formats"
 },
 {
@@ -5893,12 +5970,12 @@
 {
 "kind": "known",
 "group": "ai",
-"name": "Bpe",
+"name": "Bpe.tiktoken",
 "known": "tiktoken",
 "use": "Counting tokens",
 "use_fa": "شمارش توکن",
-"state": "part",
-"note": "",
+"state": "ready",
+"note": "r50k  p50k  cl100k  o200k",
 "size": 0,
 "file": ""
 },
@@ -7249,12 +7326,12 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "Unigram",
+"name": "SentencePiece, Unigram",
 "known": "sentencepiece",
 "use": "Unigram and BPE tokens of many models",
 "use_fa": "توکن Unigram و BPE",
-"state": "part",
-"note": "reads tokenizer.json",
+"state": "ready",
+"note": "tokenizer.model      tokenizer.json",
 "size": 0,
 "file": ""
 },
@@ -7357,11 +7434,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "Warc.read, Warc.write, WarcRecord.http",
 "known": "warcio",
 "use": "Reading WARC files of Common Crawl",
 "use_fa": "خواندن WARC",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -7405,11 +7482,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "Parquet.read, Parquet.write, Column",
 "known": "pyarrow / parquet",
 "use": "Columns on disk",
 "use_fa": "Parquet و ستون‌ها",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""
@@ -7429,11 +7506,11 @@
 {
 "kind": "known",
 "group": "data-ai",
-"name": "",
+"name": "WebDataset.read, WebDataset.write",
 "known": "webdataset",
 "use": "Data for training in tar files",
 "use_fa": "داده در فایل tar",
-"state": "plan",
+"state": "ready",
 "note": "",
 "size": 0,
 "file": ""

@@ -19,6 +19,6 @@ jobs:
       - run: python bench/start.py target/${{ matrix.target }}/release/${{ matrix.exe }}
       - run: cargo test --release --locked --lib --target ${{ matrix.target }}
       # the libraries that tests/twins.py, tokens.py, tensors.py and exif.py hold Zurvan against; without them those checks are skipped
-      - run: python -m pip install --quiet pyyaml lxml numpy sympy protobuf pyjwt pynacl rapidfuzz grapheme unidecode openpyxl python-docx python-pptx pypdf jsonpath-ng tzdata safetensors pillow tokenizers
+      - run: python -m pip install --quiet pyyaml lxml numpy sympy protobuf pyjwt pynacl rapidfuzz grapheme unidecode openpyxl python-docx python-pptx pypdf jsonpath-ng tzdata safetensors pillow tokenizers pyarrow warcio sentencepiece tiktoken webdataset
       - run: python tests/run.py ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }}
       - run: python tests/fuzz.py ${{ github.workspace }}/target/${{ matrix.target }}/release/${{ matrix.exe }} 200 ${{ github.run_number }}

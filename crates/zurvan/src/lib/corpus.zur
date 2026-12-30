@@ -143,7 +143,7 @@ fn MinHash.keep(texts: List<str>, limit: f64) -> List<i64> {
 /// Byte-level BPE, as GPT-2 and most models since use it: every text is made of the 256 byte tokens, and learned pairs join them.
 /// `Bpe.learn` makes one from your texts, `Bpe.read` takes the `tokenizer.json` of a model, and both give the same numbers as the
 /// `tokenizers` library for the same file.
-struct Bpe { vocab: Map<str, i64>, words: Map<i64, str>, ranks: Map<str, i64>, special: Map<str, i64>, signs_: List<str> }
+struct Bpe { vocab: Map<str, i64>, words: Map<i64, str>, ranks: Map<str, i64>, special: Map<str, i64>, signs_: List<str>, pattern_: str, tik_: bool }
 /// The 256 bytes as the printable signs GPT-2 uses for them.
 fn Bpe.byte_signs_() -> List<str> {
     var out: List<str> = []
@@ -175,6 +175,19 @@ fn Bpe.signs_(piece: str, signs: List<str>) -> List<str> { Bytes.of(piece).list(
 fn Bpe.join_(self, piece: str, mut seen: Map<str, List<str>>) -> List<str> {
     if let Some(done) = seen.get(piece) { return done }
     var parts = Bpe.signs_(piece, self.signs_)
+    if self.tik_ {
+        // tiktoken: the pair whose bytes together have the lowest rank is joined, the first of them when it comes more often
+        while parts.len() > 1 {
+            var best = -1
+            var at = -1
+            for i in 0..parts.len() - 1 { if let Some(r) = self.vocab.get(parts[i] + parts[i + 1]) { if best < 0 || r < best { best = r; at = i } } }
+            if at < 0 { break }
+            parts[at] = parts[at] + parts[at + 1]
+            let _ = parts.remove(at + 1)
+        }
+        if seen.len() < 200000 { seen[piece] = parts }
+        return parts
+    }
     while parts.len() > 1 {
         var best = -1
         var at = -1
@@ -202,7 +215,7 @@ fn Bpe.encode_(self, text: str, mut seen: Map<str, List<str>>) -> List<i64> {
         var name = ""
         for s in self.special.keys() { if let Some(at) = rest.find(s) { if first < 0 || at < first || at == first && s.len() > name.len() { first = at; name = s } } }
         let plain = if first < 0 { rest } else { rest.slice(0, first) }
-        for p in Bpe.pieces(plain) { for t in self.join_(p, mut seen) { out.push(self.vocab.get(t) ?? -1) } }
+        for p in (if self.pattern_.is_empty() { Bpe.pieces(plain) } else { Bpe.cut_by_(self.pattern_, plain) }) { for t in self.join_(p, mut seen) { out.push(self.vocab.get(t) ?? -1) } }
         if first < 0 { break }
         out.push(self.special[name])
         rest = rest.slice(first + name.len(), rest.len())
@@ -218,6 +231,59 @@ fn Bpe.decode(self, ids: List<i64>) -> str {
     Bytes.from_list(bytes).text() ?? ""
 }
 fn Bpe.size(self) -> i64 { self.vocab.len() }
+/// The pieces by a pattern of tiktoken. Its `\s+(?!\S)` looks ahead, which the patterns here do not: spaces before something
+/// else give their last one back, and the search starts again from it, so that it can join the word after it as the original does.
+fn Bpe.cut_by_(pattern: str, text: str) -> List<str> {
+    var out: List<str> = []
+    var rest = text
+    // where the pattern has its own place for new lines, a run that ends with one is theirs
+    let lines = pattern.contains(r"[\r\n]")
+    while !rest.is_empty() {
+        let found = Regex.all(pattern, rest)
+        var again = -1
+        for i in 0..found.len() {
+            let t = found[i].text
+            let next = found.get(i + 1)
+            let blank = t.trim().is_empty() && !(lines && (t.ends_with("\n") || t.ends_with("\r")))
+            if blank && t.len() > 1 && next != None && !(next ?? found[i]).text.trim().is_empty() && found[i].at + t.len() == (next ?? found[i]).at {
+                out.push(t.slice(0, t.len() - 1))
+                again = found[i].at + t.len() - 1
+                break
+            }
+            out.push(t)
+        }
+        if again < 0 { break }
+        rest = rest.slice(again, rest.len())
+    }
+    out
+}
+/// A tokenizer of OpenAI from its tiktoken file (lines of a token in base64 and its rank): `name` is "cl100k_base" (GPT-4,
+/// GPT-3.5, the embeddings), "o200k_base" (GPT-4o and later), "p50k_base" or "r50k_base"; it gives the numbers of `tiktoken`.
+fn Bpe.tiktoken(file: str, name: str) -> Bpe fails {
+    let known = ["cl100k_base", "o200k_base", "p50k_base", "r50k_base", "gpt2"]
+    if !known.contains(name) { fail "tiktoken: `{name}` is not known; cl100k_base, o200k_base, p50k_base or r50k_base" }
+    let pattern = match name { "cl100k_base" => r"'(?i:[sdmt]|ll|ve|re)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s+$|\s*[\r\n]|\s+", "o200k_base" => r"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+(?i:'s|'t|'re|'ve|'m|'ll|'d)?|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*(?i:'s|'t|'re|'ve|'m|'ll|'d)?|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+", _ => r"'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+$|\s+" }
+    let special: Map<str, i64> = match name { "cl100k_base" => ["<|endoftext|>": 100257, "<|fim_prefix|>": 100258, "<|fim_middle|>": 100259, "<|fim_suffix|>": 100260, "<|endofprompt|>": 100276], "o200k_base" => ["<|endoftext|>": 199999, "<|endofprompt|>": 200018], _ => ["<|endoftext|>": 50256] }
+    Bpe.tiktoken_with(file, pattern, special)?
+}
+/// The same for a file and a pattern of your own (without lookahead).
+fn Bpe.tiktoken_with(file: str, pattern: str, special: Map<str, i64>) -> Bpe fails {
+    let signs = Bpe.byte_signs_()
+    var vocab: Map<str, i64> = [:]
+    for line in file.split("\n") {
+        let l = line.trim()
+        if l.is_empty() { continue }
+        let parts = l.split(" ")
+        if parts.len() != 2 { fail "tiktoken: a line is not `token rank`: {l}" }
+        let b = Bytes.from_base64(parts[0]) ?? fail "tiktoken: no base64: {parts[0]}"
+        vocab["".join(b.list().map(|x| signs[i64(x)]))] = parts[1].to_i64() ?? fail "tiktoken: no rank: {parts[1]}"
+    }
+    var all = vocab
+    for k in special.keys() { all[k] = special[k] }
+    var words: Map<i64, str> = [:]
+    for k in all.keys() { words[all[k]] = k }
+    Bpe { vocab: all, words, ranks: [:], special, signs_: signs, pattern_: pattern, tik_: true }
+}
 
 struct BpeModel_ { vocab: Map<str, i64>, merges: List<str> }
 struct BpeFile_ { model: BpeModel_, added_tokens: List<BpeAdded_> }
@@ -232,7 +298,7 @@ fn Bpe.made_(vocab: Map<str, i64>, merges: List<str>, added: List<BpeAdded_>) ->
     var special: Map<str, i64> = [:]
     for a in added { all[a.content] = a.id; special[a.content] = a.id }
     for k in all.keys() { words[all[k]] = k }
-    Bpe { vocab: all, words, ranks, special, signs_: Bpe.byte_signs_() }
+    Bpe { vocab: all, words, ranks, special, signs_: Bpe.byte_signs_(), pattern_: "", tik_: false }
 }
 /// The tokenizer of a model from its `tokenizer.json` (byte-level BPE, as GPT-2, Llama 3, Qwen, Whisper and many others).
 fn Bpe.read(json: str) -> Bpe fails {
@@ -373,4 +439,262 @@ fn Unigram.encode(self, text: str) -> List<i64> {
 fn Unigram.decode(self, ids: List<i64>) -> str {
     let t = "".join(ids.filter(|id| !self.special.has(self.words.get(id) ?? "")).map(|id| self.words.get(id) ?? "")).replace("▁", " ")
     if self.prepend && t.starts_with(" ") { t.slice(1, t.len()) } else { t }
+}
+
+/// One record of a WARC file, as Common Crawl and the Internet Archive keep the web. `kind` is "response", "request",
+/// "warcinfo", "metadata", "resource", "revisit" or "conversion"; `head` has every line of its head as it was written.
+struct WarcRecord { kind: str, url: str, date: str, id: str, head: Map<str, str>, body: Bytes }
+/// A line of the head, whatever its capitals.
+fn WarcRecord.field(self, name: str) -> str? { let n = name.lower(); for k in self.head.keys() { if k.lower() == n { return Some(self.head[k]) } }; None }
+/// What the server answered, inside a "response" record: its status, its head lines (in small letters) and the page as it came.
+struct HttpAnswer { status: i64, head: Map<str, str>, body: Bytes }
+fn WarcRecord.http(self) -> HttpAnswer fails {
+    let end = self.body.find(Bytes.of("\r\n\r\n"), 0) ?? fail "warc: the record holds no HTTP head"
+    let lines = (self.body.slice(0, end).text() ?? fail "warc: the HTTP head is no text").split("\r\n")
+    let first = (lines.first() ?? "").split(" ")
+    var head: Map<str, str> = [:]
+    for l in lines.slice(1, lines.len()) { if let Some(at) = l.find(":") { head[l.slice(0, at).trim().lower()] = l.slice(at + 1, l.len()).trim() } }
+    HttpAnswer { status: (first.get(1) ?? "").to_i64() ?? 0, head, body: self.body.slice(end + 4, self.body.len()) }
+}
+/// Every record of a WARC file, gzipped by record (`.warc.gz`) or not.
+fn Warc.read(data: Bytes) -> List<WarcRecord> fails {
+    let b = data.list()
+    let raw = if b.len() > 2 && b[0] == u8(31) && b[1] == u8(139) { data.gunzip()? } else { data }
+    var out: List<WarcRecord> = []
+    var at = 0
+    let n = raw.len()
+    let gap = Bytes.of("\r\n\r\n")
+    while at < n {
+        let rest = raw.slice(at, min(n, at + 4)).text() ?? ""
+        if rest.starts_with("\r") || rest.starts_with("\n") { at += 1; continue }
+        let end = raw.find(gap, at) ?? fail "warc: a record has no end of its head at byte {at}"
+        let lines = (raw.slice(at, end).text() ?? fail "warc: a head is no text").split("\r\n")
+        if !(lines.first() ?? "").starts_with("WARC/") { fail "warc: a record does not start with WARC/ at byte {at}" }
+        var head: Map<str, str> = [:]
+        for l in lines.slice(1, lines.len()) { if let Some(c) = l.find(":") { head[l.slice(0, c)] = l.slice(c + 1, l.len()).trim() } }
+        var r = WarcRecord { kind: "", url: "", date: "", id: "", head, body: Bytes.of("") }
+        let size = (r.field("Content-Length") ?? fail "warc: a record has no Content-Length").to_i64() ?? fail "warc: Content-Length is no number"
+        if end + 4 + size > n { fail "warc: a record is cut off" }
+        r.kind = r.field("WARC-Type") ?? ""
+        r.url = r.field("WARC-Target-URI") ?? ""
+        r.date = r.field("WARC-Date") ?? ""
+        r.id = r.field("WARC-Record-ID") ?? ""
+        r.body = raw.slice(end + 4, end + 4 + size)
+        out.push(r)
+        at = end + 4 + size
+    }
+    out
+}
+/// A new record; its id comes from what it holds, so the same record has the same id.
+fn Warc.record(kind: str, url: str, date: str, kind_of_body: str, body: Bytes) -> WarcRecord {
+    let h = Hash.sha256(Bytes.of("{kind} {url} {date} ").concat(body)).slice(0, 32)
+    let id = "<urn:uuid:{h.slice(0, 8)}-{h.slice(8, 12)}-{h.slice(12, 16)}-{h.slice(16, 20)}-{h.slice(20, 32)}>"
+    var head: Map<str, str> = ["WARC-Type": kind, "WARC-Record-ID": id, "WARC-Date": date]
+    if !url.is_empty() { head["WARC-Target-URI"] = url }
+    head["Content-Type"] = kind_of_body
+    WarcRecord { kind, url, date, id, head, body }
+}
+/// The records as a WARC file; with `gzip` every record is its own gzip member, as Common Crawl writes them.
+fn Warc.write(records: List<WarcRecord>, gzip: bool) -> Bytes {
+    var parts: List<Bytes> = []
+    for r in records {
+        var h = "WARC/1.0\r\n"
+        for k in r.head.keys() { if k.lower() != "content-length" { h += "{k}: {r.head[k]}\r\n" } }
+        h += "Content-Length: {r.body.len()}\r\n\r\n"
+        let one = Bytes.of(h).concat(r.body).concat(Bytes.of("\r\n\r\n"))
+        parts.push(if gzip { one.gzip() } else { one })
+    }
+    Bytes.joined_(parts)
+}
+/// Many pieces into one, two by two, so that each byte is copied only a few times.
+fn Bytes.joined_(parts: List<Bytes>) -> Bytes {
+    var now = parts
+    if now.is_empty() { return Bytes.of("") }
+    while now.len() > 1 {
+        var next: List<Bytes> = []
+        var i = 0
+        while i < now.len() { if i + 1 < now.len() { next.push(now[i].concat(now[i + 1])) } else { next.push(now[i]) }; i += 2 }
+        now = next
+    }
+    now[0]
+}
+
+/// A model of SentencePiece, the `tokenizer.model` of Llama 2, Mistral, T5, Gemma, ALBERT and XLM-R: Unigram or BPE pieces,
+/// the rules that prepare the text, and bytes for what the pieces do not have. It gives the numbers of the `sentencepiece` library.
+struct SentencePiece { pieces: List<str>, scores: List<f64>, kinds: List<i64>, ids: Map<str, i64>, all_: Map<str, i64>, unk: i64, bpe: bool, bytes: bool, prefix: bool, extra: bool, escape: bool, suffix: bool, rules: Bytes, users: List<str>, longest: i64, low: f64, high: f64 }
+extern fn SentencePiece.model_(data: Bytes) -> str fails
+extern fn SentencePiece.normalize_(rules: Bytes, users: List<str>, text: str, flags: i64) -> str
+fn SentencePiece.read(data: Bytes) -> SentencePiece fails {
+    let d = Data.of_json(SentencePiece.model_(data)?)?
+    let kind = i64((d.at("kind") ?? Nothing).number() ?? 1.0)
+    if kind != 1 && kind != 2 { fail "sentencepiece: only Unigram and BPE models are read, this one is of the kind {kind}" }
+    let flag = |name: str| (d.at(name) ?? Nothing).truth() ?? false
+    var m = SentencePiece { pieces: [], scores: [], kinds: [], ids: [:], all_: [:], unk: 0, bpe: kind == 2, bytes: flag("byte_fallback"), prefix: flag("prefix"), extra: flag("extra"), escape: flag("escape"), suffix: flag("suffix"), rules: Bytes.from_base64((d.at("rules") ?? Nothing).text() ?? "") ?? Bytes.of(""), users: [], longest: 1, low: 0.0, high: 0.0 }
+    var first = true
+    for p in (d.at("pieces") ?? Nothing).list() {
+        let l = p.list()
+        let piece = (l.get(0) ?? Nothing).text() ?? ""
+        let score = (l.get(1) ?? Nothing).number() ?? 0.0
+        let k = i64((l.get(2) ?? Nothing).number() ?? 1.0)
+        let id = m.pieces.len()
+        m.pieces.push(piece)
+        m.scores.push(score)
+        m.kinds.push(k)
+        if !m.all_.has(piece) { m.all_[piece] = id }
+        // the pieces of text: normal, user defined and unused; unknown, control and byte pieces are kept apart, as the library does
+        if k == 1 || k == 4 || k == 5 { if !m.ids.has(piece) { m.ids[piece] = id }; m.longest = max(m.longest, piece.len()) }
+        if k == 4 { m.users.push(piece) }
+        if k == 2 { m.unk = id }
+        if k == 1 { if first || score < m.low { m.low = score }; if first || score > m.high { m.high = score }; first = false }
+    }
+    m
+}
+fn Data.truth(self) -> bool? { match self { Yes(b) => Some(b), _ => None } }
+/// The text as the model sees it: its rules (NFKC for most models), spaces as ▁, and ▁ in front.
+fn SentencePiece.normal(self, text: str) -> str {
+    let flags = (if self.prefix { 1 } else { 0 }) + (if self.extra { 2 } else { 0 }) + (if self.escape { 4 } else { 0 }) + (if self.suffix { 8 } else { 0 })
+    SentencePiece.normalize_(self.rules, self.users, text, flags)
+}
+fn SentencePiece.unigram_(self, s: str) -> List<str> {
+    let c = s.chars()
+    let n = c.len()
+    let unk_score = self.low - 10.0
+    var best = List.filled(n + 1, 0.0)
+    var from = List.filled(n + 1, -1)
+    for at in 0..n {
+        var single = false
+        var text = ""
+        for len in 1..min(self.longest, n - at) + 1 {
+            text += c[at + len - 1]
+            if let Some(id) = self.ids.get(text) {
+                if self.kinds[id] == 5 { continue }
+                // a user defined piece is always taken, by a bonus for each of its bytes
+                let score = if self.kinds[id] == 4 { f64(Bytes.of(text).len()) * self.high - 0.1 } else { self.scores[id] }
+                let s2 = best[at] + score
+                let to = at + len
+                if from[to] < 0 || s2 > best[to] { best[to] = s2; from[to] = at }
+                if len == 1 { single = true }
+            }
+        }
+        if !single { let to = at + 1; let s2 = best[at] + unk_score; if from[to] < 0 || s2 > best[to] { best[to] = s2; from[to] = at } }
+    }
+    var out: List<str> = []
+    var at = n
+    while at > 0 { let f = from[at]; out.push("".join(c.slice(f, at))); at = f }
+    out.reverse()
+    out
+}
+fn SentencePiece.bpe_(self, s: str) -> List<str> {
+    let c = s.chars()
+    var sym: List<str> = []
+    var frozen: List<bool> = []
+    var i = 0
+    while i < c.len() {
+        var took = ""
+        for u in self.users { if u.len() > took.len() && i + u.len() <= c.len() && "".join(c.slice(i, i + u.len())) == u { took = u } }
+        if took.is_empty() { sym.push(c[i]); frozen.push(false); i += 1 } else { sym.push(took); frozen.push(true); i += took.len() }
+    }
+    // the pair with the highest score is joined first; of equal ones the first from the left, as the library's queue gives them
+    while true {
+        var at = -1
+        var top = 0.0
+        for j in 0..sym.len() - 1 {
+            if frozen[j] || frozen[j + 1] { continue }
+            if let Some(id) = self.ids.get(sym[j] + sym[j + 1]) { if at < 0 || self.scores[id] > top { at = j; top = self.scores[id] } }
+        }
+        if at < 0 { break }
+        sym[at] = sym[at] + sym[at + 1]
+        let _ = sym.remove(at + 1)
+        let _ = frozen.remove(at + 1)
+    }
+    sym
+}
+/// The pieces of a text, as `encode_as_pieces` gives them.
+fn SentencePiece.cut(self, text: str) -> List<str> { self.encode(text).map(|id| self.pieces[id]) }
+fn SentencePiece.encode(self, text: str) -> List<i64> {
+    let s = self.normal(text)
+    if s.is_empty() { return [] }
+    let parts = if self.bpe { self.bpe_(s) } else { self.unigram_(s) }
+    // unknown pieces next to each other are one, as the library gives them; with bytes for them, each byte has its piece
+    var known: List<str> = []
+    var ids: List<i64> = []
+    for p in parts {
+        let id = match self.ids.get(p) { Some(i) => if self.kinds[i] == 5 { self.unk } else { i }, None => self.unk }
+        if id == self.unk && ids.last() == Some(self.unk) { known[known.len() - 1] = known[known.len() - 1] + p } else { known.push(p); ids.push(id) }
+    }
+    var out: List<i64> = []
+    for i in 0..ids.len() {
+        if ids[i] == self.unk && self.bytes {
+            for b in Bytes.of(known[i]).list() { out.push(self.all_.get("<0x{Bytes.from_list([b]).hex().upper()}>") ?? self.unk) }
+        } else { out.push(ids[i]) }
+    }
+    out
+}
+fn SentencePiece.decode(self, ids: List<i64>) -> str {
+    var out: List<u8> = []
+    var start = true
+    for id in ids {
+        if id < 0 || id >= self.pieces.len() { continue }
+        let k = self.kinds[id]
+        let p = self.pieces[id]
+        if k == 3 { continue }
+        if k == 6 { if let Some(b) = Bytes.from_hex_(p.slice(3, 5)) { out.append(b.list()); start = false }; continue }
+        var t = if k == 2 { " ⁇ " } else { p }
+        // the ▁ that was put in front goes away once; when extra spaces are taken away, every one in front goes
+        var took = false
+        if start && k != 2 && (self.prefix || self.extra) && t.starts_with("▁") { t = t.slice(1, t.len()); took = !self.extra }
+        let shown = t.replace("▁", " ")
+        out.append(Bytes.of(shown).list())
+        if !shown.is_empty() || took { start = false }
+    }
+    Bytes.from_list(out).text_lossy_()
+}
+fn Bytes.from_hex_(h: str) -> Bytes? { var v = 0; for ch in h.lower().chars() { let d = "0123456789abcdef".find(ch) ?? { return None }; v = v * 16 + d }; Some(Bytes.from_list([u8(v)])) }
+/// Text from bytes; what is no UTF-8 becomes �.
+fn Bytes.text_lossy_(self) -> str { self.text() ?? Text.lossy_(self.list()) }
+fn Text.lossy_(b: List<u8>) -> str {
+    var out = ""
+    var i = 0
+    while i < b.len() {
+        let x = i64(b[i])
+        let n = if x < 128 { 1 } else if x / 32 == 6 { 2 } else if x / 16 == 14 { 3 } else if x / 8 == 30 { 4 } else { 0 }
+        if n > 0 && i + n <= b.len() { if let Some(s) = Bytes.from_list(b.slice(i, i + n)).text() { out += s; i += n; continue } }
+        out += "�"
+        i += 1
+    }
+    out
+}
+
+/// One example of a WebDataset: its key and its parts by their endings ("jpg", "txt", "json", "cls", "seg.png" ...).
+struct Sample { key: str, parts: Map<str, Bytes> }
+fn Sample.text(self, ending: str) -> str { (self.parts.get(ending) ?? Bytes.of("")).text() ?? "" }
+/// The key and the ending of a name in a shard, as the `webdataset` library cuts it: up to the first dot of the file name.
+fn WebDataset.key_(name: str) -> List<str> {
+    let parts = name.split("/")
+    let file = parts.last() ?? ""
+    let dir = name.slice(0, name.len() - file.len())
+    match file.find(".") { Some(d) => [dir + file.slice(0, d), file.slice(d + 1, file.len())], None => [name, ""] }
+}
+/// The examples of a shard (a tar file): files with the same key next to each other are one example.
+fn WebDataset.read(shard: Bytes) -> List<Sample> fails {
+    let b = shard.list()
+    let raw = if b.len() > 2 && b[0] == u8(31) && b[1] == u8(139) { shard.gunzip()? } else { shard }
+    var out: List<Sample> = []
+    for f in Tar.read(raw)? {
+        let k = WebDataset.key_(f.name)
+        if k[1].is_empty() { continue }
+        if out.is_empty() || out[out.len() - 1].key != k[0] { out.push(Sample { key: k[0], parts: [:] }) }
+        out[out.len() - 1].parts[k[1]] = f.data
+    }
+    out
+}
+/// Examples into a shard that `webdataset` reads; `gzip` makes a `.tar.gz`.
+fn WebDataset.write(samples: List<Sample>, gzip: bool) -> Bytes fails {
+    var files: List<TarFile> = []
+    for s in samples {
+        if (s.key.split("/").last() ?? "").contains(".") { fail "webdataset: the file name of a key has no dot: {s.key}" }
+        for e in s.parts.keys() { files.push(TarFile { name: "{s.key}.{e}", data: s.parts[e] }) }
+    }
+    let t = Tar.write(files)?
+    if gzip { t.gzip() } else { t }
 }

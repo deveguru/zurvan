@@ -34,10 +34,15 @@ pub const TABLE: &[(&str, F)] = &[
     ("Bytes.list", |c, a| { c.h.list_raw(zurvan_core::ek::U8, false, b(a[0])) }), ("Bytes.from_list", |c, a| { let s = c.bytes(raw(a[0])); c.rec(0, 1, &[s]) }),
     ("Bytes.find", |c, a| { let (s, p) = (b(a[0]), b(a[1])); let from = (a[2] as i64).max(0) as usize; if p.is_empty() || from > s.len() { return 1 } let first = p[0]; let mut i = from; while i + p.len() <= s.len() { match s[i..=s.len() - p.len()].iter().position(|x| *x == first) { None => return 1, Some(k) => { i += k; if s[i..i + p.len()] == *p { return c.some(i as u64, false) } i += 1 } } } 1 }),
     ("Bytes.gzip", |c, a| { let mut e = flate2::write::GzEncoder::new(vec![], flate2::Compression::default()); let _ = e.write_all(b(a[0])); give(c, e.finish().unwrap_or_default()) }),
-    ("Bytes.gunzip", |c, a| { let mut o = vec![]; let r = flate2::read::GzDecoder::new(b(a[0])).take(1 << 30).read_to_end(&mut o); let r = r.map(|_| o).map_err(|_| "not gzip data".to_string()); c.res(r, |c, o| (give(c, o), true)) }),
+    ("Bytes.gunzip", |c, a| { let mut o = vec![]; let r = flate2::read::MultiGzDecoder::new(b(a[0])).take(1 << 30).read_to_end(&mut o); let r = r.map(|_| o).map_err(|_| "not gzip data".to_string()); c.res(r, |c, o| (give(c, o), true)) }),
     ("Bytes.deflate", |c, a| { let mut e = flate2::write::DeflateEncoder::new(vec![], flate2::Compression::default()); let _ = e.write_all(b(a[0])); give(c, e.finish().unwrap_or_default()) }),
     ("Bytes.inflate", |c, a| { let max = (a[1] as i64).max(0) as u64; let mut o = vec![]; let r = flate2::read::DeflateDecoder::new(b(a[0])).take(max.saturating_add(1)).read_to_end(&mut o); let r = match r { Err(_) => Err("the packed data is damaged".to_string()), Ok(_) if o.len() as u64 > max => Err(format!("the data is larger than {max} bytes")), _ => Ok(o) }; c.res(r, |c, o| (give(c, o), true)) }),
     ("Zone.tzdata", |c, a| c.str(tzdata(text(a[0])))),
+    ("SentencePiece.model_", |c, a| { let r = crate::spm::model(b(a[0])); c.res(r, |c, s| (c.str(&s), true)) }),
+    ("SentencePiece.normalize_", |c, a| { let users: Vec<&str> = items(a[1]).iter().map(|&s| text(s)).collect(); let f = a[3]; let s = crate::spm::normalize(b(a[0]), &users, text(a[2]), f & 1 != 0, f & 2 != 0, f & 4 != 0, f & 8 != 0); c.str(&s) }),
+    ("Parquet.info_", |c, a| { let r = crate::parquet::open(b(a[0])).map(|f| serde_json::json!({"rows": f.rows, "columns": f.cols.iter().map(|c| serde_json::json!({"name": c.name, "kind": c.kind, "optional": c.optional, "nested": c.nested})).collect::<Vec<_>>()}).to_string()); c.res(r, |c, s| (c.str(&s), true)) }),
+    ("Parquet.cells_", |c, a| { let d = b(a[0]); let r = crate::parquet::open(d).and_then(|f| crate::parquet::column(d, &f, a[1] as usize)); c.res(r, |c, (v, m)| (pq_cells(c, v, &m), true)) }),
+    ("Parquet.write_", |c, a| { let r = pq_write(&a[..9]); c.res(r, |c, v| (give(c, v), true)) }),
     ("Tensor.matmul_", |c, a| { let (x, y) = (fl(a[0]), fl(a[1])); let u = |i: usize| a[i] as usize; floats(c, crate::tensor::matmul(&x, &y, u(2), u(3), u(4), u(5), u(6), u(7))) }),
     ("Tensor.zip_", |c, a| floats(c, crate::tensor::zip(a[0] as i64, &fl(a[1]), &ints(a[2]), &fl(a[3]), &ints(a[4]), &ints(a[5])))),
     ("Tensor.each_", |c, a| floats(c, crate::tensor::each(a[0] as i64, &fl(a[1]), f64::from_bits(a[2])))),
@@ -62,6 +67,28 @@ pub const TABLE: &[(&str, F)] = &[
     ("log_", |c, a| { c.flush(); log(text(a[0])); 0 }),
 ];
 
+/// The cells of a column as a record of five lists, of which one is filled (by the kind; texts and bytes both for a column of bytes), and which rows are missing.
+fn pq_cells(c: &mut Ctx, v: crate::parquet::Vals, missing: &[bool]) -> u64 {
+    use crate::parquet::Vals; let e = |c: &mut Ctx| c.h.list(zurvan_core::ek::W8, false, 0); let es = |c: &mut Ctx| c.h.list(zurvan_core::ek::W8, true, 0);
+    let (i, f, t, bo, bl) = match v {
+        Vals::I(x) => { let l = c.h.list_raw(zurvan_core::ek::W8, false, unsafe { std::slice::from_raw_parts(x.as_ptr() as *const u8, x.len() * 8) }); (l, e(c), es(c), e(c), es(c)) }
+        Vals::F(x) => { let l = floats(c, x); (e(c), l, es(c), e(c), es(c)) }
+        Vals::B(x) => { let l = c.h.list_of(zurvan_core::ek::W8, false, &x.iter().map(|&b| b as u64).collect::<Vec<_>>()); (e(c), e(c), es(c), l, es(c)) }
+        Vals::S(x) => { let ts: Vec<u64> = x.iter().map(|s| c.h.str(&String::from_utf8_lossy(s))).collect(); let tl = c.h.list_of(zurvan_core::ek::W8, true, &ts); let bs: Vec<u64> = x.into_iter().map(|s| give(c, s)).collect(); let bl = c.h.list_of(zurvan_core::ek::W8, true, &bs); (e(c), e(c), tl, e(c), bl) }
+    };
+    let m = c.h.list_of(zurvan_core::ek::W8, false, &missing.iter().map(|&b| b as u64).collect::<Vec<_>>());
+    c.rec(0, 0b111111, &[i, f, t, bo, bl, m])
+}
+fn pq_write(a: &[u64]) -> Result<Vec<u8>, String> {
+    use crate::parquet::{Out, Vals}; let names = items(a[0]); let kinds = items(a[1]); let mut cols = vec![];
+    for (j, (&n, &k)) in names.iter().zip(kinds).enumerate() {
+        let at = |l: u64| items(l)[j];
+        let vals = match text(k) { "int" => Vals::I(ints(at(a[2]))), "float" => Vals::F(fl(at(a[3])).into_owned()), "text" => Vals::S(items(at(a[4])).iter().map(|&s| text(s).as_bytes().to_vec()).collect()),
+            "bool" => Vals::B(ints(at(a[5])).into_iter().map(|x| x != 0).collect()), _ => Vals::S(items(at(a[8])).iter().map(|&s| b(s).to_vec()).collect()) };
+        cols.push(Out { name: text(n).to_string(), vals, missing: ints(at(a[6])).into_iter().map(|x| x != 0).collect(), text: text(k) == "text" })
+    }
+    crate::parquet::write(&cols, text(a[7]))
+}
 /// A list of numbers as Rust sees it, without a copy when it lies on its place in memory.
 fn fl<'a>(v: u64) -> std::borrow::Cow<'a, [f64]> { let r = raw(v); if r.as_ptr() as usize % 8 == 0 { std::borrow::Cow::Borrowed(unsafe { std::slice::from_raw_parts(r.as_ptr() as *const f64, r.len() / 8) }) } else { std::borrow::Cow::Owned(r.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()) } }
 fn ints(v: u64) -> Vec<i64> { raw(v).chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect() }

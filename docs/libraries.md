@@ -1,10 +1,10 @@
-# کتابخانه‌های زُروان: ۱۰۷۱ مورد
+# کتابخانه‌های زُروان: ۱۰۷۸ مورد
 
 این فهرست را `tools/scripts/catalog.py` از خود کد می‌سازد؛ دستی عوض نکنید. «آماده» یعنی آزمونش در `tests/` سبز است، نه اینکه همهٔ امکانات کتابخانهٔ معروف را دارد. «بخشی» یعنی کار می‌کند ولی کامل یا آزموده نیست، و «در نقشه» یعنی هنوز نیست.
 
-- **کتابخانه‌های خود زُروان:** ۲۰۷ (۲۰۱ آماده، ۶ بخشی) با ۸۳۳ تابع، در `crates/zurvan/src/lib/`.
+- **کتابخانه‌های خود زُروان:** ۲۱۴ (۲۰۷ آماده، ۷ بخشی) با ۸۵۶ تابع، در `crates/zurvan/src/lib/`.
 - **همهٔ مرورگر، با نوع:** ۳۱۴ بخش از تعریف‌های رسمی W3C و WHATWG (@webref/idl 3.88.3)، ۱۵۲۰۷ تابع، به‌صورت `Web.*`. برنامه فقط آنچه را نام می‌برد می‌گیرد.
-- **کتابخانه‌های معروف و جواب زُروان:** ۵۵۰ (۱۹۷ آماده، ۲۲۵ بخشی، ۱۲۸ در نقشه). فهرست در `docs/catalog/known.tsv` است.
+- **کتابخانه‌های معروف و جواب زُروان:** ۵۵۰ (۲۰۲ آماده، ۲۲۳ بخشی، ۱۲۵ در نقشه). فهرست در `docs/catalog/known.tsv` است.
 
 ## کتابخانه‌های خود زُروان
 
@@ -71,12 +71,13 @@
 | `Zone` | منطقهٔ زمانی | ۱ | آماده |
 | `Cache` | کش | ۳ | آماده |
 | `Cbor` | CBOR | ۲ | آماده |
-| `Data` | پرس‌وجو در JSON | ۷ | آماده |
+| `Column` | Parquet و ستون‌ها | ۹ | آماده |
 | `Float` | عدد به بایت | ۸ | آماده |
 | `Graph` | گراف | ۶ | آماده |
 | `Heap` | صف اولویت | ۴ | آماده |
 | `Ini` | تنظیمات INI | ۱ | آماده |
 | `MsgPack` | دادهٔ باینری فشرده | ۲ | آماده |
+| `Parquet` | Parquet و ستون‌ها | ۵ | آماده |
 | `Qr` | QR | ۲ | آماده |
 | `Queue` | صف و مجموعه | ۶ | آماده |
 | `Safetensors` | وزن‌های مدل | ۳ | آماده |
@@ -90,11 +91,17 @@
 | `Yaml` | YAML | ۱ | آماده |
 | `Zip` | فایل zip | ۲ | آماده |
 | `Bloom` | فیلتر بلوم | ۳ | آماده |
-| `Bpe` | شمارش توکن | ۸ | آماده |
+| `Bpe` | شمارش توکن | ۱۰ | آماده |
 | `Corpus` | حذف تکراری از داده | ۹ | آماده |
+| `Data` | پرس‌وجو در JSON | ۱ | آماده |
 | `MinHash` | MinHash برای متن تکراری | ۳ | آماده |
+| `Sample` | One example of a WebDataset: | ۱ | آماده |
+| `SentencePiece` | توکن Unigram و BPE | ۵ | آماده |
 | `SimHash` | SimHash | ۲ | آماده |
 | `Unigram` | توکن Unigram و BPE | ۴ | آماده |
+| `Warc` | خواندن WARC | ۳ | آماده |
+| `WarcRecord` | خواندن WARC | ۲ | بخشی |
+| `WebDataset` | داده در فایل tar | ۲ | آماده |
 | `Blender` | سطح، حجم، OBJ و STL | ۶ | آماده |
 | `Engine` | The program of an engine: | ۱ | بخشی |
 | `Godot` | موتور کامل بازی | ۳ | آماده |
@@ -549,7 +556,7 @@
 | llama-index | پاسخ از روی سند | `Docs`, `Rag.ask` | آماده |
 | faiss / chroma | جستجوی معنایی | `Rag.nearest` | بخشی |
 | rank-bm25 | جستجوی کلمه‌ای | `Docs.search` | آماده |
-| tiktoken | شمارش توکن | `Bpe` | بخشی |
+| tiktoken | شمارش توکن | `Bpe.tiktoken` | آماده |
 | sentence-transformers | بردار با مدل محلی |  | در نقشه |
 | transformers | اجرای مدل محلی |  | در نقشه |
 | whisper | گفتار به متن | `OpenAi.hear` | بخشی |
@@ -613,7 +620,7 @@
 | کتابخانهٔ معروف | کار | در زُروان | وضعیت |
 |---|---|---|---|
 | tokenizers | توکنایزرهای Hugging Face | `Bpe` | آماده |
-| sentencepiece | توکن Unigram و BPE | `Unigram` | بخشی |
+| sentencepiece | توکن Unigram و BPE | `SentencePiece`, `Unigram` | آماده |
 | datasketch | MinHash برای متن تکراری | `MinHash` | آماده |
 | text-dedup | حذف تکراری از داده | `MinHash.keep`, `Corpus.key` | آماده |
 | datatrove | خط پردازش دادهٔ متنی بزرگ | `Corpus` | بخشی |
@@ -622,13 +629,13 @@
 | presidio | پنهان کردن اطلاعات شخصی | `Corpus.private` | بخشی |
 | trafilatura | متن اصلی صفحه | `Html.to_text`, `Page.read` | بخشی |
 | justext | حذف قاب صفحه | `Corpus.clean` | بخشی |
-| warcio | خواندن WARC |  | در نقشه |
+| warcio | خواندن WARC | `Warc.read`, `Warc.write`, `WarcRecord.http` | آماده |
 | cc_net | پاک‌سازی Common Crawl | `Corpus.quality` | بخشی |
 | datasets (HF) | مجموعه‌داده تکه‌تکه | `Corpus.shards`, `Corpus.read_lines` | بخشی |
 | jsonlines | JSONL | `Corpus.lines`, `Corpus.read_lines` | آماده |
-| pyarrow / parquet | Parquet و ستون‌ها |  | در نقشه |
+| pyarrow / parquet | Parquet و ستون‌ها | `Parquet.read`, `Parquet.write`, `Column` | آماده |
 | safetensors | وزن‌های مدل | `Safetensors` | آماده |
-| webdataset | داده در فایل tar |  | در نقشه |
+| webdataset | داده در فایل tar | `WebDataset.read`, `WebDataset.write` | آماده |
 | label-studio | برچسب‌گذاری دستی |  | در نقشه |
 | snorkel | برچسب با قاعده |  | در نقشه |
 | cleanlab | یافتن برچسب غلط |  | در نقشه |

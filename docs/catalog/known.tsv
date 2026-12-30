@@ -7,7 +7,7 @@ ai	langgraph	Workflows that go on after a crash	گراف کار با ادامه 
 ai	llama-index	Answers from documents	پاسخ از روی سند	`Docs`، `Rag.ask`	ready
 ai	faiss / chroma	Search by meaning	جستجوی معنایی	`Rag.nearest` (در حافظه)	part
 ai	rank-bm25	Search by words	جستجوی کلمه‌ای	`Docs.search`	ready
-ai	tiktoken	Counting tokens	شمارش توکن	`Bpe`	part
+ai	tiktoken	Counting tokens	شمارش توکن	`Bpe.tiktoken` (r50k, p50k, cl100k, o200k)	ready
 ai	sentence-transformers	Vectors with a local model	بردار با مدل محلی		plan
 ai	transformers	Running a local model	اجرای مدل محلی		plan
 ai	whisper	Speech to text	گفتار به متن	`OpenAi.hear` (از راه لمورا یا OpenAI)	part
@@ -120,7 +120,7 @@ sys	hypothesis	Tests by rules	آزمون قاعده‌محور	`test` با ور�
 sys	paramiko	SSH	SSH		plan
 sys	prometheus	Metrics	سنجه	`Metrics`	ready
 data-ai	tokenizers	Fast tokenizers of Hugging Face	توکنایزرهای Hugging Face	`Bpe`	ready
-data-ai	sentencepiece	Unigram and BPE tokens of many models	توکن Unigram و BPE	`Unigram` (reads tokenizer.json)	part
+data-ai	sentencepiece	Unigram and BPE tokens of many models	توکن Unigram و BPE	`SentencePiece` (tokenizer.model), `Unigram` (tokenizer.json)	ready
 data-ai	datasketch	MinHash for near copies	MinHash برای متن تکراری	`MinHash`	ready
 data-ai	text-dedup	Removing copies from training data	حذف تکراری از داده	`MinHash.keep`, `Corpus.key`	ready
 data-ai	datatrove	Pipelines for large text data	خط پردازش دادهٔ متنی بزرگ	`Corpus`	part
@@ -129,13 +129,13 @@ data-ai	langdetect / fasttext-lid	Which language a text is in	تشخیص زبا�
 data-ai	presidio	Finding and hiding personal data	پنهان کردن اطلاعات شخصی	`Corpus.private`	part
 data-ai	trafilatura	The main text of a page	متن اصلی صفحه	`Html.to_text`, `Page.read`	part
 data-ai	justext	Taking away the frame of a page	حذف قاب صفحه	`Corpus.clean`	part
-data-ai	warcio	Reading WARC files of Common Crawl	خواندن WARC		plan
+data-ai	warcio	Reading WARC files of Common Crawl	خواندن WARC	`Warc.read`, `Warc.write`, `WarcRecord.http`	ready
 data-ai	cc_net	Cleaning Common Crawl	پاک‌سازی Common Crawl	`Corpus.quality`	part
 data-ai	datasets (HF)	Data sets in shards	مجموعه‌داده تکه‌تکه	`Corpus.shards`, `Corpus.read_lines`	part
 data-ai	jsonlines	JSON, one row per line	JSONL	`Corpus.lines`, `Corpus.read_lines`	ready
-data-ai	pyarrow / parquet	Columns on disk	Parquet و ستون‌ها		plan
+data-ai	pyarrow / parquet	Columns on disk	Parquet و ستون‌ها	`Parquet.read`, `Parquet.write`, `Column`	ready
 data-ai	safetensors	Weights of a model	وزن‌های مدل	`Safetensors`	ready
-data-ai	webdataset	Data for training in tar files	داده در فایل tar		plan
+data-ai	webdataset	Data for training in tar files	داده در فایل tar	`WebDataset.read`, `WebDataset.write`	ready
 data-ai	label-studio	Labelling data by people	برچسب‌گذاری دستی		plan
 data-ai	snorkel	Labels from rules	برچسب با قاعده		plan
 data-ai	cleanlab	Finding wrong labels	یافتن برچسب غلط		plan

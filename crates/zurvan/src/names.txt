@@ -153,6 +153,11 @@ Bytes.gunzip
 Bytes.deflate
 Bytes.inflate
 Zone.tzdata
+SentencePiece.model_
+SentencePiece.normalize_
+Parquet.info_
+Parquet.cells_
+Parquet.write_
 Tensor.matmul_
 Tensor.zip_
 Tensor.each_

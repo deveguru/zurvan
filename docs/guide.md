@@ -234,6 +234,20 @@ fn main() {
 
 `Corpus.quality` applies rules in the spirit of Gopher and C4, `Corpus.shards` writes JSONL files. `Bpe.read` takes the `tokenizer.json` of a model and gives the same tokens as the `tokenizers` library.
 
+The files of data sets are read and written as the libraries of Python do it, and their tests compare both ways:
+
+```zur
+fn main() fails {
+    let cols = [Column.texts("text", ["سکوت", "بیداری"]), Column.ints("n", [1, 2])]
+    let back = Parquet.read(Parquet.write(cols, "snappy")?)?
+    let page = Warc.record("response", "https://zurvan.guru", "2026-12-30T10:00:00Z", "application/http; msgtype=response", Bytes.of("HTTP/1.1 200 OK\r\n\r\nhi"))
+    let shard = WebDataset.write([Sample { key: "a/1", parts: ["txt": Bytes.of("hi")] }], false)?
+    print("{back[0].text(1)} {Warc.read(Warc.write([page], true))?.len()} {WebDataset.read(shard)?.len()}")
+}
+```
+
+`Parquet` (Arrow, pandas, Spark, Hugging Face: Snappy, gzip, LZ4, Zstandard, every encoding of a page), `Warc` (Common Crawl, gzip by record), `WebDataset` (tar shards), `SentencePiece.read` (the `tokenizer.model` of Llama 2, Mistral, T5, Gemma) and `Bpe.tiktoken(file, "o200k_base")` (the tokens of OpenAI) give what pyarrow, warcio, webdataset, sentencepiece and tiktoken give.
+
 ## Data and learning
 
 ```zur

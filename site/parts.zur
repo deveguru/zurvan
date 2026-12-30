@@ -1,7 +1,7 @@
 // The parts every page of zurvan.guru is made of. The style is called Katibeh, "inscription": stepped corners like the walls
 // of Persepolis, numbers in Old Persian cuneiform, wedges as marks, and faces cut with a single line.
 const REPO: str = "https://github.com/deveguru/zurvan"
-const VERSION: str = "20"
+const VERSION: str = "21"
 const ZURVAN: str = "0.7.0"
 /// The day the pages last changed, for the sitemap.
 const CHANGED: str = "2026-12-30"
@@ -96,7 +96,7 @@ fn home_facts(l: str, about: str) -> List<El> {
 fn page(l: str, path: str, title: str, about: str, inside: List<El>) -> Html {
     let here = |x: str| "https://zurvan.guru{if at(x, path) == "/" { "/" } else { at(x, path) }}"
     let nav = El.of("nav").class("way").set("aria-label", say(l, "Pages", "صفحه‌ها")).all(places(l).map(|x| { let e = El.link(at(l, x.path), x.name); if x.path == path { e.set("aria-current", "page") } else { e } })).add(El.link(REPO, "GitHub"))
-    let top = El.of("header").class("top").add(El.of("a").set("href", at(l, "/")).class("name").add(El.of("img").set("src", "/static/logo.webp?v=2").set("alt", "").set("width", "151").set("height", "96").class("logo")).add(El.of("span").say(say(l, "Zurvan", "زُروان")))).add(El.of("span").class("old").set("lang", "ae").set("title", say(l, "Zurvan in Avestan letters", "زُروان به خط اوستایی")).say("𐬰𐬭𐬎𐬎𐬀𐬥")).add(nav).add(El.of("nav").class("tongue").set("aria-label", "Language / زبان").add(tongue(l, "en", path, "English")).add(tongue(l, "fa", at("fa", path), "فارسی")))
+    let top = El.of("header").class("top").add(El.of("a").set("href", at(l, "/")).class("name").add(El.of("img").set("src", "/static/logo.webp?{VERSION}").set("alt", "").set("width", "151").set("height", "96").class("logo")).add(El.of("span").say(say(l, "Zurvan", "زُروان")))).add(El.of("span").class("old").set("lang", "ae").set("title", say(l, "Zurvan in Avestan letters", "زُروان به خط اوستایی")).say("𐬰𐬭𐬎𐬎𐬀𐬥")).add(nav).add(El.of("nav").class("tongue").set("aria-label", "Language / زبان").add(tongue(l, "en", path, "English")).add(tongue(l, "fa", at("fa", path), "فارسی")))
     let links = |name: str, all: List<El>| El.of("div").add(El.of("b").say(name)).all(all)
     let foot = El.of("footer").class("foot").add(El.of("div").class("wall")).add(El.of("div").class("in")
         .add(El.of("div").class("maker").add(El.of("img").set("src", "/static/guru-photo.webp").set("alt", "Guru DragonBlood").set("width", "640").set("height", "640").set("loading", "lazy")).add(El.of("div").add(gilt("div", "Guru DragonBlood").class("sign").set("lang", "en")).add(small(say(l, "The maker of Zurvan. This site is a Zurvan program too.", "سازندهٔ زُروان. این سایت هم خودش برنامه‌ای به زبان زُروان است.")))))
@@ -109,14 +109,14 @@ fn page(l: str, path: str, title: str, about: str, inside: List<El>) -> Html {
     var seo = SeoPage.of(title, about, here(l))
     seo.lang = l
     seo.site = say(l, "Zurvan", "زُروان")
-    seo.image = "https://zurvan.guru/static/card-{l}.jpg?v=2"
+    seo.image = "https://zurvan.guru/static/card-{l}.jpg?{VERSION}"
     seo.image_alt = say(l, "Zurvan, the Persian Programming Language, with the face of its maker Guru DragonBlood drawn with one line", "زُروان، زبان برنامه‌نویسی پارسی، با چهرهٔ سازنده‌اش گورو دراگون‌بلاد که با یک خط کشیده شده")
     seo.author = "Guru DragonBlood"
     seo.keywords = if l == "fa" { ["زروان", "زُروان", "زبان برنامه‌نویسی پارسی", "زبان برنامه نویسی فارسی", "زبان برنامه‌نویسی فارسی", "زبان برنامه‌نویسی", "کامپایلر", "ایجنت هوش مصنوعی", "وب‌اسمبلی", "جایگزین پایتون", "جایگزین Rust", "گورو دراگون‌بلاد"] } else { ["Zurvan", "Persian Programming Language", "Persian programming language", "Farsi programming language", "programming language", "compiler", "AI agents", "WebAssembly", "Rust alternative", "Python alternative", "web development", "Guru DragonBlood"] }
     seo.languages = ["en": here("en"), "fa": here("fa")]
     let way = [[say(l, "Zurvan", "زُروان"), here(l).split("zurvan.guru")[0] + "zurvan.guru" + at(l, "/")]].concat(if path == "/" { [] } else { [[title.split(",")[0].split("،")[0], here(l)]] })
     s.head = Seo.page(seo).concat([Seo.breadcrumbs(way)]).concat(if path == "/" { home_facts(l, about) } else { [] }).concat([
-        El.of("link").set("rel", "icon").set("href", "/static/icon.svg?v=2"), El.of("link").set("rel", "apple-touch-icon").set("href", "/static/icon-180.png?v=2"), El.of("meta").set("name", "generator").set("content", "Zurvan {ZURVAN}"), El.of("meta").set("name", "theme-color").set("content", "#15062b"),
+        El.of("link").set("rel", "icon").set("href", "/static/icon.svg?{VERSION}"), El.of("link").set("rel", "apple-touch-icon").set("href", "/static/icon-180.png?{VERSION}"), El.of("meta").set("name", "generator").set("content", "Zurvan {ZURVAN}"), El.of("meta").set("name", "theme-color").set("content", "#15062b"),
         El.of("link").set("rel", "preload").set("as", "font").set("type", "font/woff2").set("crossorigin", "").set("href", say(l, "/static/fonts/IMFellDoublePica400.woff2", "/static/fonts/Gulzar400.woff2")),
         El.of("link").set("rel", "stylesheet").set("href", "/static/style.css?{VERSION}"), El.of("script").set("type", "module").set("src", "/static/page.js?{VERSION}")
     ])

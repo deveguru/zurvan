@@ -3,6 +3,8 @@
 // are in crates/zurvan/src/tensor.rs. `Grad` keeps the steps of a computation and gives the slope of the answer for every value in
 // it, so models are trained here as in PyTorch or JAX, and their weights are written with `Safetensors.write`.
 extern fn Tensor.matmul_(a: List<f64>, b: List<f64>, batch: i64, n: i64, k: i64, m: i64, sa: i64, sb: i64) -> List<f64>
+extern fn Tensor.matmul_gpu_(a: List<f64>, b: List<f64>, batch: i64, n: i64, k: i64, m: i64, sa: i64, sb: i64) -> List<f64> fails
+extern fn Gpu.name_() -> str fails
 extern fn Tensor.zip_(op: i64, a: List<f64>, sa: List<i64>, b: List<f64>, sb: List<i64>, out: List<i64>) -> List<f64>
 extern fn Tensor.each_(op: i64, a: List<f64>, x: f64) -> List<f64>
 extern fn Tensor.fold_(op: i64, a: List<f64>, shape: List<i64>, axis: i64) -> List<f64>
@@ -126,6 +128,27 @@ fn Tensor.matmul(self, other: Tensor) -> Tensor {
     let sa = if ba.is_empty() { 0 } else { n * k }
     let sb = if bb.is_empty() { 0 } else { k * m }
     Tensor { kind: a.kind, shape: lead.concat([n, m]), values: Tensor.matmul_(a.values, b.values, batch, n, k, m, sa, sb) }
+}
+/// The graphics card of NVIDIA, through its driver alone (no CUDA toolkit is needed): its name and memory, or why there is none.
+struct Gpu { name: str, memory: i64 }
+fn Gpu.find() -> Gpu fails { let t = Gpu.name_()?.split("\t"); Gpu { name: t[0], memory: t[1].to_i64() ?? 0 } }
+/// As `matmul`, on the graphics card, in 32 bits (so results agree to about 1e-6 of their size, not 1e-15); it fails without a card.
+/// The card pays off for large matrices: the numbers go there and back on each call.
+fn Tensor.matmul_gpu(self, other: Tensor) -> Tensor fails {
+    let a = self
+    let b = other
+    if a.rank() < 2 || b.rank() < 2 { fail "Tensor.matmul_gpu: both need two axes or more, not {a.shape} and {b.shape}" }
+    let n = a.shape[a.rank() - 2]
+    let k = a.shape[a.rank() - 1]
+    let m = b.shape[b.rank() - 1]
+    if b.shape[b.rank() - 2] != k { fail "Tensor.matmul_gpu: {a.shape} and {b.shape} do not fit" }
+    let ba = a.shape.slice(0, a.rank() - 2)
+    let bb = b.shape.slice(0, b.rank() - 2)
+    if !ba.is_empty() && !bb.is_empty() && ba != bb { fail "Tensor.matmul_gpu: the leading shapes {ba} and {bb} differ" }
+    let lead = if bb.is_empty() { ba } else { bb }
+    let sa = if ba.is_empty() { 0 } else { n * k }
+    let sb = if bb.is_empty() { 0 } else { k * m }
+    Tensor { kind: "F32", shape: lead.concat([n, m]), values: Tensor.matmul_gpu_(a.values, b.values, Tensor.count_(lead), n, k, m, sa, sb)? }
 }
 /// The last two axes change places.
 fn Tensor.transpose(self) -> Tensor {

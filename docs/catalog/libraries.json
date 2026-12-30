@@ -1980,6 +1980,17 @@
 {
 "kind": "own",
 "group": "ai",
+"name": "Gpu",
+"known": "",
+"use": "Programs on NVIDIA cards",
+"use_fa": "برنامه روی کارت NVIDIA",
+"state": "ready",
+"size": 1,
+"file": "tensor"
+},
+{
+"kind": "own",
+"group": "ai",
 "name": "Grad",
 "known": "",
 "use": "Tensors and training",
@@ -7746,12 +7757,12 @@
 {
 "kind": "known",
 "group": "ai",
-"name": "",
+"name": "Gpu.find, Tensor.matmul_gpu",
 "known": "cuda / cupy",
 "use": "Programs on NVIDIA cards",
 "use_fa": "برنامه روی کارت NVIDIA",
-"state": "plan",
-"note": "",
+"state": "part",
+"note": "driver only  own PTX",
 "size": 0,
 "file": ""
 },

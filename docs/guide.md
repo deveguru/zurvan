@@ -286,6 +286,9 @@ fn main() {
 
 Name a step with `let` before `g.back` takes it. Matrices are multiplied on every core; the weights go to `Safetensors.write`.
 
+
+On a machine with an NVIDIA card, `Tensor.matmul_gpu` multiplies on the card (32 bits), through its driver alone: no CUDA toolkit to install. `Gpu.find()` says which card is there, or why there is none.
+
 ## Libraries
 
 No installation: `Csv Html Markdown Template Text Regex Table Stats Matrix Vector Decimal Math Geo Date DateTime Jalali Cron Set Queue Heap Graph Cache Jwt Session Limit Password Hash Bytes Check Feed Sitemap Page Uuid Url Args Settings Log Retry Version Media Wav Persian OpenAi Anthropic Rag Flow Rng Complex Fft Solve Curve Poly Dist Hypothesis Ml Judge Scale Linear Logistic Knn KMeans Tree Forest Boost Net Bayes Pca Data Yaml Toml Ini Xml Zone Zip Xlsx Qr El Css Form Site Csrf Upload Seo Lang Pwa Migrate Jobs Mail Vec2 Vec3 Turn World Grid Noise Ease Mesh App Browser Stage Three`. See [libraries.md](libraries.md) and the sources in `crates/zurvan/src/lib/`.

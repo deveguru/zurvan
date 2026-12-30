@@ -155,7 +155,7 @@ ai	onnxruntime	Running exported models	اجرای مدل ONNX		plan
 ai	llama.cpp / ggml	Language models on the CPU	مدل زبانی روی پردازنده	`Llama`	ready
 ai	vllm	Serving language models	سرو مدل زبانی	`Ai` (از راه لمورا)	part
 ai	ollama	Local models by name	مدل محلی	`OpenAi` (any address)	part
-ai	cuda / cupy	Programs on NVIDIA cards	برنامه روی کارت NVIDIA		plan
+ai	cuda / cupy	Programs on NVIDIA cards	برنامه روی کارت NVIDIA	`Gpu.find`, `Tensor.matmul_gpu` (driver only, own PTX)	part
 ai	triton	Kernels for the graphics card	کرنل کارت گرافیک		plan
 ai	peft / lora	Small changes to big models	تنظیم سبک مدل		plan
 ai	trl	Training with rewards	آموزش با پاداش		plan

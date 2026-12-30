@@ -1,0 +1,24 @@
+fn main() needs { Clock } {
+    let card = Gpu.find() catch e { print("no card: {e}"); return }
+    print("card {card.name} {card.memory / 1048576} MB")
+    for s in [[1, 1, 1], [17, 33, 5], [64, 64, 64], [3, 100, 129]] {
+        let a = Tensor.random([s[0], s[1]], 1, 1.0)
+        let b = Tensor.random([s[1], s[2]], 2, 1.0)
+        let g = a.matmul_gpu(b) catch e { print("fail {e}"); return }
+        print("{s} {g.close_to(a.matmul(b), 1e-4)}")
+    }
+    let a3 = Tensor.random([4, 30, 20], 3, 1.0)
+    let b2 = Tensor.random([20, 18], 4, 1.0)
+    print("batch {(a3.matmul_gpu(b2) catch e { a3 }).close_to(a3.matmul(b2), 1e-4)}")
+    for n in [512, 1024, 2048] {
+        let a = Tensor.random([n, n], 5, 1.0)
+        let b = Tensor.random([n, n], 6, 1.0)
+        let _ = a.matmul_gpu(b) catch e { a }
+        let t0 = Clock.now_ms()
+        let g = a.matmul_gpu(b) catch e { a }
+        let t1 = Clock.now_ms()
+        let c = a.matmul(b)
+        let t2 = Clock.now_ms()
+        print("{n}: card {t1 - t0} ms, cpu {t2 - t1} ms, same {g.close_to(c, 1e-3)}")
+    }
+}

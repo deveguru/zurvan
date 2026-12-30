@@ -44,6 +44,8 @@ pub const TABLE: &[(&str, F)] = &[
     ("Parquet.cells_", |c, a| { let d = b(a[0]); let r = crate::parquet::open(d).and_then(|f| crate::parquet::column(d, &f, a[1] as usize)); c.res(r, |c, (v, m)| (pq_cells(c, v, &m), true)) }),
     ("Parquet.write_", |c, a| { let r = pq_write(&a[..9]); c.res(r, |c, v| (give(c, v), true)) }),
     ("Tensor.matmul_", |c, a| { let (x, y) = (fl(a[0]), fl(a[1])); let u = |i: usize| a[i] as usize; floats(c, crate::tensor::matmul(&x, &y, u(2), u(3), u(4), u(5), u(6), u(7))) }),
+    ("Tensor.matmul_gpu_", |c, a| { let (x, y) = (fl(a[0]), fl(a[1])); let u = |i: usize| a[i] as usize; let r = crate::gpu::matmul(&x, &y, u(2), u(3), u(4), u(5), u(6), u(7)); c.res(r, |c, v| (floats(c, v), true)) }),
+    ("Gpu.name_", |c, _| { let r = crate::gpu::card().map(|k| format!("{}\t{}", k.name, k.memory)); c.res(r, |c, s| (c.str(&s), true)) }),
     ("Tensor.zip_", |c, a| floats(c, crate::tensor::zip(a[0] as i64, &fl(a[1]), &ints(a[2]), &fl(a[3]), &ints(a[4]), &ints(a[5])))),
     ("Tensor.each_", |c, a| floats(c, crate::tensor::each(a[0] as i64, &fl(a[1]), f64::from_bits(a[2])))),
     ("Tensor.fold_", |c, a| floats(c, crate::tensor::fold(a[0] as i64, &fl(a[1]), &ints(a[2]), a[3] as usize))),

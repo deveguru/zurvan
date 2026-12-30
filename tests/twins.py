@@ -140,15 +140,18 @@ if have('nacl'):
 }''',{'seed':seed.hex(),'pub':bytes(k.verify_key).hex(),'sig':k.sign(msg).signature.hex()})[0]
     ok(got[0]==bytes(k.verify_key).hex() and got[1]==k.sign(msg).signature.hex() and got[2]=='true','Ed25519 like libsodium')
 
-# ---- time zones, as zoneinfo knows them
+# ---- time zones, as zoneinfo knows them (on Windows only with the tzdata package)
 from zoneinfo import ZoneInfo
-from datetime import datetime,timezone
-zones=['Asia/Tehran','Europe/Berlin','Europe/London','America/New_York','America/Los_Angeles','Asia/Tokyo','Australia/Sydney','Asia/Kolkata','America/Sao_Paulo','Africa/Cairo','Asia/Dubai','Europe/Istanbul','Pacific/Auckland','America/Chicago']
-moments=[int(datetime(y,m,d,h,tzinfo=timezone.utc).timestamp()*1000) for y in (2009,2016,2022,2023,2026) for m,d,h in ((1,15,12),(3,21,0),(4,1,1),(7,1,12),(9,22,20),(10,30,1),(11,5,6))]
-got=run(f'fn main() fails needs {{ Fs }} {{ let d = Data.of_json(Fs.read("IN")?)?; let ms = must(d.at("ms"))?.list(); for z in must(d.at("zones"))?.list() {{ let name = z.text() ?? ""; print(Json.encode(ms.map(|m| Zone.offset(name, i64(m.number() ?? 0.0)) catch _ {{ -9999 }}))) }} }}',{'zones':zones,'ms':moments})
-for z,g in zip(zones,got):
-    want=[int(datetime.fromtimestamp(m/1000,ZoneInfo(z)).utcoffset().total_seconds()//60) for m in moments]
-    bad=[(datetime.fromtimestamp(m/1000,timezone.utc).isoformat(),a,b) for m,a,b in zip(moments,g,want) if a!=b]; ok(not bad,f'zone {z}: {bad[:4]}')
+try: ZoneInfo('Asia/Tehran'); zones_here=True
+except Exception: zones_here=False; skipped.append('tzdata')
+if zones_here:
+    from datetime import datetime,timezone
+    zones=['Asia/Tehran','Europe/Berlin','Europe/London','America/New_York','America/Los_Angeles','Asia/Tokyo','Australia/Sydney','Asia/Kolkata','America/Sao_Paulo','Africa/Cairo','Asia/Dubai','Europe/Istanbul','Pacific/Auckland','America/Chicago']
+    moments=[int(datetime(y,m,d,h,tzinfo=timezone.utc).timestamp()*1000) for y in (2009,2016,2022,2023,2026) for m,d,h in ((1,15,12),(3,21,0),(4,1,1),(7,1,12),(9,22,20),(10,30,1),(11,5,6))]
+    got=run(f'fn main() fails needs {{ Fs }} {{ let d = Data.of_json(Fs.read("IN")?)?; let ms = must(d.at("ms"))?.list(); for z in must(d.at("zones"))?.list() {{ let name = z.text() ?? ""; print(Json.encode(ms.map(|m| Zone.offset(name, i64(m.number() ?? 0.0)) catch _ {{ -9999 }}))) }} }}',{'zones':zones,'ms':moments})
+    for z,g in zip(zones,got):
+        want=[int(datetime.fromtimestamp(m/1000,ZoneInfo(z)).utcoffset().total_seconds()//60) for m in moments]
+        bad=[(datetime.fromtimestamp(m/1000,timezone.utc).isoformat(),a,b) for m,a,b in zip(moments,g,want) if a!=b]; ok(not bad,f'zone {z}: {bad[:4]}')
 
 # ---- likeness as rapidfuzz measures it, letters as people see them, and Latin letters as unidecode writes them
 pairs=[['kitten','sitting'],['زروان','زوران'],['fuzzy wuzzy was a bear','wuzzy fuzzy was a bear'],['new york mets vs atlanta braves','atlanta braves vs new york mets'],['',''],['abc',''],['Guru DragonBlood','guru dragon blood'],['the quick brown fox','the quick brown fox jumps']]
